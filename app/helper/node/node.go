@@ -209,6 +209,7 @@ func (g *group) close() {
 type whoisEntry struct {
 	login, device string
 	at            time.Time
+	refreshing    bool
 }
 
 // Guest is a person on another Tailscale account the host owner let in. The host app decides what they may do;
@@ -374,15 +375,37 @@ func (a *app) loginOf(remote string) string {
 	return l
 }
 
-// whoOf is loginOf plus the caller's device name.
+// whoOf is loginOf plus the caller's device name. A known caller past the 60 s is answered from the cache while a
+// lookup runs beside it: the streaming loop asks for every packet, and waiting there would stall the stream.
 func (a *app) whoOf(remote string) (string, string) {
 	ip := ipOf(remote)
 	a.whoisMu.Lock()
 	e, ok := a.whoisCache[ip]
+	age := time.Since(e.at)
+	refresh := ok && age >= time.Minute && age < 5*time.Minute && !e.refreshing
+	if refresh {
+		e.refreshing = true
+		a.whoisCache[ip] = e
+	}
 	a.whoisMu.Unlock()
-	if ok && time.Since(e.at) < time.Minute {
+	if refresh {
+		go func() {
+			a.lookup(ip)
+			a.whoisMu.Lock()
+			if e := a.whoisCache[ip]; e.refreshing { // it failed: the next packet may try again
+				e.refreshing = false
+				a.whoisCache[ip] = e
+			}
+			a.whoisMu.Unlock()
+		}()
+	}
+	if ok && age < 5*time.Minute {
 		return e.login, e.device
 	}
+	return a.lookup(ip)
+}
+
+func (a *app) lookup(ip string) (string, string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	whois := a.whois
@@ -413,7 +436,7 @@ func (a *app) whoOf(remote string) (string, string) {
 		device = shortName(res.Node.ComputedName, res.Node.Hostinfo.Hostname())
 	}
 	a.whoisMu.Lock()
-	a.whoisCache[ip] = whoisEntry{res.UserProfile.LoginName, device, time.Now()}
+	a.whoisCache[ip] = whoisEntry{login: res.UserProfile.LoginName, device: device, at: time.Now()}
 	a.whoisMu.Unlock()
 	return res.UserProfile.LoginName, device
 }
@@ -546,7 +569,27 @@ func (a *app) connect(ip string) error {
 		go forwardUDP(pc, a.srv.Dial, net.JoinHostPort(ip, strconv.Itoa(p)), nil, a.clientEvents(ip, p), 60*time.Second)
 	}
 	a.client = g
+	go a.warm(ip)
 	return nil
+}
+
+// warm pings the peer until the path is direct (up to ~10 s), so a stream doesn't start on a relay and switch mid-way.
+func (a *app) warm(ip string) {
+	to, err := netip.ParseAddr(ip)
+	if err != nil || a.lc == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	for ctx.Err() == nil {
+		if res, err := a.lc.Ping(ctx, to, tailcfg.PingDisco); err == nil && res.Err == "" && res.Endpoint != "" {
+			return
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(time.Second):
+		}
+	}
 }
 
 func (a *app) disconnect() {
@@ -808,6 +851,7 @@ func (a *app) routes() http.Handler {
 		}
 		resp, err := a.hc.Do(req)
 		if err != nil {
+			a.hc.CloseIdleConnections() // after sleep or a host restart the kept ones are dead, and each would eat a whole timeout
 			writeJSON(w, 502, map[string]any{"error": err.Error()})
 			return
 		}
@@ -850,6 +894,9 @@ func Start(o Options) (*Node, error) {
 	if err != nil {
 		srv.Close()
 		return nil, err
+	}
+	if err := bigTailnetBuffers(srv); err != nil && o.Logf != nil {
+		o.Logf("solinear: keeping the default UDP buffer: %v", err)
 	}
 	ln, err := net.Listen("tcp", o.Control)
 	if err != nil {
