@@ -209,6 +209,7 @@ func (g *group) close() {
 type whoisEntry struct {
 	login, device string
 	at            time.Time
+	refreshing    bool
 }
 
 // Guest is a person on another Tailscale account the host owner let in. The host app decides what they may do;
@@ -279,11 +280,14 @@ func (p *policy) allowStream(login string, now time.Time) bool {
 type app struct {
 	srv *tsnet.Server
 	lc  *local.Client
-	hc  *http.Client // one for all peer calls: tsnet builds a new Transport per HTTPClient() call
 
-	mu     sync.Mutex // guards host, client
-	host   *group
-	client *group
+	peersMu sync.Mutex
+	peers   map[string]*http.Client // by peer IP, so dropping a dead peer's kept connections leaves the others' alone
+
+	mu       sync.Mutex // guards host, client
+	host     *group
+	client   *group
+	clientID int
 
 	whoisMu    sync.Mutex
 	whoisCache map[string]whoisEntry
@@ -374,15 +378,37 @@ func (a *app) loginOf(remote string) string {
 	return l
 }
 
-// whoOf is loginOf plus the caller's device name.
+// whoOf is loginOf plus the caller's device name. A known caller past the 60 s is answered from the cache while a
+// lookup runs beside it: the streaming loop asks for every packet, and waiting there would stall the stream.
 func (a *app) whoOf(remote string) (string, string) {
 	ip := ipOf(remote)
 	a.whoisMu.Lock()
 	e, ok := a.whoisCache[ip]
+	age := time.Since(e.at)
+	refresh := ok && age >= time.Minute && age < 5*time.Minute && !e.refreshing
+	if refresh {
+		e.refreshing = true
+		a.whoisCache[ip] = e
+	}
 	a.whoisMu.Unlock()
-	if ok && time.Since(e.at) < time.Minute {
+	if refresh {
+		go func() {
+			a.lookup(ip)
+			a.whoisMu.Lock()
+			if e := a.whoisCache[ip]; e.refreshing { // it failed: the next packet may try again
+				e.refreshing = false
+				a.whoisCache[ip] = e
+			}
+			a.whoisMu.Unlock()
+		}()
+	}
+	if ok && age < 5*time.Minute {
 		return e.login, e.device
 	}
+	return a.lookup(ip)
+}
+
+func (a *app) lookup(ip string) (string, string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	whois := a.whois
@@ -413,7 +439,7 @@ func (a *app) whoOf(remote string) (string, string) {
 		device = shortName(res.Node.ComputedName, res.Node.Hostinfo.Hostname())
 	}
 	a.whoisMu.Lock()
-	a.whoisCache[ip] = whoisEntry{res.UserProfile.LoginName, device, time.Now()}
+	a.whoisCache[ip] = whoisEntry{login: res.UserProfile.LoginName, device: device, at: time.Now()}
 	a.whoisMu.Unlock()
 	return res.UserProfile.LoginName, device
 }
@@ -520,15 +546,15 @@ func (a *app) listen(owner string) error {
 	return nil
 }
 
-func (a *app) connect(ip string) error {
+func (a *app) connect(ip string) (int, error) {
 	if _, err := netip.ParseAddr(ip); err != nil {
-		return err
+		return 0, err
 	}
 	a.disconnect()
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	g := &group{}
-	fail := func(err error) error { g.close(); return err }
+	fail := func(err error) (int, error) { g.close(); return 0, err }
 	for _, p := range tcpPorts {
 		ln, err := net.Listen("tcp", "[::1]:"+strconv.Itoa(p))
 		if err != nil {
@@ -546,16 +572,70 @@ func (a *app) connect(ip string) error {
 		go forwardUDP(pc, a.srv.Dial, net.JoinHostPort(ip, strconv.Itoa(p)), nil, a.clientEvents(ip, p), 60*time.Second)
 	}
 	a.client = g
-	return nil
+	a.clientID++
+	go a.warm(ip)
+	return a.clientID, nil
 }
 
-func (a *app) disconnect() {
+// warm pings the peer until the path is direct (up to ~10 s), so a stream doesn't start on a relay and switch mid-way.
+func (a *app) warm(ip string) {
+	to, err := netip.ParseAddr(ip)
+	if err != nil || a.lc == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	for ctx.Err() == nil {
+		if res, err := a.lc.Ping(ctx, to, tailcfg.PingDisco); err == nil && res.Err == "" && res.Endpoint != "" {
+			return
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(time.Second):
+		}
+	}
+}
+
+func (a *app) disconnect() { a.disconnectID(0) }
+
+// disconnectID ends the forwarding that connect call id started; 0 = whichever runs. A late call from an ended
+// stream so can't cut the next one.
+func (a *app) disconnectID(id int) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.client != nil {
+	if a.client != nil && (id == 0 || id == a.clientID) {
 		a.client.close()
 		a.client = nil
 	}
+}
+
+func (a *app) peerClient(ip string) *http.Client {
+	a.peersMu.Lock()
+	defer a.peersMu.Unlock()
+	c := a.peers[ip]
+	if c == nil {
+		c = a.srv.HTTPClient()
+		c.Transport.(*http.Transport).MaxIdleConnsPerHost = 8 // see keepAliveTransport
+		if a.peers == nil {
+			a.peers = map[string]*http.Client{}
+		}
+		a.peers[ip] = c
+	}
+	return c
+}
+
+// netChanged makes the node look at the network again now. Android doesn't let Go watch it (it polls every 10 min),
+// so the app calls this when the phone moves between Wi-Fi and mobile.
+func (a *app) netChanged(ctx context.Context) error {
+	if m, ok := a.srv.Sys().NetMon.GetOK(); ok {
+		m.InjectEvent()
+	}
+	a.peersMu.Lock()
+	for _, c := range a.peers {
+		c.CloseIdleConnections()
+	}
+	a.peersMu.Unlock()
+	return a.lc.DebugAction(ctx, "rebind") // the event alone only re-binds when the interface list looks different
 }
 
 func shortName(dns, host string) string {
@@ -736,12 +816,18 @@ func (a *app) routes() http.Handler {
 	mux.HandleFunc("POST /connect", func(w http.ResponseWriter, r *http.Request) {
 		var b struct{ IP string }
 		if decode(w, r, &b) {
-			reply(w, map[string]any{"ok": true}, a.connect(b.IP))
+			id, err := a.connect(b.IP)
+			reply(w, map[string]any{"ok": true, "id": id}, err)
 		}
 	})
 	mux.HandleFunc("POST /disconnect", func(w http.ResponseWriter, r *http.Request) {
-		a.disconnect()
+		var b struct{ ID int } // optional: only if that connect is still the current one
+		json.NewDecoder(r.Body).Decode(&b)
+		a.disconnectID(b.ID)
 		writeJSON(w, 200, map[string]any{"ok": true})
+	})
+	mux.HandleFunc("POST /netchange", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, map[string]any{"ok": true}, a.netChanged(r.Context()))
 	})
 	// one datagram to a tailnet peer and its answer: Solinear Waker (waker/) on UDP 9
 	mux.HandleFunc("POST /udp", func(w http.ResponseWriter, r *http.Request) {
@@ -806,8 +892,10 @@ func (a *app) routes() http.Handler {
 		if ct := r.Header.Get("Content-Type"); ct != "" {
 			req.Header.Set("Content-Type", ct)
 		}
-		resp, err := a.hc.Do(req)
+		hc := a.peerClient(ip.String())
+		resp, err := hc.Do(req)
 		if err != nil {
+			hc.CloseIdleConnections() // after sleep or a host restart the kept ones are dead, and each would eat a whole timeout
 			writeJSON(w, 502, map[string]any{"error": err.Error()})
 			return
 		}
@@ -856,9 +944,7 @@ func Start(o Options) (*Node, error) {
 		srv.Close()
 		return nil, err
 	}
-	hc := srv.HTTPClient()
-	hc.Transport.(*http.Transport).MaxIdleConnsPerHost = 8 // see keepAliveTransport
-	a := &app{srv: srv, lc: lc, hc: hc, whoisCache: map[string]whoisEntry{}}
+	a := &app{srv: srv, lc: lc, whoisCache: map[string]whoisEntry{}}
 	n := &Node{Addr: ln.Addr(), a: a, ln: ln, done: make(chan struct{})}
 	if o.Persist {
 		a.persist = o.State
