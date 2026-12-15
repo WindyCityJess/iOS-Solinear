@@ -16,12 +16,40 @@ struct State {
     last_at: u64,
     toasted: Vec<(String, Instant)>,
     restarted: Option<Instant>,
+    down_since: Option<Instant>, // when /info first saw the streaming server down
     polled: Option<Instant>,
     primed: bool, // the first poll's events are history, not news
 }
 
 static S: Mutex<State> = Mutex::new(State { attempts: VecDeque::new(), stage: String::new(), events: Vec::new(), last_at: 0,
-                                           toasted: Vec::new(), restarted: None, polled: None, primed: false });
+                                           toasted: Vec::new(), restarted: None, down_since: None, polled: None, primed: false });
+
+/// True at most once per 120 s: the gate for restarting a dead streaming server.
+fn restart_due(restarted: &mut Option<Instant>, now: Instant) -> bool {
+    let due = restarted.is_none_or(|t| now.duration_since(t) >= Duration::from_secs(120));
+    if due {
+        *restarted = Some(now);
+    }
+    due
+}
+
+/// The server seen down for 10 s running (a normal restart is quicker) and the gate is open.
+fn heal_due(s: &mut State, up: bool, now: Instant) -> bool {
+    if up {
+        s.down_since = None;
+        return false;
+    }
+    let since = *s.down_since.get_or_insert(now);
+    now.duration_since(since) >= Duration::from_secs(10) && restart_due(&mut s.restarted, now)
+}
+
+/// Called from /info while hosting: restart a dead streaming server in the background, never blocking the answer.
+pub fn heal(app: &App, up: bool) {
+    if heal_due(&mut st(), up, Instant::now()) {
+        let a = app.server_ref();
+        std::thread::spawn(move || { let _ = a.restart(); });
+    }
+}
 
 fn st() -> std::sync::MutexGuard<'static, State> {
     S.lock().unwrap_or_else(|e| e.into_inner())
@@ -153,9 +181,7 @@ pub fn poll(app: &App) {
         let kind = e["kind"].as_str().unwrap_or("");
         let msg = match kind {
             "dial_failed" if e["port"].as_u64().is_some_and(is_stream_port) && !stream_up() => {
-                let can = st().restarted.is_none_or(|t| t.elapsed() >= Duration::from_secs(120));
-                if can {
-                    st().restarted = Some(Instant::now());
+                if restart_due(&mut st().restarted, Instant::now()) {
                     let a = app.server_ref();
                     std::thread::spawn(move || { let _ = a.restart(); });
                 }
@@ -245,6 +271,20 @@ mod tests {
         assert_eq!(precheck(200, &json!({"stream": 1}), "Den", false), None);
         assert_eq!(precheck(200, &ok, "Den", false), None); // an older host
         assert_eq!(precheck(404, &ok, "Den", false), None);
+    }
+
+    #[test]
+    fn a_server_down_for_a_while_is_restarted_once_per_gate() {
+        let mut s = State::default();
+        let t = Instant::now();
+        let at = |n: u64| t + Duration::from_secs(n);
+        assert!(!heal_due(&mut s, false, at(0))); // first sighting: it may be mid-restart
+        assert!(!heal_due(&mut s, false, at(5)));
+        assert!(heal_due(&mut s, false, at(11)));
+        assert!(!heal_due(&mut s, false, at(40))); // gate: 120 s since the restart
+        assert!(!heal_due(&mut s, true, at(41))); // up again: forget the sighting
+        assert!(!heal_due(&mut s, false, at(50)));
+        assert!(heal_due(&mut s, false, at(135)));
     }
 
     #[test]
