@@ -1588,16 +1588,16 @@ impl App {
     }
 
     /// Restart the stream with the session's (already updated) options, on `path` (see path_of). `retry`: the
-    /// stream dropped on an error, so it asks for half the bitrate; any other restart starts at full again.
+    /// stream dropped on an error, so it asks for less (half per try); any other restart starts at full again.
     fn respawn(self: &Arc<Self>, s: &mut Session, path: (bool, Option<f64>), retry: bool) -> Result<(), String> {
         let _ = s.child.kill();
         let _ = s.child.wait();
         let (direct, ms) = path;
-        quality::set_cap(if retry {
-            quality::halve(quality::bitrate_kbps(s.opts.size.0, s.opts.size.1, s.opts.fps, direct, &s.opts.quality))
-        } else {
-            quality::path_cap(direct, ms)
-        });
+        quality::set_cap(quality::path_cap(direct, ms));
+        if retry { // halved once per try in a row; `tries` starts over once a stream is healthy
+            let full = quality::bitrate_kbps(s.opts.size.0, s.opts.size.1, s.opts.fps, direct, &s.opts.quality);
+            quality::set_cap((0..s.tries).fold(full, |k, _| quality::halve(k)));
+        }
         (s.child, s.ctl) = moonlight::stream(&s.addr, &s.opts, direct, self.line_handler(s.id)).map_err(err)?;
         Ok(())
     }
