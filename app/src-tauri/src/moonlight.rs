@@ -87,6 +87,16 @@ pub fn stream_args(ip: &str, flags: Vec<String>) -> Vec<String> {
     ["stream".to_string(), addr(ip), "Desktop".into()].into_iter().chain(flags).collect()
 }
 
+/// What to write back to Moonlight.ini: start empty only when it does not exist; a read error (sharing violation)
+/// must not replace the client key and pairings with a minimal file.
+fn ini_to_write(read: std::io::Result<String>) -> Option<String> {
+    match read {
+        Ok(t) => Some(only_given_addresses(&t)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(only_given_addresses("")),
+        Err(_) => None,
+    }
+}
+
 fn command(args: &[String]) -> Command {
     let mut c = Command::new(exe());
     c.args(args);
@@ -96,7 +106,9 @@ fn command(args: &[String]) -> Command {
         let sub = if MAC { "moonlight-stream.com" } else { "Moonlight Game Streaming Project" };
         let _ = std::fs::create_dir_all(d.join(sub));
         let ini = d.join(sub).join("Moonlight.ini");
-        let _ = std::fs::write(&ini, only_given_addresses(&std::fs::read_to_string(&ini).unwrap_or_default()));
+        if let Some(text) = ini_to_write(std::fs::read_to_string(&ini)) {
+            let _ = std::fs::write(&ini, text);
+        }
         c.current_dir(d);
     }
     c
@@ -621,6 +633,14 @@ mod tests {
         assert_eq!(reconnect_delay(true, 0), Some(Duration::from_secs(2)));
         assert_eq!(reconnect_delay(true, 2), Some(Duration::from_secs(10)));
         assert_eq!(reconnect_delay(true, RECONNECTS), None);
+    }
+
+    #[test]
+    fn ini_is_only_started_empty_when_missing() {
+        use std::io::{Error, ErrorKind};
+        assert!(ini_to_write(Err(Error::from(ErrorKind::NotFound))).is_some());
+        assert!(ini_to_write(Err(Error::from(ErrorKind::PermissionDenied))).is_none());
+        assert!(ini_to_write(Ok("[General]\nkey=1\n".into())).unwrap().contains("key=1"));
     }
 
     #[test]
