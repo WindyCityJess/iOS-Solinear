@@ -22,6 +22,7 @@ func main() {
 	service := flag.String("service", "", "run as a Windows service with its files in this folder")
 	flag.Parse()
 	log.SetOutput(os.Stderr)
+	raisePriority()
 	if *service != "" {
 		if err := runService(func() (func(), error) { return startService(*service, *hostname, *loginServer) }); err != nil {
 			log.Fatal(err)

@@ -5,30 +5,28 @@ import (
 	"testing"
 	"time"
 
-	"gvisor.dev/gvisor/pkg/tcpip"
 	"tailscale.com/client/tailscale/apitype"
 	"tailscale.com/tailcfg"
 	"tailscale.com/tsnet"
-	"tailscale.com/wgengine/netstack"
 )
 
-func TestBigTailnetBuffers(t *testing.T) {
+func TestNetChange(t *testing.T) {
 	// a control server nobody runs: the node starts but never signs in
 	srv := &tsnet.Server{Dir: t.TempDir(), Hostname: "test", ControlURL: "http://127.0.0.1:1", Logf: func(string, ...any) {}}
 	if err := srv.Start(); err != nil {
 		t.Fatal(err)
 	}
 	defer srv.Close()
-	if err := bigTailnetBuffers(srv); err != nil {
+	var err error
+	a := &app{srv: srv}
+	if a.lc, err = srv.LocalClient(); err != nil {
 		t.Fatal(err)
 	}
-	s, err := stackOf(srv.Sys().Netstack.Get().(*netstack.Impl))
-	if err != nil {
-		t.Fatal(err)
+	if err := a.netChanged(context.Background()); err != nil {
+		t.Fatal("netchange:", err)
 	}
-	var o tcpip.ReceiveBufferSizeOption
-	if e := s.Option(&o); e != nil || o.Default != 4<<20 {
-		t.Fatalf("buffer %+v %v", o, e)
+	if a.peerClient("100.1.1.1") != a.peerClient("100.1.1.1") || a.peerClient("100.1.1.1") == a.peerClient("100.1.1.2") {
+		t.Fatal("one client per peer")
 	}
 }
 
@@ -58,4 +56,17 @@ func TestWhoOfRefreshDoesNotBlock(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatal("never refreshed")
+}
+
+// The end of an old stream must not cut the one that replaced it.
+func TestLateDisconnect(t *testing.T) {
+	a := &app{client: &group{}, clientID: 2}
+	a.disconnectID(1)
+	if a.client == nil {
+		t.Fatal("an old id closed the current forwarding")
+	}
+	a.disconnectID(2)
+	if a.client != nil {
+		t.Fatal("the current id did not close it")
+	}
 }
