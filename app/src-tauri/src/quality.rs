@@ -27,7 +27,7 @@ pub fn set_cap(kbps: u32) {
     CAP.store(kbps, Ordering::Relaxed);
 }
 
-/// A direct path slower than this still dropped streams at ~60 Mbps (every fatal drop in the logs).
+/// A direct path slower than this still dropped streams at ~60 Mbps (three of the four fatal drops in the logs).
 const SLOW_MS: f64 = 30.0;
 const SLOW_CAP: u32 = 20_000;
 

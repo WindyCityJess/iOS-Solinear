@@ -626,7 +626,8 @@ func (a *app) peerClient(ip string) *http.Client {
 
 // netChanged makes the node look at the network again now. Android doesn't let Go watch it (it polls every 10 min),
 // so the app calls this when the phone moves between Wi-Fi and mobile.
-func (a *app) netChanged(ctx context.Context) error {
+// rebind: it is another network, so the old sockets are dead; on the same one a re-bind would only disturb a stream.
+func (a *app) netChanged(ctx context.Context, rebind bool) error {
 	if m, ok := a.srv.Sys().NetMon.GetOK(); ok {
 		m.InjectEvent()
 	}
@@ -635,6 +636,9 @@ func (a *app) netChanged(ctx context.Context) error {
 		c.CloseIdleConnections()
 	}
 	a.peersMu.Unlock()
+	if !rebind {
+		return nil
+	}
 	return a.lc.DebugAction(ctx, "rebind") // the event alone only re-binds when the interface list looks different
 }
 
@@ -827,7 +831,10 @@ func (a *app) routes() http.Handler {
 		writeJSON(w, 200, map[string]any{"ok": true})
 	})
 	mux.HandleFunc("POST /netchange", func(w http.ResponseWriter, r *http.Request) {
-		reply(w, map[string]any{"ok": true}, a.netChanged(r.Context()))
+		var b struct{ Rebind bool }
+		if decode(w, r, &b) {
+			reply(w, map[string]any{"ok": true}, a.netChanged(r.Context(), b.Rebind))
+		}
 	})
 	// one datagram to a tailnet peer and its answer: Solinear Waker (waker/) on UDP 9
 	mux.HandleFunc("POST /udp", func(w http.ResponseWriter, r *http.Request) {

@@ -835,7 +835,8 @@ impl App {
         *slot = Some(agent::serve(&bind, agent).map_err(err)?);
         let mut cfg = self.cfg.lock().unwrap().clone(); // self-heal: rewrite config and login before each start
         let retry = self.server_started.load(Ordering::SeqCst); // only net.host failed last time: the server stays up
-        let up = apollo::setup(&mut cfg).and_then(|_| if retry { Ok(()) } else { self.server.start() }).map_err(err)
+        // (and keeps the login it started with: setup would rewrite its files under it)
+        let up = if retry { Ok(()) } else { apollo::setup(&mut cfg).and_then(|_| self.server.start()).map_err(err) }
             .and_then(|_| {
                 self.server_started.store(true, Ordering::SeqCst);
                 self.net.host(true, &login, &bind, &secret)
@@ -856,7 +857,9 @@ impl App {
             }
             Err(e) => {
                 *slot = None; // the next poll serves again and retries net.host
-                if !self.server_started.load(Ordering::SeqCst) {
+                if self.server_started.load(Ordering::SeqCst) {
+                    *self.cfg.lock().unwrap() = cfg; // what the running server was set up with
+                } else {
                     self.server.stop();
                 }
                 return Err(format!("Couldn't start hosting: {e}"));
@@ -1398,7 +1401,9 @@ impl App {
             return Self::cancelled();
         }
         self.stage(&ip, run, "Checking this device is paired");
-        if !moonlight::is_paired(&addr) && !moonlight::is_paired(&addr) { // once more: a slow first answer is not "unpaired"
+        let asked = Instant::now();
+        // once more after a quick no: a hiccup is not "unpaired"
+        if !moonlight::is_paired(&addr) && (asked.elapsed() > Duration::from_secs(15) || !moonlight::is_paired(&addr)) {
             if cancelled() {
                 return Self::cancelled();
             }
@@ -1445,7 +1450,7 @@ impl App {
         let cap = quality::path_cap(direct, ms);
         quality::set_cap(cap); // a fresh Play starts at full, up to what this path carried
         if cap > 0 && opts.quality == "sharper" {
-            opts.quality = "auto".into(); // every fatal drop in the logs was a "sharper" stream on a slow path
+            opts.quality = "auto".into(); // most fatal drops in the logs were "sharper" streams on a slow path
         }
         let mut slot = self.session.lock().unwrap();
         if cancelled() {
@@ -1890,11 +1895,13 @@ fn patient(online: bool, get: impl Fn(u64) -> Option<Value>) -> Option<Value> {
     get(3).or_else(|| if online { get(8) } else { None })
 }
 
-/// Up to `n` tries, `gap` apart, while `f` fails.
+/// Up to `n` tries, `gap` apart, while `f` fails quickly: one that used up its own long timeout is not asked again,
+/// so a PC that is off is reported about as soon as before.
 fn retry<T>(n: u32, gap: Duration, mut f: impl FnMut() -> Result<T, String>) -> Result<T, String> {
+    let start = Instant::now();
     let mut r = f();
     for _ in 1..n {
-        if r.is_ok() {
+        if r.is_ok() || start.elapsed() > Duration::from_secs(10) {
             break;
         }
         std::thread::sleep(gap);

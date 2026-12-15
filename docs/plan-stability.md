@@ -36,6 +36,12 @@ harness from `perf-2026-12.md`. Nothing here has been tried on a real phone-to-P
 - **A Mac host gives about 90 fps when asked for 120.** 60 may look smoother. Needs a look on the real Mac.
 - **Priority on a Mac.** Only root may raise it.
 
+## Worth knowing
+
+- On a direct path over 30 ms, "Sharper" now behaves like "Auto". Many people streaming from away will notice. A bitrate
+  typed in by hand is not touched.
+- The cause of three of the four fatal drops is inferred from the round trip, not proven: the logs do not name the path.
+
 ## Check on real devices
 
 1. Phone streaming on Wi-Fi, switch to mobile: the picture should return by itself within about 20 s.
@@ -43,6 +49,7 @@ harness from `perf-2026-12.md`. Nothing here has been tried on a real phone-to-P
 3. Put the host to sleep during a stream and wake it: the desktop app should reconnect.
 4. Play as a guest and let the owner wait 20 s before allowing.
 5. Ring mouse: hold a drag at the phone's edge. It should move at one steady speed.
+6. Send a file from the stream menu: the stream comes back and the file arrives.
 
 How #1 was measured: both tunnel ends, the sender and the receiver ran in one process, so all four got the higher
 priority, not only the helper. The gain on a real PC may be smaller.

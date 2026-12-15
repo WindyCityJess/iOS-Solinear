@@ -22,8 +22,10 @@ func TestNetChange(t *testing.T) {
 	if a.lc, err = srv.LocalClient(); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.netChanged(context.Background()); err != nil {
-		t.Fatal("netchange:", err)
+	for _, rebind := range []bool{false, true} {
+		if err := a.netChanged(context.Background(), rebind); err != nil {
+			t.Fatal("netchange:", err)
+		}
 	}
 	if a.peerClient("100.1.1.1") != a.peerClient("100.1.1.1") || a.peerClient("100.1.1.1") == a.peerClient("100.1.1.2") {
 		t.Fatal("one client per peer")
