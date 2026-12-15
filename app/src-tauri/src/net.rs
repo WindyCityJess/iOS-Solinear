@@ -335,8 +335,8 @@ fn supervise(link: Arc<Link>, spawn: impl Fn() -> Result<Spawned, String> + Send
                 *link.target.lock().unwrap() = (addr.clone(), token.clone());
             }
             born = Instant::now();
-            // it logs in by itself: give it a moment before telling it what to do
-            let end = Instant::now() + Duration::from_secs(10).min(tick * 5);
+            // hosting needs the tailnet up, and it is told only once: wait for that, up to a minute
+            let end = Instant::now() + tick * 30;
             while Instant::now() < end {
                 let r = client(Some(Duration::from_secs(2))).get(format!("http://{addr}/status")).header("Authorization", format!("Bearer {token}")).call();
                 let v: Value = r.ok().and_then(|mut r| r.body_mut().read_json().ok()).unwrap_or(Value::Null);
