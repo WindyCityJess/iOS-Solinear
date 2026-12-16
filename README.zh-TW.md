@@ -97,6 +97,20 @@ flowchart LR
 
 要被喚醒的電腦需要用有線網路連線，在 BIOS 和網路卡設定中開啟網路喚醒（Wake-on-LAN），如果要從關機狀態喚醒，還要關閉「快速啟動」。製作和燒錄方式請見 [`waker/`](waker/)（英文）。
 
+## 連接 AI
+
+你其中一台電腦上的 AI 應用程式，可以查看並使用你的**其他**電腦。兩台都要安裝 Solinear，並登入同一個帳號。
+
+1. 在要讓 AI 使用的電腦上：**設定 → AI 控制 → 讓 AI 助理使用這台電腦**。執行指令是另一個開關；也可以設定先由手機核准。
+2. 在執行 AI 的電腦上：**設定 → 連接 AI**。Claude Code 按**加入**；其他應用程式按**複製設定**，貼到它的 MCP 設定中。
+3. 開啟新的 AI 工作階段，例如說「擷取我辦公室電腦的畫面」。請保持 Solinear 開啟。
+
+在 Windows 上手動加入 Claude Code（Mac 的路徑是 `/Applications/Solinear.app/Contents/MacOS/solinear`）：
+
+```powershell
+claude mcp add --scope user solinear -- "C:\Program Files\Solinear\solinear.exe" mcp
+```
+
 ## 從原始碼建置
 
 | 部分 | 位置 | 說明 |

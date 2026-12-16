@@ -2,7 +2,7 @@
 (() => {
   const listeners = {};
   let st = { signed_in: false, account: "you@example.com", device_name: "Laptop", is_host: false, can_host: true, mac: false, missing: [], error: null, start_at_login: false };
-  let settings = { quality: "auto", display_mode: "borderless", reverse_scroll: false, match_keys: true, ai_control: false, ai_shell: false, privacy_blackout: false, privacy_lock: false, notify_connect: true };
+  let settings = { quality: "auto", display_mode: "borderless", reverse_scroll: false, match_keys: true, ai_control: false, ai_shell: false, privacy_blackout: false, privacy_lock: false, notify_connect: true, language: localStorage.getItem("lang") || "" };
   const hosts = [
     { name: "Gaming-PC", ip: "100.64.0.2", os: "windows", online: true, direct: true, ms: 12, path: "Direct · 12 ms", sleep: 1, this_device: true, share: 1,
       screens: [{ id: "\\\\.\\DISPLAY1", name: "Display 1", w: 2560, h: 1440, primary: true }, { id: "\\\\.\\DISPLAY2", name: "Display 2", w: 1920, h: 1080, primary: false }] },
@@ -35,6 +35,9 @@
     guest_remove: ({ login }) => { guestMock.guests = guestMock.guests.filter(g => g.login !== login); return guestMock; },
     guest_answer: () => { guestMock.pending = []; return guestMock; },
     guest_end: () => { guestMock.streaming = null; return guestMock; },
+    set_language: () => settings,
+    ai_setup: () => ({ claude: !q.has("noclaude"), config: "{}" }),
+    ai_add_claude: async () => { await wait(600); return { new: true }; },
     open_link: () => ({ ok: true }),
     host_action: () => ({ status: true }),
     settings: () => settings,

@@ -23,10 +23,10 @@ function toast(msg, error) {
   msg = String(msg);
   if (error && [...$("toasts").children].some((x) => x.dataset.msg === msg)) return;  // a 15 s poll mustn't stack them
   if (error) for (const old of [...document.querySelectorAll(".toast[role=alert]")].slice(0, -2)) old.remove();  // 3 at most
-  const t = h("div.toast", { "data-msg": msg, role: error ? "alert" : null }, h("span.led." + (error ? "red" : "on")), h("span.grow", {}, msg),
-    error && h("button", { "aria-label": t("dismiss"), onclick: () => t.remove() }, "✕"));
-  $("toasts").append(t);
-  if (!error) setTimeout(() => t.remove(), 4500);
+  const el = h("div.toast", { "data-msg": msg, role: error ? "alert" : null }, h("span.led." + (error ? "red" : "on")), h("span.grow", {}, msg),
+    error && h("button", { "aria-label": t("dismiss"), onclick: () => el.remove() }, "✕"));
+  $("toasts").append(el);
+  if (!error) setTimeout(() => el.remove(), 4500);
 }
 const fail = (msg) => toast(msg, true);
 function banner(msg) { $("bannerText").textContent = msg; $("banner").hidden = !msg; }
@@ -182,6 +182,7 @@ async function loadHosts(force) {
   if (sig === hostSig && !force) return;   // don't rebuild (and steal focus) when nothing changed
   hostSig = sig;
   $("navCount").textContent = pad2(list.length);
+  paintAiHosts(list);
   const box = $("hosts");
   box.replaceChildren();
   if (intro) box.append(introCard());
@@ -500,11 +501,38 @@ $("inboxBtn").onclick = async () => {
 };
 for (const seg of document.querySelectorAll("#page-settings .seg"))
   for (const b of seg.children) b.onclick = () => { settings[seg.dataset.key] = b.dataset.v; paintSettings(); save(); };
+// the language: the config is what the stream toolbar reads, localStorage what this window and the popup read at load
+for (const b of $("langSeg").children) b.onclick = async () => {
+  try { await invoke("set_language", { lang: b.dataset.v }); } catch (e) { return fail(t("errSave", e)); }
+  localStorage.setItem("lang", b.dataset.v);
+  sessionStorage.setItem("page", "settings");
+  location.reload();
+};
 for (const id of ["reverse_scroll", "match_keys", "privacy_blackout", "privacy_lock", "notify_connect"]) $(id).onclick = () => { settings[id] = !settings[id]; paintSettings(); save(); };
 for (const id of ["ai_control", "ai_shell"]) $(id).onclick = async () => {
   const want = { control: !!settings.ai_control, shell: !!settings.ai_shell };
   want[id === "ai_control" ? "control" : "shell"] = !settings[id];
   try { settings = await invoke("set_ai", want); paintSettings(); } catch (e) { fail(t("errSave", e)); }
+};
+// ---------- Connect an AI: add our MCP server to Claude Code, or copy the setup; which computers allow it ----------
+function paintAiHosts(list) {
+  const rows = list.filter((x) => !x.this_device && !x.shared);
+  $("caList").replaceChildren(...(rows.length ? rows.map((x) => h("div", {}, x.name + ": " + t(!x.online ? "caOff" : x.ai_control ? "caYes" : "caNo"))) : [t("caNone")]));
+}
+let aiSetup = { claude: false, config: "" };
+invoke("ai_setup").then((s) => {
+  aiSetup = s;
+  $("caAdd").disabled = !s.claude;
+  $("caClaude").textContent = t(s.claude ? "caClaudeReady" : "caClaudeMissing");
+}).catch(() => {});
+$("caAdd").onclick = async () => {
+  $("caAdd").disabled = true;
+  try { $("caClaude").textContent = t((await invoke("ai_add_claude")).new ? "caAdded" : "caAlready"); }
+  catch (e) { fail(t("caErr", e)); }
+  $("caAdd").disabled = false;
+};
+$("caCopy").onclick = async () => {
+  try { await navigator.clipboard.writeText(aiSetup.config); toast(t("caCopied")); } catch (e) { fail(t("errCopy", e)); }
 };
 // ---------- "Ask my phone first": the switch, the phone, and the questions that wait (host's own window only) ----------
 let appr = { ask: false, approver: null, enrol: null, pending: [] };
@@ -603,7 +631,7 @@ listen("play-stage", (e) => {
 let guestState = { guests: [], pending: [], streaming: null, mac: false };
 const asked = new Set();   // request ids already shown as a dialog
 const EXPIRY = [[t("exp1h"), 3600], [t("exp1d"), 86400], [t("exp1w"), 604800], [t("expNone"), null]];
-const left = (t) => { const s = t - Date.now() / 1000; return s <= 0 ? t("expired") : s < 5400 ? t("minLeft", Math.ceil(s / 60)) : s < 172800 ? t("hLeft", Math.ceil(s / 3600)) : t("dLeft", Math.ceil(s / 86400)); };
+const left = (at) => { const s = at - Date.now() / 1000; return s <= 0 ? t("expired") : s < 5400 ? t("minLeft", Math.ceil(s / 60)) : s < 172800 ? t("hLeft", Math.ceil(s / 3600)) : t("dLeft", Math.ceil(s / 86400)); };
 function paintGuests() {
   const g = guestState, box = $("guestList");
   box.replaceChildren(...g.guests.map((x) => {
@@ -691,7 +719,7 @@ loadGuests();
 
 // ---------- activity (This PC): what happened on this computer lately ----------
 const ACT = { stream_start: t("actConnected"), stream_end: t("actDisconnected"), guest_allow: t("actGuestAllow"), guest_deny: t("actGuestDeny"), guest_end: t("actGuestEnd"), file: t("actFile"), link: t("actLink"), peek: t("actPeek"), agent: t("actAgent"), ai: t("actAi"), wake: t("actWake") };
-const ago = (t) => { const s = Math.max(0, (Date.now() - t) / 1000); return s < 60 ? t("justNow") : s < 3600 ? t("minAgo", Math.floor(s / 60)) : s < 86400 ? t("hAgo", Math.floor(s / 3600)) : t("dAgo", Math.floor(s / 86400)); };
+const ago = (at) => { const s = Math.max(0, (Date.now() - at) / 1000); return s < 60 ? t("justNow") : s < 3600 ? t("minAgo", Math.floor(s / 60)) : s < 86400 ? t("hAgo", Math.floor(s / 3600)) : t("dAgo", Math.floor(s / 86400)); };
 async function loadActivity() {
   try {
     const rows = await invoke("activity");
@@ -754,7 +782,8 @@ paintStar();
 checkUpdate();
 setInterval(checkUpdate, 6 * 3600 * 1000);
 window.__TAURI__.app?.getVersion?.().then(v => ($("version").textContent = "v" + v)).catch(() => {});
-go("devices");
+go(sessionStorage.getItem("page") || "devices");
+sessionStorage.removeItem("page");
 loadSettings();
 loadAdvanced();
 refresh();

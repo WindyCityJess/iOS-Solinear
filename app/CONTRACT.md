@@ -121,8 +121,8 @@ Every control request needs `Authorization: Bearer <token>`, else 401. Errors: `
 A host whose owner turned on Settings → AI control answers `POST /ai/screenshot`, `/ai/act` and (with "also run
 commands") `/ai/run` on its agent, to the owner's account only (agent.rs; the work is in control.rs). On the
 controlling device, `solinear mcp` is an MCP server over stdio with the tools `list_hosts`, `screenshot`, `act` and
-`run`, plus the tools below; it reaches hosts through the running Solinear (control.json in its data folder). Add it to Claude Code:
-`claude mcp add solinear -- "C:\Program Files\Solinear\solinear.exe" mcp` (on a Mac:
+`run`, plus the tools below; it reaches hosts through the running Solinear (control.json in its data folder). Settings → Connect an AI adds it to Claude Code:
+`claude mcp add --scope user solinear -- "C:\Program Files\Solinear\solinear.exe" mcp` (on a Mac:
 `/Applications/Solinear.app/Contents/MacOS/solinear`).
 
 Host endpoints added (all `POST /ai/<op>`, owner only, behind `ai_control`; the three marked * also need `ai_shell`):

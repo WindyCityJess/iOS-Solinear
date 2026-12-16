@@ -97,6 +97,20 @@ An always-on [ESP32-S3](waker/) (built and tested on a LilyGO T-Dongle-S3) that 
 
 The PC to wake needs a wired network connection, Wake-on-LAN switched on in its BIOS and network-card settings, and Fast Startup turned off if you want to wake it from shutdown. See [`waker/`](waker/) to build and flash it.
 
+## Connect an AI
+
+An AI app on one of your computers can look at and use your **other** computers. Both need Solinear, signed in to the same account.
+
+1. On the computer the AI will use: **Settings → AI control → Let AI agents use this computer**. Running commands is a separate switch, and **Ask my phone first** makes it wait for your OK.
+2. On the computer where the AI runs: **Settings → Connect an AI**. Press **Add** for Claude Code, or **Copy setup** and paste it into another app's MCP settings.
+3. Start a new AI session and ask, for example, "take a screenshot of my office PC". Keep Solinear open.
+
+By hand, for Claude Code on Windows (on a Mac the path is `/Applications/Solinear.app/Contents/MacOS/solinear`):
+
+```powershell
+claude mcp add --scope user solinear -- "C:\Program Files\Solinear\solinear.exe" mcp
+```
+
 ## Build from source
 
 | Part | Where | Notes |

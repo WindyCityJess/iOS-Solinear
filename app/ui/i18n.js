@@ -101,6 +101,24 @@ en: {
   "askPhone": "Ask my phone first",
   "askPhoneDesc": "Commands and new AI sessions wait for Allow / Deny. You can answer here too. Only changeable on this computer.",
   "removePhone": "Remove phone",
+  "caTitle": "CONNECT AN AI",
+  "caDesc": "Let an AI app on this computer see and use your other computers. Keep Solinear open while it works.",
+  "caAdd": "Add",
+  "caOther": "Other AI apps",
+  "caOtherDesc": "Copies a block to paste into the app's MCP settings (Claude Desktop, Cursor and others).",
+  "caCopy": "Copy setup",
+  "caHosts": "Your other computers",
+  "caOff": "offline",
+  "caYes": "AI allowed",
+  "caNo": "AI is off. Turn it on there: Settings → AI control",
+  "caNone": "None yet. Sign in to Solinear on another computer first.",
+  "caClaudeReady": "Found on this computer.",
+  "caClaudeMissing": "Not found on this computer. Install it, then reopen Solinear.",
+  "caAdded": "Added. Start a new Claude Code session, then ask for a screenshot of one of your computers.",
+  "caAlready": "Already added. Nothing to do.",
+  "caErr": "Couldn't add it to Claude Code: {0}",
+  "caCopied": "Setup copied",
+  "langSystem": "System",
   "agentMode": "AGENT MODE",
   "agentLet": "Let my phone give this computer a task",
   "agentLetDesc": "Send a task in plain words from your phone, and an AI agent already installed here (Claude Code, Codex, Gemini CLI) does it with this computer's screen and keyboard.",
@@ -490,6 +508,24 @@ en: {
   "askPhone": "先問我的手機",
   "askPhoneDesc": "指令與新的 AI 工作階段會等待「允許」或「拒絕」。你也可以在這裡回答。只能在這台電腦上更改。",
   "removePhone": "移除手機",
+  "caTitle": "連接 AI",
+  "caDesc": "讓這台電腦上的 AI 應用程式查看並使用你的其他電腦。使用時請保持 Solinear 開啟。",
+  "caAdd": "加入",
+  "caOther": "其他 AI 應用程式",
+  "caOtherDesc": "複製一段設定，貼到該應用程式的 MCP 設定中（Claude Desktop、Cursor 等）。",
+  "caCopy": "複製設定",
+  "caHosts": "你的其他電腦",
+  "caOff": "離線",
+  "caYes": "已允許 AI",
+  "caNo": "AI 已關閉。請在那台電腦上開啟：設定 → AI 控制",
+  "caNone": "還沒有。請先在另一台電腦上登入 Solinear。",
+  "caClaudeReady": "已在這台電腦上找到。",
+  "caClaudeMissing": "這台電腦上找不到。請先安裝，再重新開啟 Solinear。",
+  "caAdded": "已加入。開啟新的 Claude Code 工作階段，然後請它擷取你其中一台電腦的畫面。",
+  "caAlready": "已經加入過了，不需要再做什麼。",
+  "caErr": "無法加入 Claude Code：{0}",
+  "caCopied": "已複製設定",
+  "langSystem": "跟隨系統",
   "agentMode": "代理模式",
   "agentLet": "讓我的手機交辦工作給這台電腦",
   "agentLetDesc": "在手機上用平常的話送出一項工作，這台電腦上已安裝的 AI 助理（Claude Code、Codex、Gemini CLI）就會用這台電腦的螢幕與鍵盤完成它。",
@@ -780,8 +816,10 @@ en: {
   "tbMenu": "選單"
 },
 };
+// the language picked in Settings (the toolbar's process gets it as __LANG), else the system's:
 // zh-TW, zh-Hant and zh-HK/MO -> Traditional Chinese; everything else English
-const LANG = /^zh(-(TW|HK|MO)|-Hant)/i.test(navigator.language || "") ? "zh-TW" : "en";
+const picked = window.__LANG ?? localStorage.getItem("lang");
+const LANG = STRINGS[picked] ? picked : /^zh(-(TW|HK|MO)|-Hant)/i.test(navigator.language || "") ? "zh-TW" : "en";
 function t(key, ...args) {
   const s = STRINGS[LANG][key] ?? STRINGS.en[key] ?? key;
   return s.replace(/\{(\d+)\}/g, (m, i) => args[i] ?? m);
