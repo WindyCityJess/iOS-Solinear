@@ -43,6 +43,8 @@ struct Session {
     tries: u32,
     /// a PC shared into this account by someone else: no power actions, no screen switching
     shared: bool,
+    /// the stream was stopped on purpose and is about to be started again: the watcher leaves it alone
+    busy: bool,
 }
 
 pub struct App {
@@ -73,6 +75,10 @@ pub struct App {
     /// the waker's last `state` answer and when it was asked (hosts() only reads it; a background thread refreshes it)
     waker_cache: Mutex<(Option<Instant>, std::collections::HashMap<String, (String, u64)>)>,
     waker_busy: AtomicBool,
+    /// the streaming server was started and net.host has not succeeded since: a retry must not start a second server
+    server_started: AtomicBool,
+    /// offline peers probed in vain: (failures in a row, when last) — hosts() asks them less and less often
+    probes: Mutex<std::collections::HashMap<String, (u32, Instant)>>,
 }
 
 /// Tailnet name prefix of a Solinear Waker (waker/), the ESP32 that sends Wake-on-LAN at home.
@@ -158,7 +164,11 @@ impl Hooks for HostHooks {
         let mut v = json!({"name": self.name, "solinear": 1, "os": if MAC { "mac" } else { "windows" }, "screens": screens::list(),
                "ai_control": self.ai_allowed().0, "share": 1, "input": 1, "macs": apollo::macs(), "sleep": 1, "session": 1,
                "build": crate::updater::current(), "update": 1, "approve": self.app.approvals.ask() as u8});
-        v["stream"] = (crate::diag::stream_up() as u8).into();
+        let up = crate::diag::stream_up();
+        v["stream"] = (up as u8).into();
+        if self.app.is_host() {
+            crate::diag::heal(&self.app, up);
+        }
         if self.agent_allowed() {
             v["agents"] = crate::acp::detect().iter().map(|a| json!({"id": a.id, "label": a.label})).collect();
         }
@@ -180,7 +190,8 @@ impl Hooks for HostHooks {
         (code, v)
     }
     fn submit(&self, pin: &str, name: &str, ip: &str) -> bool {
-        apollo::submit_pin(&self.app.cfg.lock().unwrap().clone(), pin, name, ip)
+        let cfg = self.app.cfg.lock().unwrap().clone(); // not held over the web API call
+        apollo::submit_pin(&cfg, pin, name, ip)
     }
     fn paired(&self, name: &str) {
         self.app.emit("toast", format!("New device paired: {name}"));
@@ -210,7 +221,8 @@ impl Hooks for HostHooks {
         true
     }
     fn guest_session(&self, g: &Guest, client: &str) {
-        apollo::grant_all_perms(&self.app.cfg.lock().unwrap().clone()); // their picks, on a certificate that was just paired
+        let cfg = self.app.cfg.lock().unwrap().clone();
+        apollo::grant_all_perms(&cfg); // their picks, on a certificate that was just paired
         self.app.presence.request_guest(client, &g.login);
     }
     fn guest_cancel(&self) {
@@ -220,8 +232,9 @@ impl Hooks for HostHooks {
     }
     fn cancel(&self, ip: &str) {
         if MAC {
-            apollo::cancel_pending(&self.app.cfg.lock().unwrap().clone(), ip);
-        } else if self.app.server.restart().is_ok() {
+            let cfg = self.app.cfg.lock().unwrap().clone();
+            apollo::cancel_pending(&cfg, ip);
+        } else if self.app.presence.streaming().is_none() && self.app.server.restart().is_ok() { // a restart would drop whoever streams
             // Apollo keys pairing sessions by uniqueid, which every Moonlight shares: a half-done one fails all later tries
             moonlight::wait_for_server("127.0.0.1", Duration::from_secs(20));
         }
@@ -250,8 +263,8 @@ impl Hooks for HostHooks {
     fn keys(&self, client_os: &str) -> bool {
         // called before every stream, so a device paired since the last one gets full permissions before it launches
         apollo::wake_display();
-        apollo::grant_all_perms(&self.app.cfg.lock().unwrap().clone());
         let mut cfg = self.app.cfg.lock().unwrap().clone();
+        apollo::grant_all_perms(&cfg);
         let Ok(true) = apollo::set_keys(&apollo::home(), &mut cfg, client_os, MAC) else { return false };
         let _ = store::save(&cfg);
         *self.app.cfg.lock().unwrap() = cfg.clone();
@@ -382,6 +395,8 @@ impl App {
             gate: Default::default(),
             waker_cache: Default::default(),
             waker_busy: AtomicBool::new(false),
+            server_started: AtomicBool::new(false),
+            probes: Default::default(),
         })
     }
 
@@ -819,10 +834,16 @@ impl App {
         // raises if the port is taken (another copy is hosting); the server isn't started then
         *slot = Some(agent::serve(&bind, agent).map_err(err)?);
         let mut cfg = self.cfg.lock().unwrap().clone(); // self-heal: rewrite config and login before each start
-        let up = apollo::setup(&mut cfg).and_then(|_| self.server.start()).map_err(err)
-            .and_then(|_| self.net.host(true, &login, &bind, &secret));
+        let retry = self.server_started.load(Ordering::SeqCst); // only net.host failed last time: the server stays up
+        // (and keeps the login it started with: setup would rewrite its files under it)
+        let up = if retry { Ok(()) } else { apollo::setup(&mut cfg).and_then(|_| self.server.start()).map_err(err) }
+            .and_then(|_| {
+                self.server_started.store(true, Ordering::SeqCst);
+                self.net.host(true, &login, &bind, &secret)
+            });
         match up {
             Ok(()) => {
+                self.server_started.store(false, Ordering::SeqCst);
                 let c = cfg.clone();
                 std::thread::spawn(move || {
                     // tidy pairings left from before (duplicates of re-paired devices) once the server is up
@@ -835,8 +856,12 @@ impl App {
                 crate::presence::watch(self, login, host);
             }
             Err(e) => {
-                *slot = None;
-                self.server.stop();
+                *slot = None; // the next poll serves again and retries net.host
+                if self.server_started.load(Ordering::SeqCst) {
+                    *self.cfg.lock().unwrap() = cfg; // what the running server was set up with
+                } else {
+                    self.server.stop();
+                }
                 return Err(format!("Couldn't start hosting: {e}"));
             }
         }
@@ -922,6 +947,7 @@ impl App {
         } else {
             let _ = self.net.host(false, "", "", "");
             *self.agent.lock().unwrap() = None;
+            self.server_started.store(false, Ordering::SeqCst);
             self.server.remove();
             self.save_cfg(|c| {
                 c.insert("host".into(), false.into());
@@ -937,13 +963,30 @@ impl App {
         // a host seen before is asked even while Tailscale still calls it offline: after a wake Tailscale can take a
         // minute or more to notice, but the host answers within seconds
         let known = self.cfg.lock().unwrap().get("wake").cloned().unwrap_or_default();
-        let peers: Vec<_> = all.iter().filter(|p| !p.name.starts_with(WAKER) && (p.online || known.get(&p.ip).is_some())).collect();
+        // ...but an offline one is asked less and less often, and from the start again once it is online or woken
+        let now = Instant::now();
+        let mut tried = self.probes.lock().unwrap();
+        let peers: Vec<_> = all.iter().filter(|p| !p.name.starts_with(WAKER) && (p.online || known.get(&p.ip).is_some())).filter(|p| {
+            if p.online {
+                tried.remove(&p.ip);
+            }
+            p.online || tried.get(&p.ip).is_none_or(|(n, at)| now.duration_since(*at) >= probe_gap(*n))
+        }).collect();
+        drop(tried);
         // shortcut: matched by computer name, so another PC with the same name would be marked too; rare for one owner
         let me = moonlight::tailnet_name(&moonlight::hostname());
         let me = me.as_str(); // &str: copied into each thread below
         let found: Vec<Value> = std::thread::scope(|s| {
             let jobs: Vec<_> = peers.iter().map(|p| s.spawn(move || {
-                let mut info = moonlight::agent_info(&*self.net, &p.ip)?;
+                let Some(mut info) = peer_info(&*self.net, &p.ip, p.online) else {
+                    if !p.online {
+                        let mut t = self.probes.lock().unwrap();
+                        let n = t.get(&p.ip).map_or(0, |e| e.0);
+                        t.insert(p.ip.clone(), (n + 1, Instant::now()));
+                    }
+                    return None;
+                };
+                self.probes.lock().unwrap().remove(&p.ip);
                 info["screens"] = json!(screens::from_info(&info)); // every screen gets an id the UI can pick
                 let (direct, ms) = self.net.ping(&p.ip).unwrap_or((false, None));
                 let direct = p.direct.unwrap_or(direct); // /status knows the path; ping is for the ms
@@ -1043,6 +1086,7 @@ impl App {
         let macs: Vec<String> = saved["macs"].as_array().into_iter().flatten().filter_map(|m| m.as_str().map(String::from)).collect();
         let name = saved["name"].as_str().unwrap_or_default().to_string(); // shown on the waker's screen
         crate::activity::log("wake", &name, &ip);
+        self.probes.lock().unwrap().remove(&ip); // the host is about to answer: stop backing off
         if macs.is_empty() {
             return Err("Solinear doesn't know this PC's network card yet: connect to it once while it's on.".into());
         }
@@ -1060,6 +1104,7 @@ impl App {
         while Instant::now() < end {
             std::thread::sleep(Duration::from_secs(3));
             if moonlight::agent_info(&*self.net, &ip).is_some() {
+                self.probes.lock().unwrap().remove(&ip); // hosts() may have failed on it meanwhile
                 return Ok(json!({"ok": true}));
             }
         }
@@ -1317,7 +1362,9 @@ impl App {
         let shared = net.peers().ok().and_then(|ps| ps.into_iter().find(|p| p.ip == ip)).is_some_and(|p| p.shared);
         self.stage(&ip, run, "Checking the PC is hosting");
         // 15 s: a cold relayed path can take several seconds to its first answer
-        let (code, body) = net.agent("GET", &ip, "/info", None, Duration::from_secs(15)).unwrap_or_else(|e| (0, json!({"error": e})));
+        // a transport error (the helper's 502 too) is tried again; any answer, a 403 as well, is final
+        let (code, body) = retry(3, Duration::from_secs(2), || net.agent("GET", &ip, "/info", None, Duration::from_secs(15)))
+            .unwrap_or_else(|e| (0, json!({"error": e})));
         if let Some(e) = crate::diag::precheck(code, &body, name, shared) {
             return Self::fail(&e);
         }
@@ -1335,10 +1382,16 @@ impl App {
         if cancelled() {
             return Self::cancelled();
         }
+        // one forwarder serves one host: pointing it at this one would black out a stream running on another
+        let other = self.session.lock().unwrap().take_if(|s| s.ip != ip);
+        if let Some(mut old) = other {
+            let _ = old.child.kill();
+            self.emit("session-changed", ());
+        }
         self.stage(&ip, run, "Reaching the PC");
-        let addr = match net.connect(&ip) {
+        let addr = match retry(3, Duration::from_secs(2), || net.connect(&ip)) {
             Ok(a) => a,
-            Err(e) => { crate::diag::note_detail(&e); return Self::fail("Couldn't reach that PC. Check that it's on and signed in to Tailscale, then try again."); }
+            Err(e) => { crate::diag::note_detail(&e); return Self::fail(&format!("Couldn't reach that PC: {e}")); }
         };
         self.stage(&ip, run, "Waiting for the PC's streaming server");
         if !moonlight::wait_for_server(&addr, Duration::from_secs(20)) {
@@ -1348,7 +1401,9 @@ impl App {
             return Self::cancelled();
         }
         self.stage(&ip, run, "Checking this device is paired");
-        if !moonlight::is_paired(&addr) {
+        let asked = Instant::now();
+        // once more after a quick no: a hiccup is not "unpaired"
+        if !moonlight::is_paired(&addr) && (asked.elapsed() > Duration::from_secs(15) || !moonlight::is_paired(&addr)) {
             if cancelled() {
                 return Self::cancelled();
             }
@@ -1391,7 +1446,12 @@ impl App {
             0 => {}
             hz => opts.fps = opts.fps.min(hz),
         }
-        let direct = self.net.ping(&ip).map(|p| p.0).unwrap_or(false);
+        let (direct, ms) = self.path_of(&ip);
+        let cap = quality::path_cap(direct, ms);
+        quality::set_cap(cap); // a fresh Play starts at full, up to what this path carried
+        if cap > 0 && opts.quality == "sharper" {
+            opts.quality = "auto".into(); // most fatal drops in the logs were "sharper" streams on a slow path
+        }
         let mut slot = self.session.lock().unwrap();
         if cancelled() {
             return Self::cancelled(); // checked under the lock: Disconnect can't slip in between here and the stream
@@ -1408,7 +1468,7 @@ impl App {
             id, ip, addr, name: name.to_string(), os: info["os"].as_str().unwrap_or("windows").into(), screens,
             current_screen: chosen.map(|c| c.id).unwrap_or_default(), opts, child, ctl,
             stage: in_stream_toolbar.then(|| "Opening the stream".to_string()),
-            gaming: false, errored: false, tries: 0, shared,
+            gaming: false, errored: false, tries: 0, shared, busy: false,
         });
         drop(slot);
         if let Some(n) = live {
@@ -1458,19 +1518,31 @@ impl App {
             std::thread::sleep(Duration::from_secs(1));
             let mut g = app.session.lock().unwrap();
             let Some(s) = g.as_mut().filter(|s| s.id == id) else { break };
-            if s.child.try_wait().ok().flatten().is_none() {
+            if s.busy || s.child.try_wait().ok().flatten().is_none() {
                 continue;
             }
             if let Some(wait) = moonlight::reconnect_delay(s.errored, s.tries) {
                 s.tries += 1;
                 s.errored = false;
                 s.stage = Some(format!("Reconnecting ({}/{})", s.tries, moonlight::RECONNECTS));
+                let (ip, addr) = (s.ip.clone(), s.addr.clone());
                 drop(g);
                 app.emit("session-changed", ());
                 std::thread::sleep(wait);
+                // after a helper restart the forwarding is gone: rebuild it, then wait for the host's server to answer
+                if !app.session_is(id) {
+                    break;
+                }
+                let _ = app.net.connect(&ip);
+                for _ in 0..10 {
+                    if !app.session_is(id) || moonlight::wait_for_server(&addr, Duration::from_secs(3)) {
+                        break;
+                    }
+                }
+                let path = app.path_of(&ip);
                 g = app.session.lock().unwrap();
-                let Some(s) = g.as_mut().filter(|s| s.id == id) else { break }; // the user ended it meanwhile
-                if app.respawn(s).is_ok() {
+                let Some(s) = g.as_mut().filter(|s| s.id == id) else { break }; // the user ended or replaced it meanwhile
+                if app.respawn(s, path, true).is_ok() {
                     continue;
                 }
             }
@@ -1511,11 +1583,26 @@ impl App {
         Ok(json!({"ok": true}))
     }
 
-    /// Restart the stream with the session's (already updated) options.
-    fn respawn(self: &Arc<Self>, s: &mut Session) -> Result<(), String> {
+    fn session_is(&self, id: u64) -> bool {
+        self.session.lock().unwrap().as_ref().is_some_and(|s| s.id == id)
+    }
+
+    /// The path to `ip` (direct?, round trip ms): slow, so never asked under the session lock.
+    fn path_of(&self, ip: &str) -> (bool, Option<f64>) {
+        quality::settle(|| self.net.ping(ip), Duration::from_secs(1))
+    }
+
+    /// Restart the stream with the session's (already updated) options, on `path` (see path_of). `retry`: the
+    /// stream dropped on an error, so it asks for less (half per try); any other restart starts at full again.
+    fn respawn(self: &Arc<Self>, s: &mut Session, path: (bool, Option<f64>), retry: bool) -> Result<(), String> {
         let _ = s.child.kill();
         let _ = s.child.wait();
-        let direct = self.net.ping(&s.ip).map(|p| p.0).unwrap_or(false);
+        let (direct, ms) = path;
+        quality::set_cap(quality::path_cap(direct, ms));
+        if retry { // halved once per try in a row; `tries` starts over once a stream is healthy
+            let full = quality::bitrate_kbps(s.opts.size.0, s.opts.size.1, s.opts.fps, direct, &s.opts.quality);
+            quality::set_cap((0..s.tries).fold(full, |k, _| quality::halve(k)));
+        }
         (s.child, s.ctl) = moonlight::stream(&s.addr, &s.opts, direct, self.line_handler(s.id)).map_err(err)?;
         Ok(())
     }
@@ -1527,8 +1614,10 @@ impl App {
                 c.insert("reverse_scroll".into(), r.into()); // also the default for later streams from here
             });
         }
+        let ip = self.with_session(|s| Ok(s.ip.clone()))?;
+        let path = self.path_of(&ip);
         let mut g = self.session.lock().unwrap();
-        let s = g.as_mut().ok_or("No stream is running.")?;
+        let s = g.as_mut().filter(|s| s.ip == ip).ok_or("No stream is running.")?;
         let o = &mut s.opts;
         o.quality = quality.unwrap_or(o.quality.clone());
         o.size = size.as_deref().and_then(parse_size).unwrap_or(o.size);
@@ -1536,7 +1625,7 @@ impl App {
         o.hdr = hdr.unwrap_or(o.hdr);
         o.display_mode = display_mode.unwrap_or(o.display_mode.clone());
         o.reverse_scroll = reverse_scroll.unwrap_or(o.reverse_scroll);
-        self.respawn(s)?;
+        self.respawn(s, path, false)?;
         Ok(Self::info_of(s))
     }
 
@@ -1570,18 +1659,28 @@ impl App {
             return Err("That PC can switch only its first 12 screens.".into()); // older host: no /screen to fall back to
         }
         let _ = s.child.kill(); // the host's server restarts on a screen change and would drop it anyway
-        let (code, v) = moonlight::agent_post(&*self.net, &s.ip, "/screen", json!({"id": id}))?;
-        if code != 200 {
-            return Err(v["error"].as_str().unwrap_or("The host refused.").into());
-        }
-        if v["restarted"] == true {
-            std::thread::sleep(Duration::from_secs(1));
-            moonlight::wait_for_server(&s.addr, Duration::from_secs(20));
-        }
+        s.busy = true; // the watcher must not take the dead child for a drop while the lock is free
+        let (sid, ip, addr) = (s.id, s.ip.clone(), s.addr.clone());
+        drop(g);
+        let moved = (|| -> Result<(bool, Option<f64>), String> {
+            let (code, v) = moonlight::agent_post(&*self.net, &ip, "/screen", json!({"id": id}))?;
+            if code != 200 {
+                return Err(v["error"].as_str().unwrap_or("The host refused.").to_string());
+            }
+            if v["restarted"] == true {
+                std::thread::sleep(Duration::from_secs(1));
+                moonlight::wait_for_server(&addr, Duration::from_secs(20));
+            }
+            Ok(self.path_of(&ip))
+        })();
+        let mut g = self.session.lock().unwrap();
+        let s = g.as_mut().filter(|s| s.id == sid).ok_or("The stream ended.")?; // the user ended it meanwhile
+        s.busy = false;
+        let path = moved?;
         let (cw, ch, _) = quality::screen();
         s.opts.size = quality::fit(screen.w, screen.h, cw, ch);
         s.current_screen = id;
-        self.respawn(s)?;
+        self.respawn(s, path, false)?;
         Ok(Self::info_of(s))
     }
 
@@ -1777,6 +1876,40 @@ commands! {
     pick_and_send(ip: String, name: String, folder: bool);
 }
 
+/// How long an offline peer is left alone after `fails` unanswered probes in a row: none for the first, then 30 s,
+/// 60 s, up to 2 min (the cap keeps a host Tailscale still calls offline after a wake findable).
+fn probe_gap(fails: u32) -> Duration {
+    Duration::from_secs(if fails == 0 { 0 } else { 30 << (fails - 1).min(2) })
+}
+
+/// A host's `/info`: 3 s, and for a peer Tailscale calls online one more try with longer, so a cold relayed path
+/// doesn't show it as offline.
+fn peer_info(net: &dyn Net, ip: &str, online: bool) -> Option<Value> {
+    patient(online, |secs| match net.agent("GET", ip, "/info", None, Duration::from_secs(secs)) {
+        Ok((200, v)) if v.is_object() => Some(v),
+        _ => None,
+    })
+}
+
+fn patient(online: bool, get: impl Fn(u64) -> Option<Value>) -> Option<Value> {
+    get(3).or_else(|| if online { get(8) } else { None })
+}
+
+/// Up to `n` tries, `gap` apart, while `f` fails quickly: one that used up its own long timeout is not asked again,
+/// so a PC that is off is reported about as soon as before.
+fn retry<T>(n: u32, gap: Duration, mut f: impl FnMut() -> Result<T, String>) -> Result<T, String> {
+    let start = Instant::now();
+    let mut r = f();
+    for _ in 1..n {
+        if r.is_ok() || start.elapsed() > Duration::from_secs(10) {
+            break;
+        }
+        std::thread::sleep(gap);
+        r = f();
+    }
+    r
+}
+
 /// The waker's `state` reply: one `<tailnet-ip> <on|sleep|off|quiet|gone> <seconds> [arp=..]` line per host.
 fn waker_states(reply: &str) -> std::collections::HashMap<String, (String, u64)> {
     reply.lines().filter_map(|l| {
@@ -1933,5 +2066,32 @@ bad line
         assert!(agent_target(Err("down".into()), "100.1.1.1").is_err());
         assert_eq!(agent_body("start", &json!({"agent": "a", "prompt": "p", "device": "x", "junk": 1})).unwrap(), json!({"agent": "a", "prompt": "p"}));
         assert!(agent_body("start", &json!("s")).is_err() && agent_body("format", &json!({})).is_err());
+    }
+
+    #[test]
+    fn offline_peers_are_asked_less_and_less_often() {
+        let gaps: Vec<u64> = (0..6).map(|n| probe_gap(n).as_secs()).collect();
+        assert_eq!(gaps, [0, 30, 60, 120, 120, 120]);
+    }
+
+    #[test]
+    fn an_online_peer_gets_one_longer_try() {
+        let calls = Mutex::new(vec![]);
+        let cold = |secs: u64| { calls.lock().unwrap().push(secs); (secs >= 8).then(|| json!({"name": "pc"})) };
+        assert!(patient(true, cold).is_some());
+        assert_eq!(*calls.lock().unwrap(), [3, 8]);
+        calls.lock().unwrap().clear();
+        assert!(patient(false, |s| { calls.lock().unwrap().push(s); None }).is_none()); // reported offline: one quick probe
+        assert_eq!(*calls.lock().unwrap(), [3]);
+    }
+
+    #[test]
+    fn retry_stops_on_the_first_answer_and_returns_the_last_error() {
+        let mut n = 0;
+        assert_eq!(retry(3, Duration::ZERO, || { n += 1; if n < 3 { Err("down".to_string()) } else { Ok(n) } }), Ok(3));
+        let mut n = 0;
+        assert_eq!(retry(3, Duration::ZERO, || { n += 1; Err::<u32, _>(format!("e{n}")) }), Err("e3".to_string()));
+        let mut n = 0;
+        assert_eq!(retry(3, Duration::ZERO, || { n += 1; Ok::<_, String>((403u16, n)) }), Ok((403, 1))); // an answer is final
     }
 }

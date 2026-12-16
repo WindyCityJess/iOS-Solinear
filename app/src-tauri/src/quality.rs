@@ -1,4 +1,5 @@
 //! Picks every stream setting, so users never have to.
+use std::sync::atomic::{AtomicU32, Ordering};
 
 pub const RELAY_CAP: u32 = 10_000; // kbps; relayed paths can't carry much more
 
@@ -18,10 +19,56 @@ pub fn fit(host_w: u32, host_h: u32, client_w: u32, client_h: u32) -> (u32, u32)
     ((host_w as f64 * k) as u32 / 2 * 2, (host_h as f64 * k) as u32 / 2 * 2)
 }
 
+/// Ceiling (kbps) on the automatic bitrate for the stream being started; 0 = none. Set by commands.rs per stream,
+/// as moonlight::stream (which asks bitrate_kbps) has no room for it.
+static CAP: AtomicU32 = AtomicU32::new(0);
+
+pub fn set_cap(kbps: u32) {
+    CAP.store(kbps, Ordering::Relaxed);
+}
+
+/// A direct path slower than this still dropped streams at ~60 Mbps (three of the four fatal drops in the logs).
+const SLOW_MS: f64 = 30.0;
+const SLOW_CAP: u32 = 20_000;
+
+/// Cap for a direct path whose round trip is long; 0 otherwise (a relayed path has RELAY_CAP).
+pub fn path_cap(direct: bool, ms: Option<f64>) -> u32 {
+    if direct && ms.is_some_and(|m| m > SLOW_MS) { SLOW_CAP } else { 0 }
+}
+
+/// The cap after a stream dropped on an error: half of what it ran at, never below 5 Mbps.
+pub fn halve(kbps: u32) -> u32 {
+    (kbps / 2).max(5_000)
+}
+
+/// Up to 3 pings, `gap` apart, until the path is direct (it often turns direct a second after the first packet).
+pub fn settle(mut ping: impl FnMut() -> Result<(bool, Option<f64>), String>, gap: std::time::Duration) -> (bool, Option<f64>) {
+    let mut last = (false, None);
+    for i in 0..3 {
+        if i > 0 {
+            std::thread::sleep(gap);
+        }
+        if let Ok(p) = ping() {
+            last = p;
+            if p.0 {
+                break;
+            }
+        }
+    }
+    last
+}
+
 pub fn bitrate_kbps(w: u32, h: u32, fps: u32, direct: bool, choice: &str) -> u32 {
+    bitrate_capped(w, h, fps, direct, choice, CAP.load(Ordering::Relaxed))
+}
+
+fn bitrate_capped(w: u32, h: u32, fps: u32, direct: bool, choice: &str, cap: u32) -> u32 {
     let mut kbps = w as f64 * h as f64 * fps as f64 * 0.16 / 1000.0 * scale(choice); // ~20 Mbps at 1080p60
     if !direct {
         kbps = kbps.min(RELAY_CAP as f64);
+    }
+    if cap > 0 {
+        kbps = kbps.min(cap as f64);
     }
     kbps.clamp(2_000.0, 150_000.0) as u32
 }
@@ -153,6 +200,27 @@ mod tests {
         assert!(f.contains(&"--no-vsync".into()));
         assert_eq!(adv_bitrate(&cfg, true), Some(40_000));
         assert_eq!(adv_bitrate(&cfg, false), Some(RELAY_CAP));
+    }
+
+    #[test]
+    fn slow_direct_path_is_capped_and_drops_halve() {
+        assert_eq!(path_cap(true, Some(42.0)), 20_000);
+        assert_eq!(path_cap(true, Some(12.0)), 0);
+        assert_eq!(path_cap(true, None), 0); // no round trip known: leave it
+        assert_eq!(path_cap(false, Some(90.0)), 0); // relayed has RELAY_CAP
+        assert_eq!(bitrate_capped(3840, 2160, 60, true, "sharper", 20_000), 20_000);
+        assert_eq!(bitrate_capped(1920, 1080, 30, true, "auto", 20_000), 9_953); // under the cap: untouched
+        assert_eq!([halve(20_000), halve(halve(20_000)), halve(halve(halve(20_000)))], [10_000, 5_000, 5_000]);
+    }
+
+    #[test]
+    fn settle_stops_at_the_first_direct_ping() {
+        let mut n = 0;
+        let r = settle(|| { n += 1; Ok((n == 2, Some(9.0))) }, std::time::Duration::ZERO);
+        assert_eq!((r, n), ((true, Some(9.0)), 2));
+        let mut n = 0;
+        let r = settle(|| { n += 1; if n == 1 { Err("x".into()) } else { Ok((false, Some(80.0))) } }, std::time::Duration::ZERO);
+        assert_eq!((r, n), ((false, Some(80.0)), 3));
     }
 
     #[test]

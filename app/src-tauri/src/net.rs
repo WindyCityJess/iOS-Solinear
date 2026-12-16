@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -130,6 +131,8 @@ struct Link {
     service: Mutex<Option<PathBuf>>,
     /// our own child, when it isn't
     proc: Mutex<Option<(Child, ChildStdin)>>,
+    /// set (under `proc`) when our child is let go for good: the app quits or the service took over
+    stopped: AtomicBool,
 }
 
 /// The running `solinear-net` and its local control API: our child, or the SolinearNet service we attached to.
@@ -147,6 +150,14 @@ fn client(timeout: Option<Duration>) -> ureq::Agent {
     ureq::Agent::config_builder().http_status_as_error(false).timeout_connect(Some(Duration::from_secs(2))).timeout_global(timeout).build().into()
 }
 
+/// Say again what the helper forgot in a restart: hosting, guests, standby, the client's forwarding. Empty at first.
+fn replay(link: &Link, addr: &str, token: &str) {
+    let again = link.replay.lock().unwrap().clone();
+    for (path, body) in again {
+        let _ = client(Some(Duration::from_secs(20))).post(format!("http://{addr}{path}")).header("Authorization", format!("Bearer {token}")).send_json(body);
+    }
+}
+
 /// Holds `GET /attach` open for as long as we live: that is how the service knows to send requests to us.
 fn lease(link: Arc<Link>, file: PathBuf) {
     std::thread::spawn(move || loop {
@@ -154,11 +165,8 @@ fn lease(link: Arc<Link>, file: PathBuf) {
         let auth = format!("Bearer {token}");
         if let Ok(mut r) = client(None).get(format!("http://{addr}/attach")).header("Authorization", &auth).call() {
             if r.status() == 200 {
-                *link.target.lock().unwrap() = (addr.clone(), token);
-                let again = link.replay.lock().unwrap().clone(); // empty at first; after a restart: hosting and guests
-                for (path, body) in again {
-                    let _ = client(Some(Duration::from_secs(20))).post(format!("http://{addr}{path}")).header("Authorization", &auth).send_json(body);
-                }
+                *link.target.lock().unwrap() = (addr.clone(), token.clone());
+                replay(&link, &addr, &token);
                 let _ = std::io::copy(&mut r.body_mut().as_reader(), &mut std::io::sink()); // until the service goes
             }
         }
@@ -185,7 +193,10 @@ fn next(state: &str, denied: bool) -> Next {
 }
 
 fn kill_child(link: &Link) {
-    if let Some((mut child, mut stdin)) = link.proc.lock().unwrap().take() {
+    let mut proc = link.proc.lock().unwrap();
+    link.stopped.store(true, Ordering::SeqCst);
+    if let Some((mut child, mut stdin)) = proc.take() {
+        drop(proc);
         let _ = stdin.flush();
         drop(stdin);
         let _ = child.kill();
@@ -255,6 +266,90 @@ fn helper_exe() -> Option<PathBuf> {
     exe.ancestors().skip(1).flat_map(|d| [d.join(name), d.join("helper").join(name)]).find(|p| p.exists())
 }
 
+/// net.log -> net.old.log (one previous run kept), then a fresh net.log.
+fn rotate_log(dir: &Path) -> std::io::Result<std::fs::File> {
+    let _ = std::fs::rename(dir.join("net.log"), dir.join("net.old.log")); // replaces the older one
+    std::fs::File::create(dir.join("net.log"))
+}
+
+/// (child, its stdin, control address, token)
+type Spawned = (Child, ChildStdin, String, String);
+
+/// Our own `solinear-net` on a fresh port and token. The previous log is kept as net.old.log.
+fn spawn_own(login_server: Option<&str>) -> Result<Spawned, String> {
+    let exe = helper_exe().ok_or("The network helper (solinear-net) is missing. Reinstall Solinear.")?;
+    let dir = store::data_dir();
+    std::fs::create_dir_all(dir.join("net")).map_err(|e| e.to_string())?;
+    // shortcut: the port is free when picked but could be taken before the helper binds it (then status() errors)
+    let port = std::net::TcpListener::bind("127.0.0.1:0").and_then(|l| l.local_addr()).map_err(|e| e.to_string())?.port();
+    let token = uuid::Uuid::new_v4().simple().to_string();
+    // shortcut: the child writes straight to this handle, so the log only rotates here (start, restart); it grows meanwhile
+    let log = rotate_log(&dir).map_err(|e| e.to_string())?; // tsnet is chatty; never an undrained pipe
+    let host = crate::moonlight::hostname();
+    let mut c = Command::new(exe);
+    c.args(["--state", &dir.join("net").to_string_lossy(), "--token", &token, "--hostname", &host,
+            "--control", &format!("127.0.0.1:{port}"), "--port", "0"]); // 0: never clash with another tailscaled
+    if let Some(url) = login_server.filter(|u| u.starts_with("https://")) {
+        c.args(["--login-server", url]);
+    }
+    let mut child = store::quiet(&mut c).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(log).spawn().map_err(|e| e.to_string())?;
+    let stdin = child.stdin.take().expect("piped"); // the helper exits when this closes, i.e. when we die
+    Ok((child, stdin, format!("127.0.0.1:{port}"), token))
+}
+
+/// Start our child again when it dies, with a fresh port and token, and tell it what it forgot. `tick` is the poll
+/// interval and the first back-off (doubling to 30 ticks; reset once a child lived that long). Ends when the child
+/// is let go (`stopped`). No lock is held across a spawn or HTTP call.
+fn supervise(link: Arc<Link>, spawn: impl Fn() -> Result<Spawned, String> + Send + 'static, tick: Duration) {
+    std::thread::spawn(move || {
+        let (mut backoff, mut born) = (tick, Instant::now());
+        loop {
+            std::thread::sleep(tick);
+            let dead = match link.proc.lock().unwrap().as_mut() {
+                Some((c, _)) if !link.stopped.load(Ordering::SeqCst) => c.try_wait().map_or(false, |s| s.is_some()),
+                _ => return,
+            };
+            if !dead {
+                continue;
+            }
+            if born.elapsed() >= tick * 30 {
+                backoff = tick;
+            }
+            std::thread::sleep(backoff);
+            backoff = (backoff * 2).min(tick * 30);
+            if link.stopped.load(Ordering::SeqCst) {
+                return;
+            }
+            let Ok((child, stdin, addr, token)) = spawn() else { continue }; // still dead: tried again after a longer pause
+            {
+                let mut proc = link.proc.lock().unwrap();
+                if link.stopped.load(Ordering::SeqCst) {
+                    drop(proc);
+                    let (mut child, stdin) = (child, stdin);
+                    drop(stdin);
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return;
+                }
+                *proc = Some((child, stdin)); // the dead one drops
+                *link.target.lock().unwrap() = (addr.clone(), token.clone());
+            }
+            born = Instant::now();
+            // hosting needs the tailnet up, and it is told only once: wait for that, up to a minute
+            let end = Instant::now() + tick * 30;
+            while Instant::now() < end {
+                let r = client(Some(Duration::from_secs(2))).get(format!("http://{addr}/status")).header("Authorization", format!("Bearer {token}")).call();
+                let v: Value = r.ok().and_then(|mut r| r.body_mut().read_json().ok()).unwrap_or(Value::Null);
+                if !v.is_null() && !matches!(v["state"].as_str(), Some("NoState" | "Starting")) {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(200));
+            }
+            replay(&link, &addr, &token);
+        }
+    });
+}
+
 impl Helper {
     /// `ping` plus the relay (code, name) when the path is relayed; old helpers send none.
     #[allow(dead_code)] // for the UI to come
@@ -273,23 +368,10 @@ impl Helper {
         if let Some(h) = service {
             return Ok(h);
         }
-        let exe = helper_exe().ok_or("The network helper (solinear-net) is missing. Reinstall Solinear.")?;
-        let dir = store::data_dir();
-        std::fs::create_dir_all(dir.join("net")).map_err(|e| e.to_string())?;
-        // shortcut: the port is free when picked but could be taken before the helper binds it (then status() errors)
-        let port = std::net::TcpListener::bind("127.0.0.1:0").and_then(|l| l.local_addr()).map_err(|e| e.to_string())?.port();
-        let token = uuid::Uuid::new_v4().simple().to_string();
-        let log = std::fs::File::create(dir.join("net.log")).map_err(|e| e.to_string())?; // tsnet is chatty; never an undrained pipe
-        let host = crate::moonlight::hostname();
-        let mut c = Command::new(exe);
-        c.args(["--state", &dir.join("net").to_string_lossy(), "--token", &token, "--hostname", &host,
-                "--control", &format!("127.0.0.1:{port}"), "--port", "0"]); // 0: never clash with another tailscaled
-        if let Some(url) = login_server.filter(|u| u.starts_with("https://")) {
-            c.args(["--login-server", url]);
-        }
-        let mut child = store::quiet(&mut c).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(log).spawn().map_err(|e| e.to_string())?;
-        let stdin = child.stdin.take().expect("piped"); // the helper exits when this closes, i.e. when we die
-        let link = Arc::new(Link { target: Mutex::new((format!("127.0.0.1:{port}"), token)), proc: Mutex::new(Some((child, stdin))), ..Default::default() });
+        let (child, stdin, addr, token) = spawn_own(login_server)?;
+        let link = Arc::new(Link { target: Mutex::new((addr, token)), proc: Mutex::new(Some((child, stdin))), ..Default::default() });
+        let ls = login_server.map(String::from);
+        supervise(link.clone(), move || spawn_own(ls.as_deref()), Duration::from_secs(2));
         if watch {
             watch_for_service(link.clone());
         }
@@ -392,9 +474,13 @@ impl Net for Helper {
     }
     fn connect(&self, ip: &str) -> Result<String, String> {
         // shortcut: every host is "::1" to Moonlight, which tells hosts apart by their server id; fine for a few hosts
-        self.ok("POST", "/connect", Some(json!({"ip": ip}))).map(|_| "::1".into())
+        let body = json!({"ip": ip});
+        // replayed after a helper restart; harmless when the stream has ended (it only re-opens the forwarding)
+        self.link.replay.lock().unwrap().insert("/connect", body.clone());
+        self.ok("POST", "/connect", Some(body)).map(|_| "::1".into())
     }
     fn disconnect(&self) {
+        self.link.replay.lock().unwrap().remove("/connect");
         let _ = self.ok("POST", "/disconnect", Some(json!({})));
     }
     fn guests(&self, list: &Value) -> Result<(), String> {
@@ -481,6 +567,57 @@ mod tests {
         assert!(take_over(&h.link, &file));
         assert!(h.persistent());
         assert_asked(&rx, &["/status", "/attach", "/host"]);
+    }
+
+    #[test]
+    fn a_dead_child_is_started_again_and_told_what_it_forgot() {
+        let (file, rx) = fake_service();
+        let (addr, _) = read_attach(&file).unwrap();
+        let spawns = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let n = spawns.clone();
+        let spawn = move || -> Result<Spawned, String> {
+            n.fetch_add(1, Ordering::SeqCst);
+            let mut ch = c_spawn()?;
+            let si = ch.stdin.take().unwrap();
+            Ok((ch, si, addr.clone(), "t".into()))
+        };
+        let mut first = c_spawn().unwrap();
+        let si = first.stdin.take().unwrap();
+        let h = Helper { link: Arc::new(Link { proc: Mutex::new(Some((first, si))), ..Default::default() }) };
+        h.link.replay.lock().unwrap().insert("/host", json!({"enabled": true}));
+        h.link.replay.lock().unwrap().insert("/connect", json!({"ip": "100.1.1.1"}));
+        supervise(h.link.clone(), spawn, Duration::from_millis(20));
+        assert_asked(&rx, &["/status", "/host", "/connect"]);
+        assert_eq!(h.link.target.lock().unwrap().1, "t"); // fresh target
+        h.disconnect(); // (no server behind the old target; only the replay entry matters)
+        assert!(!h.link.replay.lock().unwrap().contains_key("/connect"));
+        h.stop();
+        std::thread::sleep(Duration::from_millis(900)); // the longest back-off, so the thread has seen `stopped`
+        let after = spawns.load(Ordering::SeqCst);
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(spawns.load(Ordering::SeqCst), after);
+        assert!(h.link.proc.lock().unwrap().is_none());
+    }
+
+    /// A child that exits at once, with a piped stdin.
+    fn c_spawn() -> Result<Child, String> {
+        let mut c = Command::new(if cfg!(windows) { "cmd" } else { "true" });
+        if cfg!(windows) {
+            c.args(["/C", "exit"]);
+        }
+        c.stdin(Stdio::piped()).spawn().map_err(|e| e.to_string())
+    }
+
+    #[test]
+    fn the_log_rotation_keeps_one_previous() {
+        let d = std::env::temp_dir().join(format!("solinear-log-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("net.log"), "a").unwrap();
+        std::fs::write(d.join("net.old.log"), "older").unwrap();
+        rotate_log(&d).unwrap();
+        assert_eq!(std::fs::read_to_string(d.join("net.old.log")).unwrap(), "a");
+        assert_eq!(std::fs::read_to_string(d.join("net.log")).unwrap(), "");
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

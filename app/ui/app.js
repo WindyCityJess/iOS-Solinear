@@ -49,7 +49,16 @@ function go(page) {
 for (const b of document.querySelectorAll(".nav")) b.onclick = () => go(b.dataset.page);
 
 // ---------- state ----------
-async function refresh() {
+let refreshing = false, refreshAgain = false;
+async function refresh() {   // one at a time; a request meanwhile queues exactly one more
+  if (refreshing) { refreshAgain = true; return; }
+  refreshing = true;
+  try { await refreshOnce(); } finally {
+    refreshing = false;
+    if (refreshAgain) { refreshAgain = false; refresh(); }
+  }
+}
+async function refreshOnce() {
   try { S = await invoke("state"); } catch (e) { fail(t("errState", e)); return; }
   if (S.error) banner(S.error);
   const needs = S.missing && S.missing.length;
@@ -71,7 +80,7 @@ async function refresh() {
   $("avatar").textContent = acct.replace(/[^a-z0-9]/gi, "").slice(0, 2).toUpperCase() || "··";
   $("mod").textContent = S.mac ? "Ctrl+Option+Shift" : "Ctrl+Alt+Shift";
   renderThisPc();
-  loadHosts();
+  if (!document.hidden) loadHosts();   // state() still runs hidden: it is what retries starting the host
 }
 
 function renderThisPc() {
@@ -740,4 +749,5 @@ loadSettings();
 loadAdvanced();
 refresh();
 setInterval(() => { if (!signing) refresh(); }, 15000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden && !signing) refresh(); });
 window.addEventListener("focus", () => { if (!signing) refresh(); }); // pick up permissions allowed in System Settings
