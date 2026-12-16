@@ -1,7 +1,7 @@
-From e05575390003e0f6ebd154560058250511ff3eee Mon Sep 17 00:00:00 2001
-From: builder <noreply@example.invalid>
+From 2c3e8b0fb5a4f9908f6676cb74f3994973745f41 Mon Sep 17 00:00:00 2001
+From: solinear <noreply@example.invalid>
 Date: Wed, 2 Dec 2026 03:51:49 +0800
-Subject: [PATCH 22/51] Phone as controller (PadActivity: trackpad, numpad,
+Subject: [PATCH 22/39] Phone as controller (PadActivity: trackpad, numpad,
  macro pad, keys controller; in-stream Deck-style controller with gyro) and
  stream screens translated (zh-TW), Game follows the app language
 

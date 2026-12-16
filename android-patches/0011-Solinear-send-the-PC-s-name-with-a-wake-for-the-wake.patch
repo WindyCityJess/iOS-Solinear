@@ -1,7 +1,7 @@
-From b6792621dd419034c2a56fbf2b258b70932a42c0 Mon Sep 17 00:00:00 2001
-From: "v7r.envy" <noreply@example.invalid>
+From 4663dd75db5c47bee44992feac6ea4eb8da904c3 Mon Sep 17 00:00:00 2001
+From: solinear <noreply@example.invalid>
 Date: Tue, 1 Dec 2026 06:02:08 +0800
-Subject: [PATCH 11/51] Solinear: send the PC's name with a wake, for the
+Subject: [PATCH 11/39] Solinear: send the PC's name with a wake, for the
  waker's screen
 
 ---

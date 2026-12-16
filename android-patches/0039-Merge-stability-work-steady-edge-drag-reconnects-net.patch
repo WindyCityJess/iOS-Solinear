@@ -1,0 +1,831 @@
+From d19e3f13c82419043c2267a47fdbfe43b50ffde8 Mon Sep 17 00:00:00 2001
+From: solinear <noreply@example.invalid>
+Date: Wed, 16 Dec 2026 11:19:24 +0800
+Subject: [PATCH 39/39] Merge stability work: steady edge drag, reconnects,
+ network changes
+
+---
+ app/build.gradle                              |  1 +
+ app/src/main/java/com/limelight/Game.java     | 62 +++++++++++--
+ app/src/main/java/com/solinear/Awake.java     | 15 ++++
+ .../java/com/solinear/DevicesActivity.java    | 64 ++++++++++----
+ .../main/java/com/solinear/PadActivity.java   | 25 +++++-
+ app/src/main/java/com/solinear/Retry.java     | 21 +++++
+ .../main/java/com/solinear/SolinearNet.java   | 87 ++++++++++++++++++-
+ .../java/com/solinear/input/RelCarry.java     | 18 ++++
+ .../com/solinear/stream/StreamControls.java   | 17 +++-
+ .../com/solinear/stream/VirtualMouseView.java | 13 ++-
+ .../main/res/values-zh-rTW/sol_strings.xml    |  1 +
+ app/src/main/res/values/sol_strings.xml       |  1 +
+ .../java/com/solinear/RetryAwakeTest.java     | 36 ++++++++
+ .../java/com/solinear/SolinearNetTest.java    | 14 +++
+ .../java/com/solinear/input/RelCarryTest.java | 24 +++++
+ .../com/solinear/stream/EdgePushTest.java     | 15 ++++
+ 16 files changed, 376 insertions(+), 38 deletions(-)
+ create mode 100644 app/src/main/java/com/solinear/Awake.java
+ create mode 100644 app/src/main/java/com/solinear/Retry.java
+ create mode 100644 app/src/main/java/com/solinear/input/RelCarry.java
+ create mode 100644 app/src/test/java/com/solinear/RetryAwakeTest.java
+ create mode 100644 app/src/test/java/com/solinear/SolinearNetTest.java
+ create mode 100644 app/src/test/java/com/solinear/input/RelCarryTest.java
+ create mode 100644 app/src/test/java/com/solinear/stream/EdgePushTest.java
+
+diff --git a/app/build.gradle b/app/build.gradle
+index d5202083..6e3dc1ec 100644
+--- a/app/build.gradle
++++ b/app/build.gradle
+@@ -163,6 +163,7 @@ android {
+ }
+ 
+ dependencies {
++    testImplementation 'junit:junit:4.13.2'
+     implementation 'org.bouncycastle:bcprov-jdk18on:1.85.2'
+     implementation 'org.bouncycastle:bcpkix-jdk18on:1.85'
+     implementation 'org.jcodec:jcodec:0.2.5'
+diff --git a/app/src/main/java/com/limelight/Game.java b/app/src/main/java/com/limelight/Game.java
+index c62d6c25..e8dd3a4f 100644
+--- a/app/src/main/java/com/limelight/Game.java
++++ b/app/src/main/java/com/limelight/Game.java
+@@ -93,6 +93,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
+         OnSystemUiVisibilityChangeListener, GameGestures, StreamView.InputCallbacks,
+         PerfOverlayListener, UsbDriverService.UsbDriverStateListener, View.OnKeyListener {
+     private int lastButtonState = 0;
++    private final com.solinear.input.RelCarry mouseCarryX = new com.solinear.input.RelCarry(), mouseCarryY = new com.solinear.input.RelCarry();
+ 
+     // Only 2 touches are supported
+     private final TouchContext[] touchContextMap = new TouchContext[2];
+@@ -188,6 +189,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
+     @Override
+     protected void onCreate(Bundle savedInstanceState) {
+         super.onCreate(savedInstanceState);
++        if (getIntent().getStringExtra("SolinearIp") != null) { attempt = null; forwardId = com.solinear.SolinearNet.get().connId(); } // Solinear: a stream starting (a retry's own launch included) ends any reconnect wait
+ 
+         UiHelper.setLocale(this);
+ 
+@@ -1167,7 +1169,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
+             }
+         }
+ 
+-        finish();
++        if (!picking) finish(); // Solinear: the file picker covers us; its result must still arrive here
+     }
+ 
+     private void setInputGrabState(boolean grab) {
+@@ -1548,6 +1550,20 @@ public class Game extends Activity implements SurfaceHolder.Callback,
+     public MediaCodecDecoderRenderer getDecoderRenderer() { return decoderRenderer; }
+ 
+     private boolean wasUp; // Solinear: the stream came up at least once in this Game
++    // Solinear: the stream runs inside the tunnel, so Moonlight's port test and port advice do not apply
++    private boolean solinear() { return getIntent().getStringExtra("SolinearIp") != null; }
++    private Object forwardId; // Solinear: the [::1] forward this stream runs on; its late cleanup must not close a newer one
++    public boolean picking; // Solinear: the Send files picker is open
++    public boolean stopped() { return !connecting && !connected; }
++    public boolean restarting; // Solinear: the same forward is used again at once (menu: reconnect, quality)
++    private static volatile Object attempt; // Solinear: the reconnect in progress; null once cancelled or a stream started
++
++    /** Solinear: the user left while a reconnect was waiting: stop it and close the forward it kept open. */
++    public static void cancelRetry() {
++        if (attempt == null) return;
++        attempt = null;
++        new Thread(() -> com.solinear.SolinearNet.get().disconnect()).start();
++    }
+ 
+     /**
+      * Solinear: a stream that dropped on an error (never a quit, Back, menu Quit or the host ending it) starts again
+@@ -1559,9 +1575,32 @@ public class Game extends Activity implements SurfaceHolder.Callback,
+                 || n >= 3 || isFinishing()) return false;
+         final android.content.Context app = getApplicationContext();
+         final Intent again = new Intent(getIntent()).putExtra("SolinearRetry", n + 1).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
++        final String ip = getIntent().getStringExtra("SolinearIp"), pc = getIntent().getStringExtra(EXTRA_PC_NAME);
++        final Object mine = new Object();
++        attempt = mine;
++        restarting = true;
+         Toast.makeText(app, "Reconnecting (" + (n + 1) + "/3)…", Toast.LENGTH_LONG).show();
+         finish();
+-        new Handler(android.os.Looper.getMainLooper()).postDelayed(() -> app.startActivity(again), 1500L * (n + 1));
++        final Handler main = new Handler(android.os.Looper.getMainLooper());
++        new Thread(() -> {
++            // wait for a network, bring the tunnel back, wait for the server, then start again; any other stream or leaving cancels
++            try {
++                ConnectivityManager cm = (ConnectivityManager) app.getSystemService(Context.CONNECTIVITY_SERVICE);
++                if (!com.solinear.Retry.waitUntil(() -> cm.getActiveNetwork() != null, () -> attempt != mine, 60000, 500)) {
++                    if (attempt == mine) {
++                        attempt = null;
++                        main.post(() -> Toast.makeText(app, app.getString(R.string.sol_unreachable, pc), Toast.LENGTH_LONG).show());
++                        com.solinear.SolinearNet.get().disconnect();
++                    }
++                    return;
++                }
++                com.solinear.SolinearNet.get().connect(ip);
++                com.solinear.DevicesActivity.waitForServer(20);
++            } catch (InterruptedException e) {
++                return;
++            }
++            main.post(() -> { if (attempt == mine) app.startActivity(again); });
++        }).start();
+         return true;
+     }
+ 
+@@ -1933,8 +1972,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
+                 // significantly different than before.
+                 if (inputCaptureProvider.eventHasRelativeMouseAxes(event)) {
+                     // Send the deltas straight from the motion event
+-                    short deltaX = (short)inputCaptureProvider.getRelativeAxisX(event);
+-                    short deltaY = (short)inputCaptureProvider.getRelativeAxisY(event);
++                    short deltaX = mouseCarryX.take(inputCaptureProvider.getRelativeAxisX(event));
++                    short deltaY = mouseCarryY.take(inputCaptureProvider.getRelativeAxisY(event));
+ 
+                     if (deltaX != 0 || deltaY != 0) {
+                         if (prefConfig.absoluteMouseMode) {
+@@ -2332,9 +2371,14 @@ public class Game extends Activity implements SurfaceHolder.Callback,
+             // thread to keep things smooth for the UI. Inside moonlight-common,
+             // we prevent another thread from starting a connection before and
+             // during the process of stopping this one.
++            final boolean sol = solinear();
+             new Thread() {
+                 public void run() {
+                     conn.stop();
++                    // Solinear: the stream is over, so close the forward on [::1] (not when a retry will reuse it, not on a config change)
++                    if (sol) new Handler(android.os.Looper.getMainLooper()).post(() -> {
++                        if (attempt == null && !restarting && !picking && !isChangingConfigurations()) new Thread(() -> com.solinear.SolinearNet.get().disconnect(forwardId)).start();
++                    });
+                 }
+             }.start();
+         }
+@@ -2344,7 +2388,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
+     public void stageFailed(final String stage, final int portFlags, final int errorCode) {
+         // Perform a connection test if the failure could be due to a blocked port
+         // This does network I/O, so don't do it on the main thread.
+-        final int portTestResult = MoonBridge.testClientConnectivity(ServerHelper.CONNECTION_TEST_SERVER, 443, portFlags);
++        final int portTestResult = solinear() ? MoonBridge.ML_TEST_RESULT_INCONCLUSIVE : MoonBridge.testClientConnectivity(ServerHelper.CONNECTION_TEST_SERVER, 443, portFlags);
+ 
+         runOnUiThread(new Runnable() {
+             @Override
+@@ -2357,7 +2401,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
+                 if (!displayedFailureDialog) {
+                     displayedFailureDialog = true;
+                     LimeLog.severe(stage + " failed: " + errorCode);
+-                    if (getIntent().getIntExtra("SolinearRetry", 0) > 0 && retryStream()) return; // a retry failing keeps retrying
++                    if ((getIntent().getIntExtra("SolinearRetry", 0) > 0 || com.solinear.Retry.worthRetrying(stage)) && retryStream()) return; // a retry failing keeps retrying
+ 
+                     // If video initialization failed and the surface is still valid, display extra information for the user
+                     if (stage.contains("video") && streamView.getHolder().getSurface().isValid()) {
+@@ -2366,7 +2410,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
+ 
+                     String dialogText = getResources().getString(R.string.conn_error_msg) + " " + stage +" (error "+errorCode+")";
+ 
+-                    if (portFlags != 0) {
++                    if (portFlags != 0 && !solinear()) {
+                         dialogText += "\n\n" + getResources().getString(R.string.check_ports_msg) + "\n" +
+                                 MoonBridge.stringifyPortFlags(portFlags, "\n");
+                     }
+@@ -2386,7 +2430,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
+         // Perform a connection test if the failure could be due to a blocked port
+         // This does network I/O, so don't do it on the main thread.
+         final int portFlags = MoonBridge.getPortFlagsFromTerminationErrorCode(errorCode);
+-        final int portTestResult = MoonBridge.testClientConnectivity(ServerHelper.CONNECTION_TEST_SERVER,443, portFlags);
++        final int portTestResult = solinear() ? MoonBridge.ML_TEST_RESULT_INCONCLUSIVE : MoonBridge.testClientConnectivity(ServerHelper.CONNECTION_TEST_SERVER, 443, portFlags);
+ 
+         runOnUiThread(new Runnable() {
+             @Override
+@@ -2449,7 +2493,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
+                             }
+                         }
+ 
+-                        if (portFlags != 0) {
++                        if (portFlags != 0 && !solinear()) {
+                             message += "\n\n" + getResources().getString(R.string.check_ports_msg) + "\n" +
+                                     MoonBridge.stringifyPortFlags(portFlags, "\n");
+                         }
+diff --git a/app/src/main/java/com/solinear/Awake.java b/app/src/main/java/com/solinear/Awake.java
+new file mode 100644
+index 00000000..ec9218ff
+--- /dev/null
++++ b/app/src/main/java/com/solinear/Awake.java
+@@ -0,0 +1,15 @@
++package com.solinear;
++
++/** When the PC list may call a PC that stopped answering asleep, and how often to ask one that is offline. */
++final class Awake {
++    static final long GRACE_MS = 12000, SLOW_MS = 15000;
++    static final int FAST_MISSES = 3;
++
++    /** An online PC (per Tailscale) keeps its row until it has missed for GRACE_MS; an offline one flips at once. */
++    static boolean stillAwake(boolean tailscaleOnline, long missingMs) { return tailscaleOnline && missingMs < GRACE_MS; }
++
++    /** An offline PC that missed FAST_MISSES times in a row is asked every SLOW_MS instead of every refresh. */
++    static boolean probeNow(boolean tailscaleOnline, int misses, long sinceLastProbeMs) {
++        return tailscaleOnline || misses < FAST_MISSES || sinceLastProbeMs >= SLOW_MS;
++    }
++}
+diff --git a/app/src/main/java/com/solinear/DevicesActivity.java b/app/src/main/java/com/solinear/DevicesActivity.java
+index fe18ef56..c4fff8c0 100644
+--- a/app/src/main/java/com/solinear/DevicesActivity.java
++++ b/app/src/main/java/com/solinear/DevicesActivity.java
+@@ -80,6 +80,10 @@ public class DevicesActivity extends Activity {
+     private static class WState { String state; long secs, at; }
+     private final Map<String, Conn> conns = new ConcurrentHashMap<>();
+     private final Map<String, Boolean> pinging = new ConcurrentHashMap<>();
++    // PCs that stopped answering: first miss, misses in a row, last probe; and the row to keep while one is only missing
++    private final Map<String, Long> missSince = new ConcurrentHashMap<>(), lastProbe = new ConcurrentHashMap<>();
++    private final Map<String, Integer> misses = new ConcurrentHashMap<>();
++    private final Map<String, Device> lastAwake = new ConcurrentHashMap<>();
+     private final Map<String, Pending> pending = new ConcurrentHashMap<>();
+     private final Map<String, Waker> wakers = new ConcurrentHashMap<>();
+     private volatile Map<String, WState> wakerStates = new HashMap<>(); // by host tailnet ip, from the waker's `state`
+@@ -105,6 +109,7 @@ public class DevicesActivity extends Activity {
+     private String busyText;
+     private int spinFrame;
+     private static final String[] SPIN = {"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇"};
++    private volatile boolean netFailed;
+     private volatile boolean visible, polling, working;
+     private String autoDo, autoIp;
+     private long autoAt; // from a home-screen shortcut or Quick Settings tile (PcShortcuts, PcTileService)
+@@ -291,16 +296,17 @@ public class DevicesActivity extends Activity {
+                     .putExtra(Game.EXTRA_PC_NAME, "Demo").putExtra("SolinearIp", demo).putExtra("SolinearOs", getIntent().getStringExtra("demo_os") != null ? getIntent().getStringExtra("demo_os") : "windows").putExtra("SolinearDemo", true));
+         }
+ 
+-        bg(() -> {
+-            try {
+-                net.start(this);
+-            } catch (Exception e) {
+-                Diag.begin("(network start)", false);
+-                Diag.stage("net-start");
+-                Diag.end(e.toString());
+-                ui.post(() -> header.setText(R.string.sol_net_fail));
+-            }
+-        });
++        bg(this::startNet);
++    }
++
++    // Solinear: poll() tries again while the node is not up
++    private void startNet() {
++        try {
++            net.start(this);
++        } catch (Exception e) {
++            if (!netFailed) { netFailed = true; Diag.begin("(network start)", false); Diag.stage("net-start"); Diag.end(e.toString()); }
++            ui.post(() -> header.setText(R.string.sol_net_fail));
++        }
+     }
+ 
+     @Override
+@@ -327,6 +333,12 @@ public class DevicesActivity extends Activity {
+         visible = false;
+     }
+ 
++    @Override
++    protected void onStop() {
++        super.onStop();
++        Game.cancelRetry(); // the user left while a reconnect was waiting (a new stream already cleared it)
++    }
++
+     @Override
+     protected void onDestroy() {
+         super.onDestroy();
+@@ -419,6 +431,7 @@ public class DevicesActivity extends Activity {
+ 
+     private void poll() {
+         while (visible) {
++            if (!net.started()) startNet();
+             if (!working) refresh();
+             try { Thread.sleep(3000); } catch (InterruptedException e) { break; }
+         }
+@@ -444,8 +457,20 @@ public class DevicesActivity extends Activity {
+                         || (!pr.optBoolean("online") && saved(pr.optString("ip")) == null)) continue;
+                 fs.add(pool.submit(() -> {
+                     String ip = pr.getString("ip");
+-                    SolinearNet.Result ir = net.call("GET", "/peer/" + ip + "/agent/info", null, 3000);
+-                    if (!ir.ok()) return null; // not a Solinear host
++                    boolean on = pr.optBoolean("online");
++                    long now = System.currentTimeMillis();
++                    SolinearNet.Result ir = null;
++                    if (Awake.probeNow(on, misses.getOrDefault(ip, 0), now - lastProbe.getOrDefault(ip, 0L))) {
++                        lastProbe.put(ip, now);
++                        ir = net.call("GET", "/peer/" + ip + "/agent/info", null, 3000);
++                        if (ir.ok()) { misses.remove(ip); missSince.remove(ip); }
++                        else { misses.merge(ip, 1, Integer::sum); missSince.putIfAbsent(ip, now); }
++                    }
++                    if (ir == null || !ir.ok()) { // not a Solinear host, or a miss: an online PC keeps its row for a while
++                        Device last = lastAwake.get(ip);
++                        Long since = missSince.get(ip);
++                        return last != null && since != null && Awake.stillAwake(on, now - since) ? last : null;
++                    }
+                     Device d = new Device();
+                     d.ip = ip;
+                     d.shared = pr.optBoolean("shared");
+@@ -461,6 +486,7 @@ public class DevicesActivity extends Activity {
+                         prefs().edit().putString("wake_" + ip, new JSONObject().put("name", d.name).put("os", d.os)
+                                 .put("macs", macs).toString()).apply();
+                     }
++                    lastAwake.put(ip, d);
+                     return d;
+                 }));
+             }
+@@ -743,6 +769,7 @@ public class DevicesActivity extends Activity {
+ 
+     private void wake(Device d) {
+         if (working) return;
++        misses.remove(d.ip); // the PC is about to come back: ask it every refresh again
+         working = true;
+         setBusy(getString(R.string.sol_waking, d.name));
+         AtomicBoolean settled = new AtomicBoolean(); // set by whoever ends this attempt first: Cancel or the result
+@@ -897,7 +924,7 @@ public class DevicesActivity extends Activity {
+         Diag.stage("precheck");
+         status(getString(R.string.sol_checking, d.name));
+         // 15 s: a cold relayed path can take several seconds to its first answer
+-        SolinearNet.Result pi = net.call("GET", "/peer/" + d.ip + "/agent/info", null, 15000);
++        SolinearNet.Result pi = net.callRetry("GET", "/peer/" + d.ip + "/agent/info", null, 15000, d.ip);
+         String pk = Diag.precheck(pi.code, pi.json, d.shared);
+         if (pk != null) {
+             return getString(pk.equals("sol_not_hosting") ? R.string.sol_not_hosting : pk.equals("sol_unreachable") ? R.string.sol_unreachable
+@@ -905,7 +932,7 @@ public class DevicesActivity extends Activity {
+                     : pk.equals("sol_guest_ended") ? R.string.sol_guest_ended : R.string.sol_stream_down, d.name);
+         }
+         Diag.stage("connect");
+-        if (!net.call("POST", "/connect", new JSONObject().put("ip", d.ip), 15000).ok())
++        if (!net.connect(d.ip))
+             return getString(R.string.sol_connect_fail, d.name);
+         Diag.stage("wait-server");
+         if (!waitForServer(20)) return getString(R.string.sol_not_answering, d.name);
+@@ -926,8 +953,13 @@ public class DevicesActivity extends Activity {
+         }
+ 
+         // who is streaming (the host's "now streaming" popup) and this phone's privacy picks; older hosts ignore it
+-        net.call("POST", "/peer/" + d.ip + "/agent/session", new JSONObject().put("client", android.os.Build.MODEL)
+-                .put("blackout", prefs.getBoolean("privacy_blackout", false)).put("lock", prefs.getBoolean("privacy_lock", false)), 10000);
++        boolean hide = prefs.getBoolean("privacy_blackout", false) || prefs.getBoolean("privacy_lock", false);
++        JSONObject sess = new JSONObject().put("client", android.os.Build.MODEL)
++                .put("blackout", prefs.getBoolean("privacy_blackout", false)).put("lock", prefs.getBoolean("privacy_lock", false));
++        SolinearNet.Result sr = net.call("POST", "/peer/" + d.ip + "/agent/session", sess, 10000);
++        if (!sr.ok() && sr.code != 404) sr = net.call("POST", "/peer/" + d.ip + "/agent/session", sess, 10000);
++        // never stream with the host screen showing when the user asked to hide it; a 404 is an older host that has no such call
++        if (hide && !sr.ok() && sr.code != 404) return getString(R.string.sol_hide_fail, d.name);
+         Diag.stage("grant");
+         status(getString(R.string.sol_granting));
+         // a guest may not change the host's key map; the session call above applied their permissions
+diff --git a/app/src/main/java/com/solinear/PadActivity.java b/app/src/main/java/com/solinear/PadActivity.java
+index eff46b00..19e0ca4a 100644
+--- a/app/src/main/java/com/solinear/PadActivity.java
++++ b/app/src/main/java/com/solinear/PadActivity.java
+@@ -154,10 +154,29 @@ public class PadActivity extends Activity {
+         }
+     }
+ 
++    private void releaseAgain(JSONArray a) {
++        for (int i = 0; i < a.length(); i++) {
++            JSONObject o = a.optJSONObject(i);
++            if (o == null || o.optBoolean("down", true)) continue;
++            if (o.has("vk")) key(o.optInt("vk"), false); else button(o.optString("b"), false);
++        }
++    }
++
+     private void send(JSONArray a, long n) {
+-        SolinearNet.Result r;
+-        try { r = SolinearNet.get().call("POST", "/peer/" + ip + "/agent/input", new JSONObject().put("sid", sid).put("seq", n).put("events", a), 3000); }
+-        catch (Exception e) { r = null; }
++        SolinearNet.Result r = null;
++        try {
++            JSONObject body = new JSONObject().put("sid", sid).put("seq", n).put("events", a);
++            // sent again as it was: the host drops a seq it already applied
++            for (int i = 0; i < 3; i++) {
++                r = SolinearNet.get().call("POST", "/peer/" + ip + "/agent/input", body, 3000);
++                if (!Retry.transientCode(r.code)) {
++                    // it waits only 50 ms for a missing batch, then drops it when it comes: let go of keys and buttons again
++                    if (i > 0) releaseAgain(a);
++                    break;
++                }
++                Thread.sleep(150);
++            }
++        } catch (Exception e) { r = null; }
+         boolean none = r != null && r.code == 404;
+         synchronized (q) {
+             inflight--;
+diff --git a/app/src/main/java/com/solinear/Retry.java b/app/src/main/java/com/solinear/Retry.java
+new file mode 100644
+index 00000000..23acd151
+--- /dev/null
++++ b/app/src/main/java/com/solinear/Retry.java
+@@ -0,0 +1,21 @@
++package com.solinear;
++
++import java.util.function.BooleanSupplier;
++
++/** Pieces of the stream auto-reconnect that need no Android. */
++public final class Retry {
++    /** No answer at all, or a bad gateway: worth asking again. */
++    public static boolean transientCode(int code) { return code == 0 || code == 502; }
++
++    /** False where another try cannot help: the video decoder is the phone's, not the network's. */
++    public static boolean worthRetrying(String stage) { return stage == null || !stage.contains("video"); }
++
++    /** Polls cond every stepMs for up to maxMs; false on timeout or once cancelled. */
++    public static boolean waitUntil(BooleanSupplier cond, BooleanSupplier cancelled, long maxMs, long stepMs) throws InterruptedException {
++        for (long end = System.currentTimeMillis() + maxMs; !cancelled.getAsBoolean(); Thread.sleep(stepMs)) {
++            if (cond.getAsBoolean()) return true;
++            if (System.currentTimeMillis() >= end) return false;
++        }
++        return false;
++    }
++}
+diff --git a/app/src/main/java/com/solinear/SolinearNet.java b/app/src/main/java/com/solinear/SolinearNet.java
+index f6a440c4..3278d99b 100644
+--- a/app/src/main/java/com/solinear/SolinearNet.java
++++ b/app/src/main/java/com/solinear/SolinearNet.java
+@@ -1,6 +1,9 @@
+ package com.solinear;
+ 
+ import android.content.Context;
++import android.net.ConnectivityManager;
++import android.net.LinkProperties;
++import android.net.Network;
+ import android.os.Build;
+ 
+ import com.solinear.mobile.Mobile;
+@@ -8,7 +11,10 @@ import com.solinear.mobile.Mobile;
+ import org.json.JSONObject;
+ 
+ import java.io.File;
++import java.util.concurrent.Executors;
++import java.util.concurrent.ScheduledExecutorService;
+ import java.util.concurrent.TimeUnit;
++import java.util.concurrent.atomic.AtomicBoolean;
+ 
+ import okhttp3.MediaType;
+ import okhttp3.OkHttpClient;
+@@ -38,17 +44,96 @@ public class SolinearNet {
+ 
+     public static SolinearNet get() { return INSTANCE; }
+ 
++    public boolean started() { return base != null; }
++
+     public synchronized void start(Context ctx) throws Exception {
+         if (base != null) return;
+         String host = "android-" + Build.MODEL.toLowerCase().replaceAll("[^a-z0-9]+", "-").replaceAll("^-|-$", "");
+         String[] pt = Mobile.start(new File(ctx.getFilesDir(), "net").getPath(), host).split(" ");
+         token = pt[1];
+         base = "http://127.0.0.1:" + pt[0];
++        watchNetwork(ctx.getApplicationContext());
++    }
++
++    // Solinear: Go cannot see network changes on Android; tell the helper (POST /netchange, 404 on an older library is harmless)
++    private void watchNetwork(Context app) {
++        ConnectivityManager cm = app.getSystemService(ConnectivityManager.class);
++        if (cm == null) return;
++        ScheduledExecutorService ex = Executors.newSingleThreadScheduledExecutor();
++        AtomicBoolean pending = new AtomicBoolean();
++        try {
++            cm.registerDefaultNetworkCallback(new ConnectivityManager.NetworkCallback() {
++                private String last; // network + addresses; null until the initial callback
++                private Network net;
++                private volatile boolean moved; // to another network since the last post
++                @Override public void onLinkPropertiesChanged(Network n, LinkProperties lp) {
++                    String now = n + " " + lp.getLinkAddresses();
++                    String was = last;
++                    last = now;
++                    if (was != null && !n.equals(net)) moved = true;
++                    net = n;
++                    if (was == null || was.equals(now) || !pending.compareAndSet(false, true)) return;
++                    ex.schedule(() -> {
++                        pending.set(false);
++                        boolean rebind = moved;
++                        moved = false;
++                        try { call("POST", "/netchange", new JSONObject().put("rebind", rebind), 5000); } catch (org.json.JSONException ignored) { }
++                    }, 1, TimeUnit.SECONDS); // at most one call a second
++                }
++            });
++        } catch (RuntimeException e) {
++            ex.shutdown();
++        }
++    }
++
++    // the id from the latest /connect; POST /disconnect {id} closes only that forward (null: an older library, never called)
++    private volatile Object connId;
++
++    /** Up to 3 tries within timeoutMs (one slow miss is not repeated), a short pause between, only on no answer or a 502; /ping warms the path. Clear answers (403 ...) stay final. */
++    public Result callRetry(String method, String path, JSONObject body, int timeoutMs, String ip) {
++        long end = System.currentTimeMillis() + timeoutMs;
++        Result r = call(method, path, body, timeoutMs);
++        for (int i = 1; i < 3 && Retry.transientCode(r.code) && end - System.currentTimeMillis() > 3000; i++) {
++            try { Thread.sleep(1000); } catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
++            call("GET", "/ping?ip=" + ip, null, 3000);
++            r = call(method, path, body, (int) Math.max(2000, end - System.currentTimeMillis()));
++        }
++        return r;
++    }
++
++    /** POST /connect {ip}; keeps the id and closes the one it replaces. */
++    public boolean connect(String ip) {
++        Result r;
++        try { r = callRetry("POST", "/connect", new JSONObject().put("ip", ip), 15000, ip); } catch (Exception e) { return false; }
++        Object old = connId, id = r.ok() ? r.json.opt("id") : null;
++        if (id != null) connId = id;
++        if (old != null && id != null && !old.equals(id)) disconnect(old);
++        return r.ok();
++    }
++
++    /** Closes the latest /connect forward. Blocks. */
++    public void disconnect() {
++        Object id = connId;
++        connId = null;
++        disconnect(id);
++    }
++
++    public Object connId() { return connId; }
++
++    /** Closes that forward only if it is still the current one; null = nothing to close. Blocks. */
++    public void disconnect(Object id) {
++        if (id == null) return;
++        try { call("POST", "/disconnect", new JSONObject().put("id", id), 5000); } catch (Exception ignored) { }
++    }
++
++    // the default 10 s read timeout would cut every longer call (approvals, long polls)
++    static OkHttpClient timed(int ms) {
++        return HTTP.newBuilder().callTimeout(ms, TimeUnit.MILLISECONDS).readTimeout(ms, TimeUnit.MILLISECONDS).writeTimeout(ms, TimeUnit.MILLISECONDS).build();
+     }
+ 
+     public Result call(String method, String path, JSONObject body, int timeoutMs) {
+         if (base == null) return new Result(0, new JSONObject(), ""); // node not started yet
+-        OkHttpClient c = HTTP.newBuilder().callTimeout(timeoutMs, TimeUnit.MILLISECONDS).build();
++        OkHttpClient c = timed(timeoutMs);
+         Request.Builder rb = new Request.Builder().url(base + path).header("Authorization", "Bearer " + token);
+         if (method.equals("GET")) {
+             rb.get();
+diff --git a/app/src/main/java/com/solinear/input/RelCarry.java b/app/src/main/java/com/solinear/input/RelCarry.java
+new file mode 100644
+index 00000000..9e709966
+--- /dev/null
++++ b/app/src/main/java/com/solinear/input/RelCarry.java
+@@ -0,0 +1,18 @@
++package com.solinear.input;
++
++/** Real-mouse deltas arrive as floats; send whole counts and carry the fraction so nothing is dropped. */
++public final class RelCarry {
++    private float frac;
++
++    /** Whole counts to send now (clamped to a short; the rest stays in the carry). */
++    public short take(float delta) {
++        float v = frac + delta;
++        int whole = (int) v; // toward zero
++        if (whole > Short.MAX_VALUE) whole = Short.MAX_VALUE;
++        else if (whole < Short.MIN_VALUE) whole = Short.MIN_VALUE;
++        frac = v - whole;
++        return (short) whole;
++    }
++
++    public void reset() { frac = 0; }
++}
+diff --git a/app/src/main/java/com/solinear/stream/StreamControls.java b/app/src/main/java/com/solinear/stream/StreamControls.java
+index 8c0de810..8a1668fd 100644
+--- a/app/src/main/java/com/solinear/stream/StreamControls.java
++++ b/app/src/main/java/com/solinear/stream/StreamControls.java
+@@ -307,7 +307,13 @@ public class StreamControls {
+     }
+ 
+     public void onActivityResult(int requestCode, int resultCode, Intent data) {
+-        if (requestCode != PICK_FILES || resultCode != Activity.RESULT_OK || data == null) return;
++        if (requestCode != PICK_FILES) return;
++        game.picking = false;
++        if (resultCode == Activity.RESULT_OK && data != null) sendPicked(data);
++        if (game.stopped()) reconnect(); // a full-screen picker took the picture away
++    }
++
++    private void sendPicked(Intent data) {
+         List<Uri> files = new ArrayList<>();
+         if (data.getClipData() != null) {
+             for (int i = 0; i < data.getClipData().getItemCount(); i++) files.add(data.getClipData().getItemAt(i).getUri());
+@@ -315,6 +321,9 @@ public class StreamControls {
+             files.add(data.getData());
+         }
+         if (files.isEmpty()) return;
++        // the right to read them would end with this Game, which a reconnect replaces
++        android.content.ContentResolver cr = game.getApplicationContext().getContentResolver();
++        for (Uri u : files) try { cr.takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION); } catch (SecurityException ignored) { }
+         SENDS.execute(() -> {
+             showChip(files.size() == 1 ? s(R.string.sol_sc_sending_1) : s(R.string.sol_sc_sending_n, files.size()), false, false);
+             long[] shown = {-1};
+@@ -323,6 +332,7 @@ public class StreamControls {
+                 long pct = Math.min(100, done * 100 / total);
+                 if (pct != shown[0]) { shown[0] = pct; showChip(s(R.string.sol_sc_sending_pct, (int) pct), false, false); }
+             });
++            for (Uri u : files) try { cr.releasePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION); } catch (SecurityException ignored) { }
+             showChip(err == null ? s(R.string.sol_sc_sent, pcName) : s(R.string.sol_sc_send_failed, err), true, err != null);
+         });
+     }
+@@ -532,7 +542,8 @@ public class StreamControls {
+     private void pickFiles() {
+         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                 .setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+-        try { game.startActivityForResult(i, PICK_FILES); } catch (Exception e) { toast(s(R.string.sol_sc_no_picker)); }
++        game.picking = true;
++        try { game.startActivityForResult(i, PICK_FILES); } catch (Exception e) { game.picking = false; toast(s(R.string.sol_sc_no_picker)); }
+     }
+ 
+     /** The display's real size, landscape, even numbers. */
+@@ -558,6 +569,7 @@ public class StreamControls {
+ 
+     private void reconnect() {
+         Intent again = game.getIntent();
++        game.restarting = true;
+         game.finish();
+         // Let the old Game tear its connection down before the new one starts.
+         ui.postDelayed(() -> game.startActivity(again), 600);
+@@ -638,6 +650,7 @@ public class StreamControls {
+         Context app = game.getApplicationContext();
+         Intent again = new Intent(game.getIntent()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+         Toast.makeText(app, s(R.string.sol_sc_switching), Toast.LENGTH_SHORT).show();
++        game.restarting = true;
+         game.finish(); // the host's server restarts on a screen change and would drop this stream anyway
+         new Thread(() -> {
+             String err = null;
+diff --git a/app/src/main/java/com/solinear/stream/VirtualMouseView.java b/app/src/main/java/com/solinear/stream/VirtualMouseView.java
+index 01fc463f..bc771848 100644
+--- a/app/src/main/java/com/solinear/stream/VirtualMouseView.java
++++ b/app/src/main/java/com/solinear/stream/VirtualMouseView.java
+@@ -46,7 +46,7 @@ public class VirtualMouseView extends View {
+     // Edge push: a dragging finger held near or past the phone's edge keeps moving the pointer that way.
+     private static final float EDGE_BAND = 36; // dp from the edge where it starts
+     private int edgeId = -1;
+-    private long edgeT0;
++    private static final float EDGE_SPEED = 14; // dp a frame, the same however long or deep the finger is held
+     private final boolean[] edgeOff = new boolean[2]; // x, y: the finger went back inward, so stop on that axis
+     private final Runnable edgeTick = new Runnable() {
+         @Override public void run() {
+@@ -56,10 +56,7 @@ public class VirtualMouseView extends View {
+             if (edgeOff[0]) v[0] = 0;
+             if (edgeOff[1]) v[1] = 0;
+             if (v[0] == 0 && v[1] == 0) { edgeId = -1; return; }
+-            // faster the deeper the finger and the longer it's held: 4 to 24 dp a frame over 1.5 s
+-            float t = Math.min(1f, (android.os.SystemClock.uptimeMillis() - edgeT0) / 1500f);
+-            float speed = dp * (4 + 20 * t);
+-            listener.moveBy(v[0] * speed, v[1] * speed);
++            listener.moveBy(edgeStep(v[0], dp), edgeStep(v[1], dp));
+             postOnAnimation(this);
+         }
+     };
+@@ -68,7 +65,7 @@ public class VirtualMouseView extends View {
+         return id >= 0 && id < MAXP && ((region[id] == PAD && !locked) || ((region[id] == LEFT || region[id] == RIGHT) && held[id]));
+     }
+ 
+-    /** -1..1.5 per axis: how deep (x, y in the parent's coordinates) sits in the edge band. */
++    /** Per axis, -1.5..1.5: how deep (x, y in the parent's coordinates) sits in the edge band; 0 = outside it. */
+     float[] edgePush(float x, float y) {
+         View p = (View) getParent();
+         float w = p == null ? 0 : p.getWidth(), h = p == null ? 0 : p.getHeight(), e = EDGE_BAND * dp;
+@@ -82,6 +79,8 @@ public class VirtualMouseView extends View {
+         return 0;
+     }
+ 
++    static float edgeStep(float push, float dp) { return Math.signum(push) * EDGE_SPEED * dp; }
++
+     private void edgeMove(int id, float dx, float dy) {
+         float[] v = edgePush(lastX[id], lastY[id]);
+         // moving back inward stops that axis; moving outward again resumes it
+@@ -89,7 +88,7 @@ public class VirtualMouseView extends View {
+         if (v[1] != 0 && dy * v[1] < -0.5f) edgeOff[1] = true; else if (dy * v[1] > 0.5f || v[1] == 0) edgeOff[1] = false;
+         boolean on = (v[0] != 0 && !edgeOff[0]) || (v[1] != 0 && !edgeOff[1]);
+         if (on && edgeId != id) {
+-            if (edgeId < 0) { edgeT0 = android.os.SystemClock.uptimeMillis(); postOnAnimation(edgeTick); }
++            if (edgeId < 0) postOnAnimation(edgeTick);
+             edgeId = id;
+         }
+     }
+diff --git a/app/src/main/res/values-zh-rTW/sol_strings.xml b/app/src/main/res/values-zh-rTW/sol_strings.xml
+index 08162d4e..cc1e1f26 100644
+--- a/app/src/main/res/values-zh-rTW/sol_strings.xml
++++ b/app/src/main/res/values-zh-rTW/sol_strings.xml
+@@ -281,6 +281,7 @@
+     <string name="sol_diag_copied">已複製診斷資訊</string>
+     <string name="sol_action_failed">操作沒有成功。請檢查網路連線後再試一次。</string>
+     <string name="sol_connect_error">連線到 %1$s 時發生問題。請再試一次；若持續發生，請點「複製診斷資訊」。</string>
++    <string name="sol_hide_fail">無法隱藏 %1$s 的畫面，因此沒有開始串流。請再試一次，或在設定中關閉此功能。</string>
+     <string name="sol_session_fail">無法向 %1$s 要求存取。請檢查網路連線後再試一次。</string>
+     <string name="sol_sc_pc_settings">電腦設定</string>
+     <string name="sol_sc_cad">Ctrl+Alt+Del</string>
+diff --git a/app/src/main/res/values/sol_strings.xml b/app/src/main/res/values/sol_strings.xml
+index ad5f09f5..fdbe19c6 100644
+--- a/app/src/main/res/values/sol_strings.xml
++++ b/app/src/main/res/values/sol_strings.xml
+@@ -286,6 +286,7 @@
+     <string name="sol_diag_copied">Diagnostics copied</string>
+     <string name="sol_action_failed">That didn\'t work. Check your connection and try again.</string>
+     <string name="sol_connect_error">Something went wrong while connecting to %1$s. Try again; if it repeats, tap Copy diagnostics.</string>
++    <string name="sol_hide_fail">Couldn\'t hide the screen on %1$s, so the stream wasn\'t started. Try again, or turn that off in Settings.</string>
+     <string name="sol_session_fail">Couldn\'t ask %1$s for access. Check your connection and try again.</string>
+     <string name="sol_sc_pc_settings">PC settings</string>
+     <string name="sol_sc_cad">Ctrl+Alt+Del</string>
+diff --git a/app/src/test/java/com/solinear/RetryAwakeTest.java b/app/src/test/java/com/solinear/RetryAwakeTest.java
+new file mode 100644
+index 00000000..16655450
+--- /dev/null
++++ b/app/src/test/java/com/solinear/RetryAwakeTest.java
+@@ -0,0 +1,36 @@
++package com.solinear;
++
++import static org.junit.Assert.assertFalse;
++import static org.junit.Assert.assertTrue;
++
++import org.junit.Test;
++
++public class RetryAwakeTest {
++    @Test public void decoderFailureIsNotRetried() {
++        assertFalse(Retry.worthRetrying("video stream initialization"));
++        assertTrue(Retry.worthRetrying("RTSP handshake"));
++        assertTrue(Retry.transientCode(0));
++        assertTrue(Retry.transientCode(502));
++        assertFalse(Retry.transientCode(403));
++    }
++
++    @Test public void waitUntilStopsOnTimeoutOrCancel() throws Exception {
++        int[] n = {0};
++        assertTrue(Retry.waitUntil(() -> ++n[0] == 3, () -> false, 5000, 1));
++        assertFalse(Retry.waitUntil(() -> false, () -> false, 30, 5));
++        assertFalse(Retry.waitUntil(() -> true, () -> true, 5000, 5));
++    }
++
++    @Test public void onlineHostGetsGraceOfflineFlipsAtOnce() {
++        assertTrue(Awake.stillAwake(true, 9000));
++        assertFalse(Awake.stillAwake(true, 12000));
++        assertFalse(Awake.stillAwake(false, 0));
++    }
++
++    @Test public void offlineHostIsAskedSlowlyAfterAFewMisses() {
++        assertTrue(Awake.probeNow(false, 2, 0));
++        assertFalse(Awake.probeNow(false, 3, 3000));
++        assertTrue(Awake.probeNow(false, 9, 15000));
++        assertTrue(Awake.probeNow(true, 9, 0));
++    }
++}
+diff --git a/app/src/test/java/com/solinear/SolinearNetTest.java b/app/src/test/java/com/solinear/SolinearNetTest.java
+new file mode 100644
+index 00000000..234f7c57
+--- /dev/null
++++ b/app/src/test/java/com/solinear/SolinearNetTest.java
+@@ -0,0 +1,14 @@
++package com.solinear;
++
++import static org.junit.Assert.assertEquals;
++
++import org.junit.Test;
++
++public class SolinearNetTest {
++    @Test public void everyTimeoutFollowsTheOneAsked() {
++        okhttp3.OkHttpClient c = SolinearNet.timed(75000);
++        assertEquals(75000, c.callTimeoutMillis());
++        assertEquals(75000, c.readTimeoutMillis());
++        assertEquals(75000, c.writeTimeoutMillis());
++    }
++}
+diff --git a/app/src/test/java/com/solinear/input/RelCarryTest.java b/app/src/test/java/com/solinear/input/RelCarryTest.java
+new file mode 100644
+index 00000000..2db91edb
+--- /dev/null
++++ b/app/src/test/java/com/solinear/input/RelCarryTest.java
+@@ -0,0 +1,24 @@
++package com.solinear.input;
++
++import static org.junit.Assert.assertEquals;
++
++import org.junit.Test;
++
++public class RelCarryTest {
++    @Test public void fractionsAddUpInsteadOfBeingTruncated() {
++        RelCarry c = new RelCarry();
++        int sent = 0;
++        for (int i = 0; i < 1000; i++) sent += c.take(0.3f);
++        assertEquals(300, sent, 1); // plain (short)0.3f would send 0
++    }
++
++    @Test public void negativeAndLargeValuesKeepTheirTotal() {
++        RelCarry c = new RelCarry();
++        int sent = 0;
++        for (int i = 0; i < 100; i++) sent += c.take(-1.7f);
++        assertEquals(-170, sent, 1);
++        c = new RelCarry();
++        assertEquals(Short.MAX_VALUE, c.take(40000));
++        assertEquals(40000 - Short.MAX_VALUE, c.take(0)); // the overflow goes out next time, not lost
++    }
++}
+diff --git a/app/src/test/java/com/solinear/stream/EdgePushTest.java b/app/src/test/java/com/solinear/stream/EdgePushTest.java
+new file mode 100644
+index 00000000..83bda796
+--- /dev/null
++++ b/app/src/test/java/com/solinear/stream/EdgePushTest.java
+@@ -0,0 +1,15 @@
++package com.solinear.stream;
++
++import static org.junit.Assert.assertEquals;
++
++import org.junit.Test;
++
++public class EdgePushTest {
++    @Test public void edgePushIsOneSpeedAtAnyDepth() {
++        float barely = VirtualMouseView.push(965, 1000, 36), past = VirtualMouseView.push(1100, 1000, 36);
++        assertEquals(28, VirtualMouseView.edgeStep(barely, 2), 0);
++        assertEquals(28, VirtualMouseView.edgeStep(past, 2), 0);
++        assertEquals(-28, VirtualMouseView.edgeStep(VirtualMouseView.push(3, 1000, 36), 2), 0);
++        assertEquals(0, VirtualMouseView.edgeStep(VirtualMouseView.push(500, 1000, 36), 2), 0);
++    }
++}
+-- 
+2.51.1.windows.1
+

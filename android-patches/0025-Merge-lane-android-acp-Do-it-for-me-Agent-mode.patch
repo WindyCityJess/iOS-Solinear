@@ -1,9 +1,7 @@
-From cf376e54f08ca2643051b667c36bac35663fca91 Mon Sep 17 00:00:00 2001
-From: "v7r.envy" <noreply@example.invalid>
-Date: Wed, 2 Dec 2026 04:25:13 +0800
-Subject: [PATCH 25/51] Do it for me: AgentActivity (agent picker, task box,
- chat with tool steps, thumbnails, permission cards, stop, follow-up, watch)
- for hosts with Agent mode
+From 992f041f2704736484f6860c1552e0b7facee84a Mon Sep 17 00:00:00 2001
+From: solinear <noreply@example.invalid>
+Date: Wed, 2 Dec 2026 04:26:03 +0800
+Subject: [PATCH 25/39] Merge lane/android-acp: Do it for me (Agent mode)
 
 ---
  app/src/main/AndroidManifest.xml              |   2 +
@@ -16,13 +14,13 @@ Subject: [PATCH 25/51] Do it for me: AgentActivity (agent picker, task box,
  create mode 100644 app/src/main/java/com/solinear/AgentActivity.java
 
 diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
-index e59f01a7..710c71bb 100644
+index c1bb09ae..eca4fb76 100644
 --- a/app/src/main/AndroidManifest.xml
 +++ b/app/src/main/AndroidManifest.xml
-@@ -104,6 +104,8 @@
- 
-         <activity android:name="com.solinear.SettingsActivity" android:exported="false" />
-         <activity android:name="com.solinear.AdvancedActivity" android:exported="false" />
+@@ -112,6 +112,8 @@
+         <service android:name="com.solinear.ApproveGuard" android:exported="false" android:foregroundServiceType="specialUse">
+             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Long-polls the owner's computers for AI actions waiting for approval; there is no push" />
+         </service>
 +        <activity android:name="com.solinear.AgentActivity" android:exported="false" android:windowSoftInputMode="adjustResize"
 +            android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout" />
          <activity android:name="com.solinear.PadActivity" android:exported="false"
@@ -431,10 +429,10 @@ index 00000000..a5ed4d30
 +    private void toast(String s) { ui.post(() -> Toast.makeText(this, s, Toast.LENGTH_LONG).show()); }
 +}
 diff --git a/app/src/main/java/com/solinear/DevicesActivity.java b/app/src/main/java/com/solinear/DevicesActivity.java
-index fc15f928..740e79af 100644
+index 9c278b12..59ad7ed4 100644
 --- a/app/src/main/java/com/solinear/DevicesActivity.java
 +++ b/app/src/main/java/com/solinear/DevicesActivity.java
-@@ -64,6 +64,7 @@ public class DevicesActivity extends Activity {
+@@ -66,6 +66,7 @@ public class DevicesActivity extends Activity {
          boolean asleep, wakeable; // offline but known; a waker is online to wake it
          boolean sleepOk, direct; // host can sleep (/info "sleep":1); path from /status
          String relay = "";       // relay name from /status, only while relayed
@@ -442,15 +440,15 @@ index fc15f928..740e79af 100644
          @Override public String toString() { return name + "  (" + os + ")"; }
      }
  
-@@ -400,6 +401,7 @@ public class DevicesActivity extends Activity {
-                     d.ip = ip;
+@@ -411,6 +412,7 @@ public class DevicesActivity extends Activity {
+                     d.owner = pr.optString("owner", "");
                      d.name = ir.json.optString("name", pr.optString("name", ip));
                      d.os = ir.json.optString("os", pr.optString("os", ""));
 +                    d.agents = ir.json.optJSONArray("agents");
                      d.sleepOk = ir.json.optInt("sleep", 0) == 1 || ir.json.optBoolean("sleep");
                      d.direct = pr.optBoolean("direct");
                      d.relay = pr.isNull("relay_name") ? "" : pr.optString("relay_name", "");
-@@ -552,9 +554,20 @@ public class DevicesActivity extends Activity {
+@@ -578,9 +580,20 @@ public class DevicesActivity extends Activity {
          });
      }
  
@@ -471,7 +469,7 @@ index fc15f928..740e79af 100644
          acts.add(R.string.sol_restart);
          acts.add(R.string.sol_shut_down);
          if (d.sleepOk) acts.add(R.string.sol_sleep);
-@@ -566,6 +579,11 @@ public class DevicesActivity extends Activity {
+@@ -592,6 +605,11 @@ public class DevicesActivity extends Activity {
                  startActivity(new Intent(this, PadActivity.class).putExtra("ip", d.ip).putExtra("name", d.name));
                  return;
              }
@@ -519,13 +517,13 @@ index 3e1e9616..f6a440c4 100644
      }
  }
 diff --git a/app/src/main/res/values-zh-rTW/sol_strings.xml b/app/src/main/res/values-zh-rTW/sol_strings.xml
-index dcc9c6f9..e1b0e30b 100644
+index cb45737c..09b7570c 100644
 --- a/app/src/main/res/values-zh-rTW/sol_strings.xml
 +++ b/app/src/main/res/values-zh-rTW/sol_strings.xml
-@@ -235,4 +235,23 @@
-     <string name="sol_ss_failed">截圖失敗</string>
-     <string name="sol_ss_saved">截圖已儲存到相簿</string>
-     <string name="sol_vm_show">顯示滑鼠</string>
+@@ -262,4 +262,23 @@
+     <string name="sol_ap_refused">電腦拒絕了這個回覆。請在設定裡重新設定這支手機。</string>
+     <string name="sol_ap_unreachable">連不上這台電腦</string>
+     <string name="sol_ap_no_key">這支手機的核准金鑰不見了。請在設定裡重新設定。</string>
 +    <string name="sol_do_for_me">幫我做</string>
 +    <string name="sol_agent_pick">選擇助理</string>
 +    <string name="sol_agent_hint">要它做什麼？例如：把相片依日期重新命名</string>
@@ -547,13 +545,13 @@ index dcc9c6f9..e1b0e30b 100644
 +    <string name="sol_agent_lost">連線中斷，重試中…</string>
  </resources>
 diff --git a/app/src/main/res/values/sol_strings.xml b/app/src/main/res/values/sol_strings.xml
-index d5ae3beb..e9d1867e 100644
+index 8e07b218..4c50cc2a 100644
 --- a/app/src/main/res/values/sol_strings.xml
 +++ b/app/src/main/res/values/sol_strings.xml
-@@ -240,4 +240,23 @@
-     <string name="sol_ss_failed">Screenshot failed</string>
-     <string name="sol_ss_saved">Screenshot saved to Photos</string>
-     <string name="sol_vm_show">Show the mouse</string>
+@@ -267,4 +267,23 @@
+     <string name="sol_ap_refused">The computer refused the answer. Set this phone up again in Settings.</string>
+     <string name="sol_ap_unreachable">Could not reach the computer</string>
+     <string name="sol_ap_no_key">This phone\'s approval key is missing. Set it up again in Settings.</string>
 +    <string name="sol_do_for_me">Do it for me</string>
 +    <string name="sol_agent_pick">Which assistant</string>
 +    <string name="sol_agent_hint">What should it do? For example: rename my photos by date</string>

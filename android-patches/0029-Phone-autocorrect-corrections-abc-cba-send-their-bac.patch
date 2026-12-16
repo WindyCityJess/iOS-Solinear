@@ -1,7 +1,7 @@
-From 0015717afba99adcd2983b4fbc01d89027406991 Mon Sep 17 00:00:00 2001
-From: "v7r.envy" <noreply@example.invalid>
+From 38733e3e11208fa10193940abcd00cf7d3849999 Mon Sep 17 00:00:00 2001
+From: solinear <noreply@example.invalid>
 Date: Wed, 2 Dec 2026 05:34:59 +0800
-Subject: [PATCH 29/51] Phone autocorrect: corrections (abc -> cba) send their
+Subject: [PATCH 29/39] Phone autocorrect: corrections (abc -> cba) send their
  backspaces before the new text, in order on one worker
 
 ---

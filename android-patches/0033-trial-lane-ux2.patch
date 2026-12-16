@@ -1,0 +1,845 @@
+From 38329df090023fbd6efd5c3a7f6931163e0dc083 Mon Sep 17 00:00:00 2001
+From: solinear <noreply@example.invalid>
+Date: Wed, 9 Dec 2026 09:21:35 +0800
+Subject: [PATCH 33/39] trial lane/ux2
+
+---
+ app/src/main/java/com/limelight/Game.java     |   1 +
+ .../java/com/solinear/DevicesActivity.java    | 128 +++++++++++---
+ .../java/com/solinear/SettingsActivity.java   |   2 +-
+ .../com/solinear/stream/StreamControls.java   | 162 ++++++++++++++----
+ .../main/res/values-zh-rTW/sol_strings.xml    |  43 ++---
+ app/src/main/res/values/sol_strings.xml       |  49 +++---
+ 6 files changed, 285 insertions(+), 100 deletions(-)
+
+diff --git a/app/src/main/java/com/limelight/Game.java b/app/src/main/java/com/limelight/Game.java
+index 09bc4a13..c62d6c25 100644
+--- a/app/src/main/java/com/limelight/Game.java
++++ b/app/src/main/java/com/limelight/Game.java
+@@ -1050,6 +1050,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
+     @Override
+     protected void onDestroy() {
+         super.onDestroy();
++        if (solinearControls != null) solinearControls.onDestroy();
+ 
+         if (controllerHandler != null) {
+             controllerHandler.destroy();
+diff --git a/app/src/main/java/com/solinear/DevicesActivity.java b/app/src/main/java/com/solinear/DevicesActivity.java
+index 3ba865dd..bc614b99 100644
+--- a/app/src/main/java/com/solinear/DevicesActivity.java
++++ b/app/src/main/java/com/solinear/DevicesActivity.java
+@@ -54,6 +54,8 @@ import java.util.concurrent.TimeUnit;
+ 
+ public class DevicesActivity extends Activity {
+     private static final int PORT = 57989;
++    private static final String DOWNLOADS = "https://github.com/v7ren/potato-remote-desktop-wrapper/releases";
++    private static final String CANCELLED = "cancelled";
+     private static final String UNIQUE_ID = "0123456789ABCDEF"; // NvHTTP ignores it
+ 
+     /** Tailnet name prefix of a Solinear Waker (waker/ in the Solinear repo): wakes PCs asleep at home. */
+@@ -87,7 +89,10 @@ public class DevicesActivity extends Activity {
+     private final Handler ui = new Handler(Looper.getMainLooper());
+     private final SolinearNet net = SolinearNet.get();
+     private ArrayAdapter<Device> adapter;
+-    private TextView header, empty, statusLine;
++    private TextView header, emptyText, statusLine, statusAct; // statusAct: Cancel while waiting, ✕ on a result
++    private LinearLayout empty, statusBar;
++    private Button emptyBtn;
++    private boolean seenHost; // some computer was listed before: "all off", not "never set up"
+     private Button signIn;
+     // update strip: hidden until the updater has a newer build
+     private LinearLayout strip;
+@@ -161,11 +166,32 @@ public class DevicesActivity extends Activity {
+             if (url.isEmpty()) toast(getString(R.string.sol_signin_fail));
+             else ui.post(() -> startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))));
+         }));
++        statusBar = new LinearLayout(this);
++        statusBar.setGravity(Gravity.CENTER_VERTICAL);
++        statusBar.setBackground(Sol.box(this, Sol.WELL, Sol.LINE));
++        statusBar.setVisibility(View.GONE);
+         statusLine = Sol.text(this, "", 12, Sol.TEXT, false);
+         statusLine.setPadding(Sol.dp(this, 12), Sol.dp(this, 10), Sol.dp(this, 12), Sol.dp(this, 10));
+-        statusLine.setBackground(Sol.box(this, Sol.WELL, Sol.LINE));
+-        statusLine.setVisibility(View.GONE);
+-        empty = Sol.text(this, getString(R.string.sol_empty), 12, Sol.MUTED, false);
++        statusBar.addView(statusLine, new LinearLayout.LayoutParams(0, -2, 1f));
++        statusAct = Sol.text(this, "", 12, Sol.TEXT, true);
++        statusAct.setGravity(Gravity.CENTER);
++        statusAct.setMinWidth(Sol.dp(this, 48));
++        statusAct.setMinHeight(Sol.dp(this, 48));
++        statusAct.setPadding(Sol.dp(this, 12), 0, Sol.dp(this, 12), 0);
++        statusBar.addView(statusAct);
++        empty = new LinearLayout(this);
++        empty.setOrientation(LinearLayout.VERTICAL);
++        emptyText = Sol.text(this, "", 12, Sol.MUTED, false);
++        emptyText.setPadding(0, 0, 0, Sol.dp(this, 12));
++        empty.addView(emptyText);
++        emptyBtn = Sol.outlineButton(this, "");
++        emptyBtn.setMinimumHeight(Sol.dp(this, 48));
++        emptyBtn.setOnClickListener(v -> {
++            if (seenHost) { header.setText(R.string.sol_refreshing); bg(this::refresh); }
++            else startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain")
++                    .putExtra(Intent.EXTRA_TEXT, DOWNLOADS), getString(R.string.sol_send_link)));
++        });
++        empty.addView(emptyBtn, new LinearLayout.LayoutParams(-2, -2));
+         empty.setVisibility(View.GONE);
+         ListView list = new ListView(this);
+         list.setDivider(new android.graphics.drawable.ColorDrawable(0));
+@@ -238,7 +264,7 @@ public class DevicesActivity extends Activity {
+         });
+         root.addView(header);
+         root.addView(signIn);
+-        root.addView(statusLine);
++        root.addView(statusBar);
+         root.addView(empty);
+         root.addView(list, new LinearLayout.LayoutParams(-1, 0, 1f));
+         root.addView(buildStrip(), new LinearLayout.LayoutParams(-1, -2));
+@@ -293,6 +319,12 @@ public class DevicesActivity extends Activity {
+         visible = false;
+     }
+ 
++    @Override
++    protected void onDestroy() {
++        super.onDestroy();
++        ui.removeCallbacksAndMessages(null);
++    }
++
+     // ---- update strip ----
+ 
+     private View buildStrip() {
+@@ -469,7 +501,15 @@ public class DevicesActivity extends Activity {
+             shown.add(hd);
+             for (Device f : found) if (f.shared) shown.add(f);
+         }
++        boolean seen = !found.isEmpty() || prefs().getBoolean("seen_host", false);
++        // phones that connected before this flag existed
++        for (String key : prefs().getAll().keySet()) seen |= key.startsWith("cert_") || key.startsWith("wake_");
++        if (!found.isEmpty()) prefs().edit().putBoolean("seen_host", true).apply();
++        boolean known = seen;
+         ui.post(() -> {
++            seenHost = known;
++            emptyText.setText(known ? R.string.sol_empty_off : R.string.sol_empty_new);
++            emptyBtn.setText(getString(known ? R.string.sol_refresh : R.string.sol_send_link).toUpperCase());
+             signIn.setVisibility(state.equals("NeedsLogin") ? View.VISIBLE : View.GONE);
+             header.setText(state.equals("Running") ? getString(R.string.sol_signed_in_as, login)
+                     : state.equals("NeedsLogin") ? getString(R.string.sol_sign_in_to_see) : getString(R.string.sol_starting));
+@@ -659,15 +699,20 @@ public class DevicesActivity extends Activity {
+         if (working) return;
+         working = true;
+         setBusy(getString(R.string.sol_waking, d.name));
++        AtomicBoolean settled = new AtomicBoolean(); // set by whoever ends this attempt first: Cancel or the result
++        showCancel(settled, () -> { });
+         bg(() -> {
+-            String msg = wakeAndWait(d);
+-            ui.post(() -> { setBusy(null); working = false; });
+-            toast(msg);
++            String msg = wakeAndWait(d, settled);
++            ui.post(() -> {
++                if (!settled.compareAndSet(false, true)) return; // cancelled: the strip may belong to a new attempt
++                working = false;
++                showResult(msg);
++            });
+         });
+     }
+ 
+     /** Every online waker broadcasts Wake-on-LAN for each of the PC's cards; then wait up to 2 min for it. */
+-    private String wakeAndWait(Device d) {
++    private String wakeAndWait(Device d, AtomicBoolean cancelled) {
+         JSONObject s = saved(d.ip);
+         JSONArray macs = s != null ? s.optJSONArray("macs") : null;
+         JSONArray peers = net.call("GET", "/status", null, 5000).json.optJSONArray("peers");
+@@ -681,7 +726,7 @@ public class DevicesActivity extends Activity {
+             }
+         }
+         if (sent == 0) return getString(R.string.sol_waker_silent);
+-        for (long end = System.currentTimeMillis() + 120000; System.currentTimeMillis() < end; ) {
++        for (long end = System.currentTimeMillis() + 120000; !cancelled.get() && System.currentTimeMillis() < end; ) {
+             try { Thread.sleep(3000); } catch (InterruptedException e) { break; }
+             if (net.call("GET", "/peer/" + d.ip + "/agent/info", null, 3000).ok()) return getString(R.string.sol_awake, d.name);
+         }
+@@ -703,6 +748,7 @@ public class DevicesActivity extends Activity {
+                 Diag.detail(e.toString());
+                 err = getString(R.string.sol_connect_error, d.name);
+             }
++            if (CANCELLED.equals(err)) return; // Cancel already cleaned up, and a new attempt may be running
+             Object entry = Diag.end(err);
+             ui.post(() -> {
+                 setBusy(null);
+@@ -735,19 +781,51 @@ public class DevicesActivity extends Activity {
+ 
+     /** In-page status strip with a braille spinner (like .spin on the desktop); null hides it. */
+     private void setBusy(String s) {
++        boolean idle = busyText == null;
+         busyText = s;
+-        if (s == null) { statusLine.setVisibility(View.GONE); return; }
+-        boolean wasHidden = statusLine.getVisibility() != View.VISIBLE;
+-        statusLine.setVisibility(View.VISIBLE);
++        statusBar.setOnClickListener(null);
++        statusBar.setClickable(false);
++        statusAct.setVisibility(View.GONE);
++        statusAct.setOnClickListener(null);
++        statusAct.setContentDescription(null);
++        statusBar.setVisibility(s == null ? View.GONE : View.VISIBLE);
++        if (s == null) return;
+         statusLine.setText(SPIN[spinFrame] + "  " + s);
+-        if (wasHidden) ui.postDelayed(this::spin, 100);
++        if (idle) { ui.removeCallbacks(spin); ui.postDelayed(spin, 100); }
+     }
+ 
+-    private void spin() {
+-        if (busyText == null) return;
+-        spinFrame = (spinFrame + 1) % SPIN.length;
+-        statusLine.setText(SPIN[spinFrame] + "  " + busyText);
+-        ui.postDelayed(this::spin, 100);
++    private final Runnable spin = new Runnable() {
++        @Override public void run() {
++            if (busyText == null) return;
++            spinFrame = (spinFrame + 1) % SPIN.length;
++            statusLine.setText(SPIN[spinFrame] + "  " + busyText);
++            ui.postDelayed(this, 100);
++        }
++    };
++
++    /** Cancel on the strip: unlocks the list at once; the worker finds settled taken and drops its result. */
++    private void showCancel(AtomicBoolean settled, Runnable also) {
++        statusAct.setText(getString(R.string.sol_cancel).toUpperCase());
++        statusAct.setVisibility(View.VISIBLE);
++        statusAct.setOnClickListener(v -> {
++            if (!settled.compareAndSet(false, true)) return;
++            working = false;
++            setBusy(null);
++            also.run();
++        });
++    }
++
++    /** A result that stays on the strip until tapped. */
++    private void showResult(String s) {
++        setBusy(null);
++        statusLine.setText(s);
++        statusAct.setText("✕");
++        statusAct.setContentDescription(getString(R.string.sol_pad_close));
++        statusAct.setVisibility(View.VISIBLE);
++        statusAct.setOnClickListener(v -> setBusy(null));
++        statusBar.setOnClickListener(v -> setBusy(null));
++        statusBar.setVisibility(View.VISIBLE);
++        statusLine.announceForAccessibility(s);
+     }
+ 
+     /** Returns an error message, or null once Game has been started. */
+@@ -758,8 +836,16 @@ public class DevicesActivity extends Activity {
+         if (d.shared) {
+             Diag.stage("session");
+             // the owner is asked before anything reaches their streaming ports (up to a minute)
+-            status(getString(R.string.sol_ask_owner));
++            AtomicBoolean settled = new AtomicBoolean();
++            ui.post(() -> {
++                setBusy(getString(R.string.sol_ask_owner));
++                showCancel(settled, () -> Diag.end(CANCELLED));
++            });
++            // shortcut: Cancel only stops waiting here; the owner's prompt stays until answered or timed out
++            // (a retry joins it), until the host gets a call to withdraw it
+             SolinearNet.Result a = net.call("POST", "/peer/" + d.ip + "/agent/session", new JSONObject().put("client", android.os.Build.MODEL), 75000);
++            if (!settled.compareAndSet(false, true)) return CANCELLED;
++            status(getString(R.string.sol_connecting, d.name)); // too late to cancel: take the button away
+             if (!a.ok()) return a.code == 403 ? getString(R.string.sol_owner_denied) : a.code == 404 ? getString(R.string.sol_guest_old) : getString(R.string.sol_session_fail, d.name);
+         }
+         Diag.stage("precheck");
+@@ -802,7 +888,7 @@ public class DevicesActivity extends Activity {
+         SolinearNet.Result k = d.shared ? null : net.call("POST", "/peer/" + d.ip + "/agent/keys", new JSONObject().put("client_os", ""), 30000);
+         if (k != null && k.ok() && k.json.optBoolean("restarted")) {
+             Thread.sleep(1000);
+-            if (!waitForServer(20)) return getString(R.string.sol_server_no_return);
++            if (!waitForServer(20)) return getString(R.string.sol_server_no_return, d.name);
+             info = http.getServerInfo(true);
+         }
+ 
+diff --git a/app/src/main/java/com/solinear/SettingsActivity.java b/app/src/main/java/com/solinear/SettingsActivity.java
+index 4f194e86..d7e8b59b 100644
+--- a/app/src/main/java/com/solinear/SettingsActivity.java
++++ b/app/src/main/java/com/solinear/SettingsActivity.java
+@@ -78,7 +78,7 @@ public class SettingsActivity extends SettingsPage {
+     void build() {
+         SharedPreferences sp = getSharedPreferences("solinear", MODE_PRIVATE);
+         kicker(getString(R.string.sol_kicker_stream));
+-        page.addView(Sliders.bitrate(this, getString(R.string.sol_quality)));
++        page.addView(Sliders.bitrate(this, getString(R.string.sol_bitrate)));
+         page.addView(Sliders.dragSpeed(this));
+         kicker(getString(R.string.sol_kicker_privacy));
+         // sent with the next connect; the PC applies them when the stream starts
+diff --git a/app/src/main/java/com/solinear/stream/StreamControls.java b/app/src/main/java/com/solinear/stream/StreamControls.java
+index d6aad78f..8c0de810 100644
+--- a/app/src/main/java/com/solinear/stream/StreamControls.java
++++ b/app/src/main/java/com/solinear/stream/StreamControls.java
+@@ -39,6 +39,7 @@ import com.limelight.nvstream.input.KeyboardPacket;
+ import com.limelight.nvstream.jni.MoonBridge;
+ import com.limelight.preferences.PreferenceConfiguration;
+ import com.solinear.SolinearNet;
++import com.solinear.ui.Sliders;
+ import com.solinear.ui.Sol;
+ 
+ import org.json.JSONArray;
+@@ -47,6 +48,8 @@ import org.json.JSONObject;
+ import java.util.ArrayList;
+ import java.util.Arrays;
+ import java.util.List;
++import java.util.concurrent.ExecutorService;
++import java.util.concurrent.Executors;
+ import java.util.function.Consumer;
+ 
+ /** Solinear's in-stream controls: ring mouse + view (Viewport), the keyboard button, game pad and the menu sheet. */
+@@ -57,7 +60,7 @@ public class StreamControls {
+     private final Game game;
+     private final FrameLayout root;
+     private final NvConnection conn;
+-    private final String hostIp;
++    private final String hostIp, pcName;
+     private final SharedPreferences sp;
+     private final SharedPreferences moon;
+     private final Handler ui = new Handler(Looper.getMainLooper());
+@@ -70,6 +73,11 @@ public class StreamControls {
+     private boolean gpArrived;
+     private final FrameLayout scrim;
+     private final LinearLayout panel;
++    private final View gestures;
++    private final TextView chip; // file transfer progress and result
++    private final Runnable hideChip;
++    // one send at a time, so two picks don't fight over the chip
++    private static final ExecutorService SENDS = Executors.newSingleThreadExecutor();
+     private int mods;
+     private final HostClipboard clip;
+     private TextView pathLine;
+@@ -84,6 +92,7 @@ public class StreamControls {
+         this.root = root;
+         this.conn = conn;
+         this.hostIp = hostIp;
++        pcName = game.getIntent().getStringExtra(Game.EXTRA_PC_NAME);
+         mac = "mac".equalsIgnoreCase(hostOs);
+         sp = game.getSharedPreferences("solinear", Context.MODE_PRIVATE);
+         moon = PreferenceManager.getDefaultSharedPreferences(game);
+@@ -171,6 +180,18 @@ public class StreamControls {
+         ml.setMargins(0, 0, dp(13), dp(14 + 50 + 10));
+         root.addView(menuFab, ml);
+ 
++        chip = Sol.text(game, "", 12, Sol.TEXT, false);
++        chip.setGravity(Gravity.CENTER);
++        chip.setMinHeight(dp(48));
++        chip.setPadding(dp(14), dp(8), dp(14), dp(8));
++        chip.setBackground(Sol.box(game, 0xF2080808, Sol.LINE));
++        chip.setVisibility(View.GONE);
++        hideChip = () -> chip.setVisibility(View.GONE);
++        FrameLayout.LayoutParams cl = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
++                Gravity.TOP | Gravity.CENTER_HORIZONTAL);
++        cl.setMargins(dp(12), dp(36), dp(12), 0);
++        root.addView(chip, cl);
++
+         // The scrim is GONE while closed, so it never steals stream touches.
+         scrim = new FrameLayout(game);
+         scrim.setBackgroundColor(0x66000000);
+@@ -198,6 +219,41 @@ public class StreamControls {
+         root.addView(scrim, new FrameLayout.LayoutParams(
+                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+         buildPanel();
++
++        gestures = buildGestures();
++        root.addView(gestures, new FrameLayout.LayoutParams(
++                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
++        // marked seen on "Got it", not on show: a quality or screen change restarts Game
++        gestures.setVisibility(sp.getBoolean("gestures_seen", false) ? View.GONE : View.VISIBLE);
++    }
++
++    /** The hidden gestures, over the stream: once on the first stream, and again from the menu. */
++    private View buildGestures() {
++        LinearLayout col = new LinearLayout(game);
++        col.setOrientation(LinearLayout.VERTICAL);
++        col.setGravity(Gravity.CENTER);
++        col.setPadding(dp(32), dp(20), dp(32), dp(20));
++        for (int id : new int[]{R.string.sol_sc_gesture_kb, R.string.sol_sc_gesture_back, R.string.sol_sc_gesture_mouse}) {
++            TextView line = Sol.text(game, s(id), 14, Sol.TEXT, false);
++            line.setGravity(Gravity.CENTER);
++            line.setPadding(0, 0, 0, dp(16));
++            col.addView(line);
++        }
++        View ok = Sol.primaryButton(game, s(R.string.sol_sc_got_it));
++        ok.setMinimumHeight(dp(48));
++        ok.setOnClickListener(v -> closeGestures());
++        col.addView(ok, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
++        ScrollView sv = new ScrollView(game);
++        sv.setFillViewport(true);
++        sv.setBackgroundColor(0xE6000000);
++        sv.setClickable(true); // nothing reaches the stream behind it
++        sv.addView(col);
++        return sv;
++    }
++
++    private void closeGestures() {
++        gestures.setVisibility(View.GONE);
++        sp.edit().putBoolean("gestures_seen", true).apply();
+     }
+ 
+     /** Finger events on the picture, from Game; true if consumed. */
+@@ -211,6 +267,9 @@ public class StreamControls {
+ 
+     public void onPause() { clip.stop(); }
+ 
++    // only the chip's: clearing everything would drop the delayed restart in reconnect()
++    public void onDestroy() { ui.removeCallbacks(hideChip); }
++
+     /** Win+Space on Windows, Ctrl+Space on a Mac. shortcut: no list of the host's installed languages yet. */
+     private void sendPad() {
+         conn.sendControllerInput((short) 0, (short) 1, gpFlags, (byte) gpLt, (byte) gpRt, lsx, lsy, rsx, rsy);
+@@ -238,11 +297,12 @@ public class StreamControls {
+ 
+     /** Back closes the sheet, keyboard or game pad; with none open it opens the menu. */
+     public boolean onBack() {
++        if (gestures.getVisibility() == View.VISIBLE) { closeGestures(); return true; }
+         if (scrim.getVisibility() == View.VISIBLE) { closeSheet(); return true; }
+         if (keyBar.isOpen()) { keyBar.close(); return true; }
+         if (pad.getVisibility() == View.VISIBLE) { pad.releaseAll(); pad.setVisibility(View.GONE); return true; }
+         if (ctl.getVisibility() == View.VISIBLE) { ctl.releaseAll(); ctl.setVisibility(View.GONE); return true; }
+-        openSheet(); // nothing open: Back opens the menu (Quit lives there)
++        openSheet(); // nothing open: Back opens the menu (Disconnect lives there)
+         return true;
+     }
+ 
+@@ -255,15 +315,33 @@ public class StreamControls {
+             files.add(data.getData());
+         }
+         if (files.isEmpty()) return;
+-        toast(files.size() == 1 ? s(R.string.sol_sc_sending_1) : s(R.string.sol_sc_sending_n, files.size()));
+-        new Thread(() -> {
+-            long[] shown = {0};
++        SENDS.execute(() -> {
++            showChip(files.size() == 1 ? s(R.string.sol_sc_sending_1) : s(R.string.sol_sc_sending_n, files.size()), false, false);
++            long[] shown = {-1};
+             String err = HostFiles.send(game, files, hostIp, (done, total) -> {
+-                long pct = total > 0 ? done * 100 / total : 0;
+-                if (pct < 100 && pct / 25 > shown[0] / 25) { shown[0] = pct; toast(s(R.string.sol_sc_sending_pct, (int) pct)); }
++                if (total <= 0) return; // sizes unknown: keep "Sending..."
++                long pct = Math.min(100, done * 100 / total);
++                if (pct != shown[0]) { shown[0] = pct; showChip(s(R.string.sol_sc_sending_pct, (int) pct), false, false); }
+             });
+-            toast(err == null ? s(R.string.sol_sc_sent) : s(R.string.sol_sc_send_failed, err));
+-        }).start();
++            showChip(err == null ? s(R.string.sol_sc_sent, pcName) : s(R.string.sol_sc_send_failed, err), true, err != null);
++        });
++    }
++
++    /** One chip, updated in place. A finished one closes on tap; success also closes by itself, a failure stays. */
++    private void showChip(String text, boolean finished, boolean failed) {
++        ui.post(() -> {
++            if (game.isFinishing()) { // the stream is gone: still say how it ended
++                if (finished) Toast.makeText(game.getApplicationContext(), text, Toast.LENGTH_LONG).show();
++                return;
++            }
++            ui.removeCallbacks(hideChip);
++            chip.setText(finished ? text + "  ✕" : text);
++            chip.setOnClickListener(finished ? v -> hideChip.run() : null);
++            chip.setClickable(finished);
++            chip.setVisibility(View.VISIBLE);
++            if (finished && !failed) ui.postDelayed(hideChip, 5000);
++            if (finished) chip.announceForAccessibility(text);
++        });
+     }
+ 
+     private void openKeyboard() {
+@@ -335,24 +413,30 @@ public class StreamControls {
+         pathLine = Sol.text(game, s(R.string.sol_sc_checking), 13, Sol.TEXT, true);
+         pathLine.setPadding(0, dp(2), 0, dp(4));
+         panel.addView(pathLine);
+-        TextView why = Sol.text(game, s(R.string.sol_sc_why) + "  ›", 12, 0xFFDDDDDD, false);
+-        why.setPadding(dp(10), dp(9), dp(10), dp(9));
+-        why.setBackground(Sol.pressable(game, 0, Sol.PRESSED, 0xFF333333));
+-        why.setOnClickListener(v -> new AlertDialog.Builder(game).setTitle(R.string.sol_sc_why).setMessage(whyLaggy())
+-                .setPositiveButton(android.R.string.ok, null).show());
+-        panel.addView(why);
+-
+-        List<View> acts = new ArrayList<>();
+-        acts.add(tile("✕", s(R.string.sol_sc_quit), true, () -> game.finish()));
+-        if (!shared) acts.add(tile("⇄", s(R.string.sol_sc_screen), false, closing(this::pickScreen)));
+-        acts.add(tile("▢", s(R.string.sol_sc_screenshot), false, closing(() ->
+-                ui.postDelayed(() -> Screenshot.take(game, game.getStreamView(), this::toast), 300))));
+-        View sound = tile("♪", s(R.string.sol_sc_sound_on), false, null);
++        panel.addView(link(s(R.string.sol_sc_why), () -> new AlertDialog.Builder(game).setTitle(R.string.sol_sc_why).setMessage(whyLaggy())
++                .setPositiveButton(android.R.string.ok, null).show()));
++        LinearLayout.LayoutParams gl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
++        gl.topMargin = dp(6);
++        panel.addView(link(s(R.string.sol_sc_gestures), closing(() -> gestures.setVisibility(View.VISIBLE))), gl);
++
++        // the four used most, on top
++        List<View> top = new ArrayList<>();
++        top.add(tile("⌨", s(R.string.sol_sc_keyboard), false, this::openKeyboard));
++        if (!shared) top.add(tile("⇄", s(R.string.sol_sc_screen), false, closing(this::pickScreen)));
++        View sound = tile("♪", s(AndroidAudioRenderer.muted ? R.string.sol_sc_sound_off : R.string.sol_sc_sound_on), false, null);
+         sound.setOnClickListener(v -> {
+             AndroidAudioRenderer.muted = !AndroidAudioRenderer.muted;
+             label(v).setText(s(AndroidAudioRenderer.muted ? R.string.sol_sc_sound_off : R.string.sol_sc_sound_on).toUpperCase());
+         });
+-        acts.add(sound);
++        top.add(sound);
++        top.add(tile("✕", s(R.string.sol_sc_quit), true, () -> game.finish()));
++        View topRow = grid(top);
++        topRow.setPadding(0, dp(10), 0, dp(10));
++        panel.addView(topRow);
++
++        List<View> acts = new ArrayList<>();
++        acts.add(tile("▢", s(R.string.sol_sc_screenshot), false, closing(() ->
++                ui.postDelayed(() -> Screenshot.take(game, game.getStreamView(), this::toast), 300))));
+         acts.add(tile("▭", s(R.string.sol_sc_desktop), false, closing(() -> { if (mac) combo(0x7A); else combo(0x5B, 0x44); }))); // F11 / Win+D
+         if (!shared) acts.add(tile("⊡", s(R.string.sol_sc_lock), false, closing(() -> hostAction("lock"))));
+         View rot = tile("⟳", s(R.string.sol_sc_rotate, s(ROT[sp.getInt("rotation", 0) % 3])), false, null);
+@@ -363,8 +447,6 @@ public class StreamControls {
+         });
+         acts.add(rot);
+         if (!shared) {
+-            acts.add(tile("⏻", s(R.string.sol_shut_down), true, () -> confirm(s(R.string.sol_sc_confirm_shutdown), "shutdown")));
+-            acts.add(tile("↻", s(R.string.sol_restart), true, () -> confirm(s(R.string.sol_sc_confirm_restart), "restart")));
+             acts.add(tile("⚙", s(R.string.sol_sc_pc_settings), false, closing(() -> hostAction("control"))));
+             acts.add(tile("▤", s(R.string.sol_sc_task_mgr), false, closing(() -> hostAction("taskmgr"))));
+             acts.add(tile("▦", s(R.string.sol_sc_files), false, closing(() -> hostAction("explorer"))));
+@@ -372,6 +454,7 @@ public class StreamControls {
+         acts.add(tile("⇪", s(R.string.sol_sc_send_files), false, closing(this::pickFiles)));
+         if (mac) acts.add(tile("⌘", s(R.string.sol_sc_force_quit), false, closing(() -> combo(0xA4, 0x5B, 0x1B)))); // ⌥⌘Esc
+         else acts.add(tile("⌘", s(R.string.sol_sc_cad), false, closing(() -> combo(0xA2, 0xA4, 0x2E))));
++        if (!shared) acts.add(tile("⏻", s(R.string.sol_sc_power), true, this::pickPower));
+         panel.addView(grid(acts));
+ 
+         panel.addView(section(s(R.string.sol_sc_mouse)));
+@@ -382,18 +465,11 @@ public class StreamControls {
+                 }));
+         panel.addView(toggle(s(R.string.sol_sc_vmouse), null, sp.getBoolean("vmouse_on", true), vp::setMouseEnabled));
+         panel.addView(toggle(s(R.string.sol_sc_gaming), s(R.string.sol_sc_gaming_hint), false, vp::setGaming));
+-        float[] speeds = {0.75f, 1.5f, 2.5f, 4f};
+-        float cur = sp.getFloat(Viewport.LOOK_SPEED, 1.5f);
+-        int si = 0;
+-        for (int i = 1; i < speeds.length; i++) if (Math.abs(speeds[i] - cur) < Math.abs(speeds[si] - cur)) si = i;
+-        panel.addView(section(s(R.string.sol_sc_drag_speed)));
+-        panel.addView(Sol.segmented(game, new String[]{s(R.string.sol_sc_slow), s(R.string.sol_sc_normal), s(R.string.sol_sc_fast), s(R.string.sol_sc_very_fast)}, si,
+-                i -> sp.edit().putFloat(Viewport.LOOK_SPEED, speeds[i]).apply()));
++        panel.addView(Sliders.dragSpeed(game));
+         panel.addView(toggle(s(R.string.sol_sc_lock_view), s(R.string.sol_sc_lock_view_hint), false, vp::setViewLocked));
+ 
+         panel.addView(section(s(R.string.sol_sc_keyboard)));
+         panel.addView(grid(Arrays.asList(
+-                tile("⌨", s(R.string.sol_sc_keyboard), false, this::openKeyboard),
+                 tile("✎", s(R.string.sol_sc_custom), false, () -> { openKeyboard(); keyBar.openCustom(); }),
+                 tile("✚", s(R.string.sol_sc_game_pad), false, closing(() -> pad.setVisibility(View.VISIBLE))),
+                 tile("◎", s(R.string.sol_sc_controller), false, closing(this::openController)))));
+@@ -497,6 +573,15 @@ public class StreamControls {
+         }).start();
+     }
+ 
++    private void pickPower() {
++        new AlertDialog.Builder(game).setTitle(R.string.sol_sc_power)
++                .setItems(new String[]{s(R.string.sol_restart), s(R.string.sol_shut_down)}, (d, i) -> {
++                    if (i == 0) confirm(s(R.string.sol_confirm_restart, pcName), "restart");
++                    else confirm(s(R.string.sol_confirm_shutdown, pcName), "shutdown");
++                })
++                .setNegativeButton(R.string.sol_cancel, null).show();
++    }
++
+     private void confirm(String msg, String action) {
+         new AlertDialog.Builder(game).setMessage(msg)
+                 .setPositiveButton(R.string.sol_yes, (d, w) -> { closeSheet(); hostAction(action); })
+@@ -623,6 +708,17 @@ public class StreamControls {
+         return t;
+     }
+ 
++    /** A bordered "label  ›" row. */
++    private View link(String label, Runnable click) {
++        TextView t = Sol.text(game, label + "  ›", 12, 0xFFDDDDDD, false);
++        t.setPadding(dp(10), dp(9), dp(10), dp(9));
++        t.setMinHeight(dp(48));
++        t.setGravity(Gravity.CENTER_VERTICAL);
++        t.setBackground(Sol.pressable(game, 0, Sol.PRESSED, 0xFF333333));
++        t.setOnClickListener(v -> click.run());
++        return t;
++    }
++
+     private static TextView label(View tile) { return (TextView) ((LinearLayout) tile).getChildAt(1); }
+ 
+     private View section(String title) {
+diff --git a/app/src/main/res/values-zh-rTW/sol_strings.xml b/app/src/main/res/values-zh-rTW/sol_strings.xml
+index 5389c4c1..08162d4e 100644
+--- a/app/src/main/res/values-zh-rTW/sol_strings.xml
++++ b/app/src/main/res/values-zh-rTW/sol_strings.xml
+@@ -8,7 +8,9 @@
+     <string name="sol_sign_in">登入</string>
+     <string name="sol_sign_out">登出</string>
+     <string name="sol_signin_fail">無法開始登入。</string>
+-    <string name="sol_empty">目前沒有上線的電腦。請在你的電腦上開啟 Solinear 的主機功能。</string>
++    <string name="sol_empty_new">還沒有任何電腦。請在你的 PC 或 Mac 安裝 Solinear，用同一個帳號登入，然後在那台電腦上開啟主機功能。</string>
++    <string name="sol_empty_off">你的電腦目前都不在線上。請開機或喚醒其中一台，並確認主機功能已開啟。</string>
++    <string name="sol_send_link">傳送下載連結</string>
+     <string name="sol_asleep">睡眠中</string>
+     <string name="sol_shared_with_you">與你共用</string>
+     <string name="sol_shared_by">由 %1$s 共用</string>
+@@ -31,7 +33,7 @@
+     <string name="sol_upd_allow">請先允許 Solinear 安裝應用程式，然後再更新一次。</string>
+     <string name="sol_upd_failed_msg">更新失敗：%1$s</string>
+     <string name="sol_signed_in_as">已登入：%1$s</string>
+-    <string name="sol_sign_in_to_see">登入後就能看到你的電腦</string>
++    <string name="sol_sign_in_to_see">登入後就能看到你的電腦。Solinear 透過免費的 Tailscale 帳號連接你的裝置：不需要 Solinear 帳號，也沒有我們的伺服器。</string>
+     <string name="sol_waking">正在喚醒 %1$s（可能需要一分鐘）…</string>
+     <string name="sol_waker_silent">Waker 沒有回應。</string>
+     <string name="sol_awake">%1$s 已經醒來。</string>
+@@ -41,7 +43,7 @@
+     <string name="sol_not_answering">這支手機無法開啟通往 %1$s 串流的連線路徑。請再試一次；若持續發生，請切換 Wi-Fi 與行動數據。</string>
+     <string name="sol_pairing">正在配對…</string>
+     <string name="sol_granting">正在授予權限…</string>
+-    <string name="sol_server_no_return">主機的串流伺服器沒有恢復。</string>
++    <string name="sol_server_no_return">%1$s 的串流伺服器沒有恢復。</string>
+     <string name="sol_no_apps">那台電腦沒有可以串流的應用程式。</string>
+     <string name="sol_other_account">那台電腦屬於另一個帳號。</string>
+     <string name="sol_pair_failed">與 %1$s 的配對沒有完成。請再試一次；若持續發生，請在那台電腦上重新開啟主機功能。</string>
+@@ -69,13 +71,13 @@
+     <string name="sol_age_h">%1$d 小時</string>
+     <string name="sol_age_d">%1$d 天</string>
+     <string name="sol_kicker_stream">01 // 串流</string>
+-    <string name="sol_quality">畫質</string>
++    <string name="sol_bitrate">位元率</string>
+     <string name="sol_drag_speed">拖曳速度</string>
+     <string name="sol_speed_slow">慢</string>
+     <string name="sol_speed_normal">普通</string>
+     <string name="sol_speed_fast">快</string>
+     <string name="sol_speed_very_fast">很快</string>
+-    <string name="sol_kicker_privacy">02 // 主機上的隱私</string>
++    <string name="sol_kicker_privacy">02 // 那台電腦上的隱私</string>
+     <string name="sol_blackout">在我連線的電腦上：讓它們的螢幕變黑</string>
+     <string name="sol_lock_leave">在我連線的電腦上：我離開時自動鎖定</string>
+     <string name="sol_kicker_app">03 // 應用程式</string>
+@@ -93,7 +95,7 @@
+     <string name="sol_hdr">HDR</string>
+     <string name="sol_adv_audio">02 // 音訊與輸入</string>
+     <string name="sol_audio">音訊</string>
+-    <string name="sol_host_audio">在主機上播放音訊</string>
++    <string name="sol_host_audio">在那台電腦上播放音訊</string>
+     <string name="sol_frame_pacing">畫面節奏</string>
+     <string name="sol_adv_other">03 // 其他</string>
+     <string name="sol_moonlight_pcs">Moonlight 電腦</string>
+@@ -108,7 +110,7 @@
+     <string name="sol_pad_keys_note">只會送出按鍵和滑鼠：這台電腦還沒有虛擬遊戲控制器</string>
+     <string name="sol_pad_close">關閉</string>
+     <string name="sol_pad_gyro">陀螺儀（傾斜手機來瞄準）</string>
+-    <string name="sol_pad_lang">切換主機的輸入法</string>
++    <string name="sol_pad_lang">切換那台電腦的輸入法</string>
+     <string name="sol_pad_edit">編輯遊戲面板</string>
+     <string name="sol_pad_add_button">＋ 按鈕</string>
+     <string name="sol_pad_add_stick">＋ 搖桿</string>
+@@ -149,25 +151,29 @@
+     <string name="sol_sc_sending_1">正在傳送 1 個檔案…</string>
+     <string name="sol_sc_sending_n">正在傳送 %1$d 個檔案…</string>
+     <string name="sol_sc_sending_pct">正在傳送… %1$d%%</string>
+-    <string name="sol_sc_sent">已傳到主機的「檔案」資料夾</string>
++    <string name="sol_sc_sent">已傳到 %1$s 的「檔案」資料夾</string>
+     <string name="sol_sc_send_failed">傳送失敗：%1$s</string>
+     <string name="sol_sc_close_menu">關閉選單</string>
+     <string name="sol_sc_close">✕ 關閉</string>
+     <string name="sol_sc_checking">正在檢查連線…</string>
+     <string name="sol_sc_why">為什麼會卡？</string>
+-    <string name="sol_sc_quit">離開</string>
++    <string name="sol_sc_gestures">手勢</string>
++    <string name="sol_sc_gesture_kb">三指輕點：開啟鍵盤</string>
++    <string name="sol_sc_gesture_back">返回鍵／手勢：開啟選單</string>
++    <string name="sol_sc_gesture_mouse">環形滑鼠：拖曳中間移動游標，點兩側按左右鍵，下方圓點開啟選單</string>
++    <string name="sol_sc_got_it">知道了</string>
++    <string name="sol_sc_quit">中斷連線</string>
+     <string name="sol_sc_screen">螢幕</string>
+     <string name="sol_sc_screenshot">截圖</string>
+-    <string name="sol_sc_sound_on">聲音開</string>
+-    <string name="sol_sc_sound_off">聲音關</string>
++    <string name="sol_sc_sound_on">聲音：開</string>
++    <string name="sol_sc_sound_off">聲音：關</string>
++    <string name="sol_sc_power">電源</string>
+     <string name="sol_sc_desktop">桌面</string>
+     <string name="sol_sc_lock">鎖定</string>
+     <string name="sol_sc_rotate">旋轉：%1$s</string>
+     <string name="sol_sc_rot_auto">自動</string>
+     <string name="sol_sc_rot_upright">直向</string>
+     <string name="sol_sc_rot_sideways">橫向</string>
+-    <string name="sol_sc_confirm_shutdown">要關閉主機嗎？</string>
+-    <string name="sol_sc_confirm_restart">要重新啟動主機嗎？</string>
+     <string name="sol_sc_task_mgr">工作管理員</string>
+     <string name="sol_sc_files">檔案</string>
+     <string name="sol_sc_send_files">傳送檔案</string>
+@@ -178,11 +184,6 @@
+     <string name="sol_sc_vmouse">虛擬滑鼠</string>
+     <string name="sol_sc_gaming">遊戲模式</string>
+     <string name="sol_sc_gaming_hint">為 3D 遊戲鎖定滑鼠；拖曳 = 轉動視角（不點擊），輕點 = 點擊</string>
+-    <string name="sol_sc_drag_speed">拖曳速度（遊戲模式、滑鼠搖桿）</string>
+-    <string name="sol_sc_slow">慢</string>
+-    <string name="sol_sc_normal">普通</string>
+-    <string name="sol_sc_fast">快</string>
+-    <string name="sol_sc_very_fast">很快</string>
+     <string name="sol_sc_lock_view">鎖定縮放與位置</string>
+     <string name="sol_sc_lock_view_hint">避免不小心縮放或平移</string>
+     <string name="sol_sc_keyboard">鍵盤</string>
+@@ -191,7 +192,7 @@
+     <string name="sol_sc_controller">控制器</string>
+     <string name="sol_sc_autocorrect">手機自動校正</string>
+     <string name="sol_sc_autocorrect_hint">建議字詞與滑動輸入；送出完成的字詞</string>
+-    <string name="sol_sc_picture">畫面</string>
++    <string name="sol_sc_picture">畫質</string>
+     <string name="sol_sc_smooth">流暢</string>
+     <string name="sol_sc_auto">自動</string>
+     <string name="sol_sc_sharp">清晰</string>
+@@ -214,8 +215,8 @@
+     <string name="sol_sc_screen_n">螢幕 %1$d</string>
+     <string name="sol_sc_first_12">只能切換到前 12 個螢幕</string>
+     <string name="sol_sc_switching">正在切換螢幕…</string>
+-    <string name="sol_sc_refused">主機拒絕了</string>
+-    <string name="sol_sc_no_server">主機的串流伺服器沒有恢復</string>
++    <string name="sol_sc_refused">那台電腦拒絕了</string>
++    <string name="sol_sc_no_server">那台電腦的串流伺服器沒有恢復</string>
+     <string name="sol_sc_switch_failed">切換螢幕失敗：%1$s</string>
+     <string name="sol_kb_shortcut">快速鍵</string>
+     <string name="sol_kb_close">關閉</string>
+diff --git a/app/src/main/res/values/sol_strings.xml b/app/src/main/res/values/sol_strings.xml
+index b4b70022..ad5f09f5 100644
+--- a/app/src/main/res/values/sol_strings.xml
++++ b/app/src/main/res/values/sol_strings.xml
+@@ -9,7 +9,9 @@
+     <string name="sol_sign_in">Sign in</string>
+     <string name="sol_sign_out">Sign out</string>
+     <string name="sol_signin_fail">Could not start sign-in.</string>
+-    <string name="sol_empty">No PCs online. Turn on hosting in Solinear on your PC.</string>
++    <string name="sol_empty_new">No computers yet. Install Solinear on your PC or Mac, sign in with this same account, and turn on hosting there.</string>
++    <string name="sol_empty_off">None of your computers is online. Turn one on or wake it, and check that hosting is on.</string>
++    <string name="sol_send_link">Send download link</string>
+     <string name="sol_asleep">Asleep</string>
+     <string name="sol_shared_with_you">Shared with you</string>
+     <string name="sol_shared_by">Shared by %1$s</string>
+@@ -32,7 +34,7 @@
+     <string name="sol_upd_allow">Allow installing from Solinear, then update again.</string>
+     <string name="sol_upd_failed_msg">Update failed: %1$s</string>
+     <string name="sol_signed_in_as">Signed in as %1$s</string>
+-    <string name="sol_sign_in_to_see">Sign in to see your PCs</string>
++    <string name="sol_sign_in_to_see">Sign in to see your computers. Solinear connects your devices through a free Tailscale account. No Solinear account, no servers of ours.</string>
+     <string name="sol_waking">Waking %1$s (can take a minute)...</string>
+     <string name="sol_waker_silent">The waker didn\'t answer.</string>
+     <string name="sol_awake">%1$s is awake.</string>
+@@ -42,7 +44,7 @@
+     <string name="sol_not_answering">This phone couldn\'t open a path to %1$s\'s stream. Try again; if it repeats, switch between Wi-Fi and mobile data.</string>
+     <string name="sol_pairing">Pairing...</string>
+     <string name="sol_granting">Granting permissions...</string>
+-    <string name="sol_server_no_return">The host\'s streaming server did not come back.</string>
++    <string name="sol_server_no_return">%1$s\'s streaming server did not come back.</string>
+     <string name="sol_no_apps">That PC has no apps to stream.</string>
+     <string name="sol_other_account">That PC belongs to a different account.</string>
+     <string name="sol_pair_failed">Pairing with %1$s didn\'t finish. Try again; if it repeats, restart hosting on that PC.</string>
+@@ -73,15 +75,15 @@
+     <string name="sol_age_d">%1$d d</string>
+     <!-- Settings -->
+     <string name="sol_kicker_stream">01 // Stream</string>
+-    <string name="sol_quality">Quality</string>
++    <string name="sol_bitrate">Bitrate</string>
+     <string name="sol_drag_speed">Drag speed</string>
+     <string name="sol_speed_slow">Slow</string>
+     <string name="sol_speed_normal">Normal</string>
+     <string name="sol_speed_fast">Fast</string>
+     <string name="sol_speed_very_fast">Very fast</string>
+-    <string name="sol_kicker_privacy">02 // Privacy on the host</string>
+-    <string name="sol_blackout">On PCs I connect to: black out their screens</string>
+-    <string name="sol_lock_leave">On PCs I connect to: lock them when I leave</string>
++    <string name="sol_kicker_privacy">02 // Privacy on that PC</string>
++    <string name="sol_blackout">On computers I connect to: black out their screens</string>
++    <string name="sol_lock_leave">On computers I connect to: lock them when I leave</string>
+     <string name="sol_kicker_app">03 // App</string>
+     <string name="sol_language">Language</string>
+     <string name="sol_lang_system">System</string>
+@@ -98,7 +100,7 @@
+     <string name="sol_hdr">HDR</string>
+     <string name="sol_adv_audio">02 // Audio &amp; input</string>
+     <string name="sol_audio">Audio</string>
+-    <string name="sol_host_audio">Play audio on host</string>
++    <string name="sol_host_audio">Play audio on that PC</string>
+     <string name="sol_frame_pacing">Frame pacing</string>
+     <string name="sol_adv_other">03 // Other</string>
+     <string name="sol_moonlight_pcs">Moonlight PCs</string>
+@@ -113,7 +115,7 @@
+     <string name="sol_pad_keys_note">Keys and mouse only: the PC has no virtual game controller yet</string>
+     <string name="sol_pad_close">Close</string>
+     <string name="sol_pad_gyro">Gyro (aim by tilting the phone)</string>
+-    <string name="sol_pad_lang">Switch the host\'s input language</string>
++    <string name="sol_pad_lang">Switch that PC\'s input language</string>
+     <string name="sol_pad_edit">Edit the game pad</string>
+     <string name="sol_pad_add_button">+ Button</string>
+     <string name="sol_pad_add_stick">+ Stick</string>
+@@ -154,25 +156,29 @@
+     <string name="sol_sc_sending_1">Sending 1 file…</string>
+     <string name="sol_sc_sending_n">Sending %1$d files…</string>
+     <string name="sol_sc_sending_pct">Sending… %1$d%%</string>
+-    <string name="sol_sc_sent">Sent to the host\'s Files folder</string>
++    <string name="sol_sc_sent">Sent to %1$s\'s Files folder</string>
+     <string name="sol_sc_send_failed">Send failed: %1$s</string>
+     <string name="sol_sc_close_menu">Close the menu</string>
+     <string name="sol_sc_close">✕ CLOSE</string>
+     <string name="sol_sc_checking">Checking the connection…</string>
+     <string name="sol_sc_why">Why is it laggy?</string>
+-    <string name="sol_sc_quit">Quit</string>
++    <string name="sol_sc_gestures">Gestures</string>
++    <string name="sol_sc_gesture_kb">Three-finger tap: keyboard</string>
++    <string name="sol_sc_gesture_back">Back: menu</string>
++    <string name="sol_sc_gesture_mouse">Ring mouse: drag the middle to move, tap the sides to click, bottom dot for the menu</string>
++    <string name="sol_sc_got_it">Got it</string>
++    <string name="sol_sc_quit">Disconnect</string>
+     <string name="sol_sc_screen">Screen</string>
+     <string name="sol_sc_screenshot">Screenshot</string>
+-    <string name="sol_sc_sound_on">Sound on</string>
+-    <string name="sol_sc_sound_off">Sound off</string>
++    <string name="sol_sc_sound_on">Sound: on</string>
++    <string name="sol_sc_sound_off">Sound: off</string>
++    <string name="sol_sc_power">Power</string>
+     <string name="sol_sc_desktop">Desktop</string>
+     <string name="sol_sc_lock">Lock</string>
+     <string name="sol_sc_rotate">Rotate: %1$s</string>
+     <string name="sol_sc_rot_auto">auto</string>
+     <string name="sol_sc_rot_upright">upright</string>
+     <string name="sol_sc_rot_sideways">sideways</string>
+-    <string name="sol_sc_confirm_shutdown">Shut down the host?</string>
+-    <string name="sol_sc_confirm_restart">Restart the host?</string>
+     <string name="sol_sc_task_mgr">Task Mgr</string>
+     <string name="sol_sc_files">Files</string>
+     <string name="sol_sc_send_files">Send files</string>
+@@ -183,11 +189,6 @@
+     <string name="sol_sc_vmouse">Virtual mouse</string>
+     <string name="sol_sc_gaming">Gaming mode</string>
+     <string name="sol_sc_gaming_hint">mouse captured for 3D games; drag = look around (no click), tap = click</string>
+-    <string name="sol_sc_drag_speed">Drag speed (gaming mode, mouse stick)</string>
+-    <string name="sol_sc_slow">Slow</string>
+-    <string name="sol_sc_normal">Normal</string>
+-    <string name="sol_sc_fast">Fast</string>
+-    <string name="sol_sc_very_fast">Very fast</string>
+     <string name="sol_sc_lock_view">Lock zoom and position</string>
+     <string name="sol_sc_lock_view_hint">no accidental pinch or pan</string>
+     <string name="sol_sc_keyboard">Keyboard</string>
+@@ -196,7 +197,7 @@
+     <string name="sol_sc_controller">Controller</string>
+     <string name="sol_sc_autocorrect">Phone autocorrect</string>
+     <string name="sol_sc_autocorrect_hint">suggestions and swipe; sends finished words</string>
+-    <string name="sol_sc_picture">Picture</string>
++    <string name="sol_sc_picture">Quality</string>
+     <string name="sol_sc_smooth">Smooth</string>
+     <string name="sol_sc_auto">Auto</string>
+     <string name="sol_sc_sharp">Sharp</string>
+@@ -219,8 +220,8 @@
+     <string name="sol_sc_screen_n">Screen %1$d</string>
+     <string name="sol_sc_first_12">Only the first 12 screens can be switched to</string>
+     <string name="sol_sc_switching">Switching screen…</string>
+-    <string name="sol_sc_refused">the host refused</string>
+-    <string name="sol_sc_no_server">the host\'s streaming server did not come back</string>
++    <string name="sol_sc_refused">that PC refused</string>
++    <string name="sol_sc_no_server">that PC\'s streaming server did not come back</string>
+     <string name="sol_sc_switch_failed">Screen switch failed: %1$s</string>
+     <string name="sol_kb_shortcut">Shortcut</string>
+     <string name="sol_kb_close">Close</string>
+@@ -289,6 +290,6 @@
+     <string name="sol_sc_pc_settings">PC settings</string>
+     <string name="sol_sc_cad">Ctrl+Alt+Del</string>
+     <string name="sol_kicker_account">04 // Account</string>
+-    <string name="sol_confirm_sign_out">Sign out of Solinear on this phone? You\'ll need to sign in again to see your PCs.</string>
++    <string name="sol_confirm_sign_out">Sign out of Solinear on this phone? You\'ll need to sign in again to see your computers.</string>
+     <string name="sol_sc_dropped">the connection dropped</string>
+ </resources>
+-- 
+2.51.1.windows.1
+

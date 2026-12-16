@@ -1,7 +1,7 @@
-From 679836bc85642f51302bc039c115f5e6eda96652 Mon Sep 17 00:00:00 2001
-From: "v7r.envy" <noreply@example.invalid>
+From 234e4fdc9d37fd42e916c761414eac1a8ac35977 Mon Sep 17 00:00:00 2001
+From: solinear <noreply@example.invalid>
 Date: Mon, 30 Nov 2026 09:31:33 +0800
-Subject: [PATCH 04/51] Solinear: keep Solinear's keyboard and the game pad
+Subject: [PATCH 04/39] Solinear: keep Solinear's keyboard and the game pad
  clear of the gesture bar
 
 ---

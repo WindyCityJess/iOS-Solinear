@@ -1,9 +1,8 @@
-From b1041b12df161254b8b0cfd6cf2c4ffffb5cdd1a Mon Sep 17 00:00:00 2001
-From: "v7r.envy" <noreply@example.invalid>
-Date: Wed, 2 Dec 2026 03:30:13 +0800
-Subject: [PATCH 18/51] Stream: phone autocorrect, Windows logo key,
- input-language button, clipboard sync, auto-reconnect, connection line and
- Why is it laggy
+From 00297e65fc25176ed103010ac406233998eba72e Mon Sep 17 00:00:00 2001
+From: solinear <noreply@example.invalid>
+Date: Wed, 2 Dec 2026 03:33:10 +0800
+Subject: [PATCH 19/39] Merge branches 'lane/android-list' and
+ 'lane/android-stream' into solinear
 
 ---
  app/src/main/java/com/limelight/Game.java     |  30 +++++

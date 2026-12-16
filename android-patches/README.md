@@ -27,7 +27,7 @@ The approved mock is `spec/stream-controls-mock.html` (open it in a browser; it 
   click; bottom striped dot = menu; padlock pins it; × shrinks it to a circle docked to the left/right edge (drag it,
   tap to bring the mouse back). Near the right/bottom edge the picture slides the other way so the pointer reaches the
   host's last pixel with the mouse still on screen. Holding a drag at or past the phone's edge keeps the pointer moving that
-  way (faster the deeper and longer); moving back inward or lifting stops it. Pinch zooms 1×–4×; zoomed, the view follows the mouse.
+  way (at one steady speed); moving back inward or lifting stops it. Pinch zooms 1×–4×; zoomed, the view follows the mouse.
 - With the mouse shrunk or off, or in Touch mode: Moonlight's touch gestures (tap = click there, drag = pointer
   follows, 2-finger tap = right click, 2-finger swipe = scroll, 3-finger tap = keyboard) plus pinch = zoom.
 - **Menu button** (•••, just above the keyboard button) and the phone's Back gesture open the menu, so it is reachable
@@ -114,8 +114,8 @@ It rebuilds the network library, builds `assembleNonRootRelease` with the key, a
 GitHub: **back that folder up**. Losing it means every phone has to uninstall once to take a build with a new key.
 A debug build (`com.solinear.client.debug`) and the release install side by side.
 
-To change the patch: commit on the `solinear` branch, then `git format-patch --binary v12.2..solinear -o <this folder>`
-(author email set to the `example.invalid` placeholder, as in `moonlight-patches/`).
+To change the patch: commit on the `solinear` branch, then `sh export.sh E:/solinear-android/moonlight-android`
+(one patch per merge or commit on that branch; a plain `git format-patch` loses merge resolutions and won't apply).
 
 ## Android notes
 

@@ -1,19 +1,19 @@
-From c7c7b323ffded0a65899b6762bb741e23e4413ab Mon Sep 17 00:00:00 2001
-From: "v7r.envy" <noreply@example.invalid>
-Date: Mon, 7 Dec 2026 14:58:11 +0800
-Subject: [PATCH 31/51] Connect diagnostics: host pre-check with specific
- errors, connect log, copy diagnostics
+From 4a6dea4e6205290bdc3d446e949fb80956bacc32 Mon Sep 17 00:00:00 2001
+From: solinear <noreply@example.invalid>
+Date: Mon, 7 Dec 2026 15:04:24 +0800
+Subject: [PATCH 31/39] Merge lane/diag: connect pre-check with specific
+ errors, copy diagnostics
 
 ---
- .../java/com/solinear/DevicesActivity.java    |  43 +++++++-
- app/src/main/java/com/solinear/Diag.java      | 104 ++++++++++++++++++
- .../main/res/values-zh-rTW/sol_strings.xml    |   7 ++
- app/src/main/res/values/sol_strings.xml       |   7 ++
- 4 files changed, 158 insertions(+), 3 deletions(-)
+ .../java/com/solinear/DevicesActivity.java    |  45 +++++++-
+ app/src/main/java/com/solinear/Diag.java      | 106 ++++++++++++++++++
+ .../main/res/values-zh-rTW/sol_strings.xml    |   8 ++
+ app/src/main/res/values/sol_strings.xml       |   8 ++
+ 4 files changed, 164 insertions(+), 3 deletions(-)
  create mode 100644 app/src/main/java/com/solinear/Diag.java
 
 diff --git a/app/src/main/java/com/solinear/DevicesActivity.java b/app/src/main/java/com/solinear/DevicesActivity.java
-index 59ad7ed4..366c9998 100644
+index 59ad7ed4..91b0f517 100644
 --- a/app/src/main/java/com/solinear/DevicesActivity.java
 +++ b/app/src/main/java/com/solinear/DevicesActivity.java
 @@ -597,6 +597,7 @@ public class DevicesActivity extends Activity {
@@ -78,7 +78,7 @@ index 59ad7ed4..366c9998 100644
      /** In-page status strip with a braille spinner (like .spin on the desktop); null hides it. */
      private void setBusy(String s) {
          busyText = s;
-@@ -733,15 +756,27 @@ public class DevicesActivity extends Activity {
+@@ -733,15 +756,29 @@ public class DevicesActivity extends Activity {
          String certKey = "cert_" + d.ip; // shortcut: keyed by tailnet ip; a re-imaged host just re-pairs
  
          if (d.shared) {
@@ -90,10 +90,12 @@ index 59ad7ed4..366c9998 100644
          }
 +        Diag.stage("precheck");
 +        status(getString(R.string.sol_checking, d.name));
-+        SolinearNet.Result pi = net.call("GET", "/peer/" + d.ip + "/agent/info", null, 8000);
++        // 15 s: a cold relayed path can take several seconds to its first answer
++        SolinearNet.Result pi = net.call("GET", "/peer/" + d.ip + "/agent/info", null, 15000);
 +        String pk = Diag.precheck(pi.code, pi.json, d.shared);
 +        if (pk != null) {
-+            return getString(pk.equals("sol_not_hosting") ? R.string.sol_not_hosting : pk.equals("sol_not_allowed") ? R.string.sol_not_allowed
++            return getString(pk.equals("sol_not_hosting") ? R.string.sol_not_hosting : pk.equals("sol_unreachable") ? R.string.sol_unreachable
++                    : pk.equals("sol_not_allowed") ? R.string.sol_not_allowed
 +                    : pk.equals("sol_guest_ended") ? R.string.sol_guest_ended : R.string.sol_stream_down, d.name);
 +        }
 +        Diag.stage("connect");
@@ -106,7 +108,7 @@ index 59ad7ed4..366c9998 100644
          X509Certificate cert = loadCert(prefs.getString(certKey, null));
          NvHTTP http = newHttp(cert);
          String info = http.getServerInfo(true);
-@@ -759,6 +794,7 @@ public class DevicesActivity extends Activity {
+@@ -759,6 +796,7 @@ public class DevicesActivity extends Activity {
          // who is streaming (the host's "now streaming" popup) and this phone's privacy picks; older hosts ignore it
          net.call("POST", "/peer/" + d.ip + "/agent/session", new JSONObject().put("client", android.os.Build.MODEL)
                  .put("blackout", prefs.getBoolean("privacy_blackout", false)).put("lock", prefs.getBoolean("privacy_lock", false)), 10000);
@@ -114,7 +116,7 @@ index 59ad7ed4..366c9998 100644
          status(getString(R.string.sol_granting));
          // a guest may not change the host's key map; the session call above applied their permissions
          SolinearNet.Result k = d.shared ? null : net.call("POST", "/peer/" + d.ip + "/agent/keys", new JSONObject().put("client_os", ""), 30000);
-@@ -768,6 +804,7 @@ public class DevicesActivity extends Activity {
+@@ -768,6 +806,7 @@ public class DevicesActivity extends Activity {
              info = http.getServerInfo(true);
          }
  
@@ -122,7 +124,7 @@ index 59ad7ed4..366c9998 100644
          ComputerDetails det = http.getComputerDetails(info);
          NvApp app = null;
          for (NvApp a : http.getAppList()) {
-@@ -843,8 +880,8 @@ public class DevicesActivity extends Activity {
+@@ -843,8 +882,8 @@ public class DevicesActivity extends Activity {
          for (long end = System.currentTimeMillis() + seconds * 1000L; System.currentTimeMillis() < end; Thread.sleep(500)) {
              try {
                  HttpURLConnection c = (HttpURLConnection) new URL("http://[::1]:" + PORT + "/serverinfo").openConnection();
@@ -135,10 +137,10 @@ index 59ad7ed4..366c9998 100644
              } catch (IOException ignored) { }
 diff --git a/app/src/main/java/com/solinear/Diag.java b/app/src/main/java/com/solinear/Diag.java
 new file mode 100644
-index 00000000..d9b28f14
+index 00000000..e2341248
 --- /dev/null
 +++ b/app/src/main/java/com/solinear/Diag.java
-@@ -0,0 +1,104 @@
+@@ -0,0 +1,106 @@
 +package com.solinear;
 +
 +import android.content.Context;
@@ -161,10 +163,12 @@ index 00000000..d9b28f14
 +
 +    /**
 +     * Maps the host's /info answer (through the helper proxy) to a string key, or null to carry on as before.
-+     * 0 / 502 = host agent not reachable (hosting off or Solinear not running); a missing "stream" key = an older host.
++     * 502 with "connection refused" = nothing listens there (hosting off or Solinear not running); any other 0 / 502
++     * = the network (timeout, relay); a missing "stream" key = an older host.
 +     */
 +    public static String precheck(int code, JSONObject body, boolean shared) {
-+        if (code == 0 || code == 502) return "sol_not_hosting";
++        if (code == 0 || code == 502)
++            return body != null && body.optString("error", "").contains("refused") ? "sol_not_hosting" : "sol_unreachable";
 +        if (code == 403) return shared ? "sol_guest_ended" : "sol_not_allowed";
 +        if (code >= 200 && code < 300 && body != null && body.has("stream") && body.optInt("stream", 1) == 0) return "sol_stream_down";
 +        return null;
@@ -244,14 +248,15 @@ index 00000000..d9b28f14
 +    }
 +}
 diff --git a/app/src/main/res/values-zh-rTW/sol_strings.xml b/app/src/main/res/values-zh-rTW/sol_strings.xml
-index 09b7570c..7054b632 100644
+index 09b7570c..367fc023 100644
 --- a/app/src/main/res/values-zh-rTW/sol_strings.xml
 +++ b/app/src/main/res/values-zh-rTW/sol_strings.xml
-@@ -281,4 +281,11 @@
+@@ -281,4 +281,12 @@
      <string name="sol_agent_busy">那台電腦正在執行另一項工作。</string>
      <string name="sol_agent_working">處理中…</string>
      <string name="sol_agent_lost">連線中斷，重試中…</string>
 +    <string name="sol_checking">正在檢查 %1$s…</string>
++    <string name="sol_unreachable">無法透過網路連到 %1$s。請確認它已開機並連上網路，然後再試一次。</string>
 +    <string name="sol_not_hosting">%1$s 目前沒有開啟主機功能。請在那台電腦上開啟主機功能，或開啟 Solinear。</string>
 +    <string name="sol_not_allowed">這個帳號不能使用 %1$s。</string>
 +    <string name="sol_guest_ended">你對 %1$s 的訪客權限已結束。</string>
@@ -260,14 +265,15 @@ index 09b7570c..7054b632 100644
 +    <string name="sol_diag_copied">已複製診斷資訊</string>
  </resources>
 diff --git a/app/src/main/res/values/sol_strings.xml b/app/src/main/res/values/sol_strings.xml
-index 4c50cc2a..1429eccc 100644
+index 4c50cc2a..3237ce6e 100644
 --- a/app/src/main/res/values/sol_strings.xml
 +++ b/app/src/main/res/values/sol_strings.xml
-@@ -286,4 +286,11 @@
+@@ -286,4 +286,12 @@
      <string name="sol_agent_busy">That computer is already running a task.</string>
      <string name="sol_agent_working">Working…</string>
      <string name="sol_agent_lost">Connection lost. Trying again…</string>
 +    <string name="sol_checking">Checking %1$s…</string>
++    <string name="sol_unreachable">Couldn\'t reach %1$s over the network. Check it\'s on and online, then try again.</string>
 +    <string name="sol_not_hosting">%1$s isn\'t hosting right now. Turn on hosting there, or open Solinear on it.</string>
 +    <string name="sol_not_allowed">This account isn\'t allowed to use %1$s.</string>
 +    <string name="sol_guest_ended">Your guest access to %1$s has ended.</string>
