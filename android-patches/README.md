@@ -28,8 +28,10 @@ The approved mock is `spec/stream-controls-mock.html` (open it in a browser; it 
   tap to bring the mouse back). Near the right/bottom edge the picture slides the other way so the pointer reaches the
   host's last pixel with the mouse still on screen. Holding a drag at or past the phone's edge keeps the pointer moving that
   way (at one steady speed); moving back inward or lifting stops it. Pinch zooms 1×–4×; zoomed, the view follows the mouse.
-- With the mouse shrunk or off, or in Touch mode: Moonlight's touch gestures (tap = click there, drag = pointer
-  follows, 2-finger tap = right click, 2-finger swipe = scroll, 3-finger tap = keyboard) plus pinch = zoom.
+- With the mouse shrunk or off, or in Touch mode, how long a finger rests before it moves decides (`Viewport`): a drag
+  within 0.3 s slides the picture (scrolls when it all fits), a drag after 0.3 s drags what is under the finger with the
+  left button, a still finger clicks there when it lifts and right-clicks from 0.75 s; a label top left says Drag or
+  Right click. Two fingers scroll or pinch, two-finger tap = right click, 3-finger tap = keyboard.
 - **Menu button** (•••, just above the keyboard button) and the phone's Back gesture open the menu, so it is reachable
   with the mouse shrunk or off. Back first closes an open menu, keyboard or game pad; a real mouse's right-click
   (which Android also reports as Back) stays a right-click.

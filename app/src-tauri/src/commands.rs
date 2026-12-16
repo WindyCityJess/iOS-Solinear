@@ -41,6 +41,8 @@ struct Session {
     /// moonlight printed an `error` line: the stream is retried when it ends (moonlight::reconnect_delay)
     errored: bool,
     tries: u32,
+    /// video flowed at least once
+    streamed: bool,
     /// a PC shared into this account by someone else: no power actions, no screen switching
     shared: bool,
     /// the stream was stopped on purpose and is about to be started again: the watcher leaves it alone
@@ -631,7 +633,11 @@ impl App {
         if line == "streaming" {
             s.stage = None;
             s.tries = 0;
+            let first = !std::mem::replace(&mut s.streamed, true);
             drop(g);
+            if first {
+                self.emit("streamed", ()); // the UI counts these for its star card
+            }
             return self.emit("session-changed", ());
         }
         if let Some(on) = line.strip_prefix("game ").or_else(|| line.strip_prefix("toolbar game ")) {
@@ -1070,9 +1076,9 @@ impl App {
         states
     }
 
-    /// Open the one page the guest how-to links to (never any other address).
+    /// Open one of the pages the UI links to (never any other address).
     pub fn open_link(self: &Arc<Self>, url: String) -> R {
-        if url != "https://login.tailscale.com/admin/machines" {
+        if !["https://login.tailscale.com/admin/machines", "https://github.com/v7ren/solinear"].contains(&url.as_str()) {
             return Err("Not allowed.".into());
         }
         open_url(&url);
@@ -1468,7 +1474,7 @@ impl App {
             id, ip, addr, name: name.to_string(), os: info["os"].as_str().unwrap_or("windows").into(), screens,
             current_screen: chosen.map(|c| c.id).unwrap_or_default(), opts, child, ctl,
             stage: in_stream_toolbar.then(|| "Opening the stream".to_string()),
-            gaming: false, errored: false, tries: 0, shared, busy: false,
+            gaming: false, errored: false, tries: 0, streamed: false, shared, busy: false,
         });
         drop(slot);
         if let Some(n) = live {

@@ -56,6 +56,11 @@
       </nav>
     </div>
     <div class="acct-wrap">
+      <div class="strip" id="star" hidden>
+        <div class="strip-title" data-i18n="starTitle">Enjoying Solinear?</div>
+        <p class="small muted" data-i18n="starText">Give us a star on GitHub. It helps other people find it.</p>
+        <div class="strip-row"><button class="btn" id="starYes" data-i18n="starYes">Star on GitHub</button><button class="btn-line" id="starNo" data-i18n="starNo">Not now</button></div>
+      </div>
       <div class="strip" id="strip" hidden>
         <div class="strip-row">
           <div class="grow">
@@ -147,7 +152,7 @@
       </div>
       <div class="card pad">
         <div class="mono label sec" data-i18n="notifications">NOTIFICATIONS</div>
-        <div class="row"><div><div id="l_nc" data-i18n="notifyConnect">Show a notification when someone connects</div><div class="small muted" data-i18n="notifyConnectDesc">On this computer, when another device starts streaming it.</div></div>
+        <div class="row"><div><div id="l_nc" data-i18n="notifyConnect">Show a popup when someone connects</div><div class="small muted" data-i18n="notifyConnectDesc">On this computer, with the device and time, until you press OK.</div></div>
           <button class="switch" id="notify_connect" role="switch" aria-checked="true" aria-labelledby="l_nc"></button></div>
       </div>
       <div class="card pad">

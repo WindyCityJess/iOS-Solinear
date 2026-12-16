@@ -9,6 +9,7 @@
 use crate::commands::{App, WAKER};
 use crate::net::Net;
 use crate::store::MAC;
+use tauri::Manager;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -203,6 +204,39 @@ pub fn popup(app: &App, body: &str) {
     }
 }
 
+/// "<device> connected" in the corner of the main screen until someone presses OK, without taking the focus.
+/// Only the latest one stays. False = no window could be made.
+pub fn connected(h: &tauri::AppHandle, client: &str, guest: Option<&str>) -> bool {
+    static N: AtomicU64 = AtomicU64::new(0); // a closing window keeps its label for a moment
+    const LABEL: &str = "connect";
+    const SIZE: (f64, f64) = (340.0, 146.0);
+    for (label, w) in h.webview_windows() {
+        if label.starts_with(LABEL) {
+            let _ = w.destroy();
+        }
+    }
+    let info = serde_json::json!({"client": client, "guest": guest});
+    let Ok(w) = tauri::WebviewWindowBuilder::new(h, format!("{LABEL}{}", N.fetch_add(1, Ordering::SeqCst)), tauri::WebviewUrl::App("connect.html".into()))
+        .initialization_script(format!("window.__CONNECT = {info};"))
+        .title("Solinear").inner_size(SIZE.0, SIZE.1).decorations(false).resizable(false).always_on_top(true).skip_taskbar(true)
+        .focusable(false).focused(false).visible(false).visible_on_all_workspaces(true).background_color(tauri::window::Color(12, 12, 12, 255)).build()
+    else { return false };
+    if let Ok(Some(m)) = h.primary_monitor() {
+        let (a, s) = (m.work_area(), m.scale_factor());
+        let at = |pos: i32, len: u32, size: f64| pos + len as i32 - ((size + 14.0) * s) as i32;
+        let _ = w.set_position(tauri::PhysicalPosition::new(at(a.position.x, a.size.width, SIZE.0), at(a.position.y, a.size.height, SIZE.1)));
+    }
+    w.show().is_ok()
+}
+
+/// The popup's OK and ×.
+#[tauri::command]
+pub fn connect_close(window: tauri::WebviewWindow) {
+    if window.label().starts_with("connect") {
+        let _ = window.destroy();
+    }
+}
+
 fn set_tray(app: &App, client: Option<&str>) {
     if let Some(t) = app.handle.get().and_then(|h| h.tray_by_id("solinear")) {
         let tip = client.map_or("Solinear".to_string(), |c| format!("Solinear: {c} is streaming this {}", if MAC { "Mac" } else { "PC" }));
@@ -254,7 +288,9 @@ fn started(app: &App, login: &str, host: &str) {
         (client, guest, effective(app.cfg_bool("privacy_blackout", false), r.is_some_and(|r| r.blackout)))
     };
     let text = connect_text(&client, &guest.as_ref().map_or(login.to_string(), |g| format!("guest {g}")), MAC);
-    popup(app, &text);
+    if app.cfg_bool("notify_connect", true) && !app.handle.get().is_some_and(|h| connected(h, &client, guest.as_deref())) {
+        popup(app, &text);
+    }
     app.toast(&text);
     crate::activity::log("stream_start", &client, &guest.as_ref().map_or("owner".into(), |g| format!("guest {g}")));
     if let Some(g) = &guest {
