@@ -1,7 +1,7 @@
 From 8026252857a8279043b9cbadb2c7599df28333d2 Mon Sep 17 00:00:00 2001
 From: solinear <noreply@example.invalid>
 Date: Wed, 2 Dec 2026 04:21:13 +0800
-Subject: [PATCH 24/39] Merge branch 'lane/android-guest' into solinear
+Subject: [PATCH 24/40] Merge branch 'lane/android-guest' into solinear
 
 ---
  app/src/main/java/com/limelight/Game.java     |  3 +-

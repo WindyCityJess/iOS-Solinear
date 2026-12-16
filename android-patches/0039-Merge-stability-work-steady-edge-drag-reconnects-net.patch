@@ -1,7 +1,7 @@
 From d19e3f13c82419043c2267a47fdbfe43b50ffde8 Mon Sep 17 00:00:00 2001
 From: solinear <noreply@example.invalid>
 Date: Wed, 16 Dec 2026 11:19:24 +0800
-Subject: [PATCH 39/39] Merge stability work: steady edge drag, reconnects,
+Subject: [PATCH 39/40] Merge stability work: steady edge drag, reconnects,
  network changes
 
 ---

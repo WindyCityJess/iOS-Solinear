@@ -1,0 +1,383 @@
+From 46200f23d65b8548edd99629e45bd9b782cac5a9 Mon Sep 17 00:00:00 2001
+From: solinear <noreply@example.invalid>
+Date: Wed, 16 Dec 2026 12:23:44 +0800
+Subject: [PATCH 40/40] Merge touch mode by hold time, label and star card
+
+---
+ app/src/main/java/com/limelight/Game.java     |  1 +
+ .../java/com/solinear/DevicesActivity.java    | 33 ++++++-
+ app/src/main/java/com/solinear/Star.java      | 29 ++++++
+ .../java/com/solinear/stream/Viewport.java    | 91 ++++++++++++++++---
+ .../main/res/values-zh-rTW/sol_strings.xml    |  6 ++
+ app/src/main/res/values/sol_strings.xml       |  6 ++
+ app/src/test/java/com/solinear/StarTest.java  | 19 ++++
+ .../com/solinear/stream/TouchHoldTest.java    | 21 +++++
+ 8 files changed, 192 insertions(+), 14 deletions(-)
+ create mode 100644 app/src/main/java/com/solinear/Star.java
+ create mode 100644 app/src/test/java/com/solinear/StarTest.java
+ create mode 100644 app/src/test/java/com/solinear/stream/TouchHoldTest.java
+
+diff --git a/app/src/main/java/com/limelight/Game.java b/app/src/main/java/com/limelight/Game.java
+index e8dd3a4f..1f7a8a4f 100644
+--- a/app/src/main/java/com/limelight/Game.java
++++ b/app/src/main/java/com/limelight/Game.java
+@@ -2551,6 +2551,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
+ 
+                 connected = true;
+                 wasUp = true;
++                if (getIntent().getStringExtra("SolinearIp") != null) com.solinear.Star.connected(Game.this);
+                 connecting = false;
+                 updatePipAutoEnter();
+ 
+diff --git a/app/src/main/java/com/solinear/DevicesActivity.java b/app/src/main/java/com/solinear/DevicesActivity.java
+index c4fff8c0..3ac621af 100644
+--- a/app/src/main/java/com/solinear/DevicesActivity.java
++++ b/app/src/main/java/com/solinear/DevicesActivity.java
+@@ -99,7 +99,7 @@ public class DevicesActivity extends Activity {
+     private boolean seenHost; // some computer was listed before: "all off", not "never set up"
+     private Button signIn;
+     // update strip: hidden until the updater has a newer build
+-    private LinearLayout strip;
++    private LinearLayout strip, star;
+     private TextView stripTitle, stripSub;
+     private Button stripBtn;
+     private android.widget.ProgressBar stripProgress;
+@@ -275,6 +275,7 @@ public class DevicesActivity extends Activity {
+         root.addView(empty);
+         root.addView(list, new LinearLayout.LayoutParams(-1, 0, 1f));
+         root.addView(buildStrip(), new LinearLayout.LayoutParams(-1, -2));
++        root.addView(buildStar(), new LinearLayout.LayoutParams(-1, -2));
+         // edge-to-edge (targetSdk 35+): keep the content out from under the status and navigation bars
+         FrameLayout frame = new FrameLayout(this);
+         frame.setBackgroundColor(Sol.BG);
+@@ -320,6 +321,7 @@ public class DevicesActivity extends Activity {
+             updUrl = url;
+             stripAvailable();
+         });
++        star.setVisibility(Star.due(this) ? View.VISIBLE : View.GONE);
+         if (updInstalling) stripAvailable(); // installer closed or cancelled
+         if (!polling) {
+             polling = true;
+@@ -384,6 +386,35 @@ public class DevicesActivity extends Activity {
+         return strip;
+     }
+ 
++    private View buildStar() {
++        star = new LinearLayout(this);
++        star.setOrientation(LinearLayout.VERTICAL);
++        int p = Sol.dp(this, 14);
++        star.setPadding(p, p, p, p);
++        star.setBackground(Sol.box(this, Sol.SURFACE, Sol.LINE));
++        star.setVisibility(View.GONE);
++        star.addView(Sol.text(this, getString(R.string.sol_star_title), 14, Sol.TEXT, true));
++        star.addView(Sol.text(this, getString(R.string.sol_star_text), 12, Sol.MUTED, false));
++        LinearLayout row = new LinearLayout(this);
++        row.setPadding(0, Sol.dp(this, 10), 0, 0);
++        Button yes = Sol.primaryButton(this, getString(R.string.sol_star_yes)), no = Sol.outlineButton(this, getString(R.string.sol_star_no));
++        yes.setOnClickListener(v -> {
++            Star.never(this);
++            star.setVisibility(View.GONE);
++            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(Star.URL))); } catch (android.content.ActivityNotFoundException ignored) { }
++        });
++        no.setOnClickListener(v -> { Star.later(this); star.setVisibility(View.GONE); });
++        row.addView(yes);
++        LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(-2, -2);
++        nl.leftMargin = Sol.dp(this, 8);
++        row.addView(no, nl);
++        star.addView(row);
++        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
++        lp.topMargin = Sol.dp(this, 8);
++        star.setLayoutParams(lp);
++        return star;
++    }
++
+     private void stripState(String title, String sub, String btn, boolean err, boolean showBar) {
+         strip.setBackground(Sol.box(this, Sol.SURFACE, err ? Sol.RED : Sol.LINE));
+         stripTitle.setText(title);
+diff --git a/app/src/main/java/com/solinear/Star.java b/app/src/main/java/com/solinear/Star.java
+new file mode 100644
+index 00000000..b62466d7
+--- /dev/null
++++ b/app/src/main/java/com/solinear/Star.java
+@@ -0,0 +1,29 @@
++package com.solinear;
++
++import android.content.Context;
++import android.content.SharedPreferences;
++
++/** When to ask for a GitHub star: after the 3rd connection, once more 10 connections after "Not now", then never. */
++public final class Star {
++    static final String URL = "https://github.com/v7ren/solinear";
++    private static final int FIRST = 3, AGAIN = 10;
++    private static final long SAME = 10 * 60_000; // a restart or reconnect within this is the same connection
++
++    private Star() { }
++
++    private static SharedPreferences sp(Context c) { return c.getSharedPreferences("solinear", Context.MODE_PRIVATE); }
++
++    static boolean due(int n, int at) { return at > 0 && n >= at; }
++    static int afterLater(int n, int at) { return at == FIRST ? n + AGAIN : 0; }
++
++    public static void connected(Context c) {
++        long now = System.currentTimeMillis();
++        SharedPreferences s = sp(c);
++        boolean same = Math.abs(now - s.getLong("star_last", 0)) < SAME;
++        s.edit().putLong("star_last", now).putInt("star_n", s.getInt("star_n", 0) + (same ? 0 : 1)).apply();
++    }
++
++    static boolean due(Context c) { return due(sp(c).getInt("star_n", 0), sp(c).getInt("star_at", FIRST)); }
++    static void later(Context c) { sp(c).edit().putInt("star_at", afterLater(sp(c).getInt("star_n", 0), sp(c).getInt("star_at", FIRST))).apply(); }
++    static void never(Context c) { sp(c).edit().putInt("star_at", 0).apply(); }
++}
+diff --git a/app/src/main/java/com/solinear/stream/Viewport.java b/app/src/main/java/com/solinear/stream/Viewport.java
+index c02cc0c5..514152e5 100644
+--- a/app/src/main/java/com/solinear/stream/Viewport.java
++++ b/app/src/main/java/com/solinear/stream/Viewport.java
+@@ -3,14 +3,19 @@ package com.solinear.stream;
+ import android.content.Context;
+ import android.content.SharedPreferences;
+ import android.content.pm.ActivityInfo;
++import android.graphics.drawable.GradientDrawable;
+ import android.view.Gravity;
++import android.view.HapticFeedbackConstants;
+ import android.view.MotionEvent;
+ import android.view.View;
+ import android.widget.FrameLayout;
++import android.widget.TextView;
+ 
+ import com.limelight.Game;
++import com.limelight.R;
+ import com.limelight.nvstream.NvConnection;
+ import com.limelight.ui.StreamView;
++import com.solinear.ui.Sol;
+ 
+ import java.util.LinkedHashMap;
+ import java.util.Map;
+@@ -52,6 +57,14 @@ public class Viewport {
+     private float moved, d0, z0, lastCx, lastCy, scrollAcc;
+     private int mode; // 0 undecided, 1 pinch, 2 scroll, 3 pan/consumed
+     private boolean pinching;
++    // Touch mode, one finger: how long it rested before it moved decides what it does
++    static final int CURSOR_MS = 300, RIGHT_MS = 750;
++    private static final int NONE = 0, VIEW = 1, CURSOR = 2;
++    private int one;
++    private float downX, downY;
++    private boolean held; // the left button, during a CURSOR drag
++    private final TextView hint; // what lifting or dragging the finger does now, top left
++    private final Runnable tick = this::dragReady, tickRight = this::rightReady;
+     // gaming mode: the finger that looks around (others on the picture are ignored)
+     private int lookId = -1;
+     private float lookX, lookY, lookMoved, lookSpeed, fracX, fracY;
+@@ -84,6 +97,16 @@ public class Viewport {
+             public void shrink() { shrunk = true; refresh(); }
+         });
+         dot = new VirtualMouseView.Dot(game, () -> { shrunk = false; refresh(); });
++        hint = Sol.text(game, "", 14, Sol.TEXT, true);
++        GradientDrawable bg = new GradientDrawable();
++        bg.setColor(0xC8141414);
++        bg.setCornerRadius(6 * dp);
++        hint.setBackground(bg);
++        hint.setPadding(Math.round(12 * dp), Math.round(7 * dp), Math.round(12 * dp), Math.round(7 * dp));
++        hint.setVisibility(View.GONE);
++        FrameLayout.LayoutParams hl = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.LEFT);
++        hl.setMargins(Math.round(14 * dp), Math.round(36 * dp), 0, 0);
++        root.addView(hint, hl);
+         root.addView(mouse, new FrameLayout.LayoutParams(-2, -2));
+         root.addView(dot, new FrameLayout.LayoutParams(-2, -2));
+         root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+@@ -147,7 +170,7 @@ public class Viewport {
+         if (rw == 0 || rh == 0) return;
+         if (zoom <= 1.001f) { float[] b = bounds(); ox = b[0]; oy = b[1]; }
+         apply();
+-        follow();
++        if (ringShown()) follow(); // without the ring the view is where the finger left it
+     }
+ 
+     private void apply() {
+@@ -230,6 +253,8 @@ public class Viewport {
+     private boolean ringShown() { return enabled && !shrunk && !touch && !gaming; }
+ 
+     private void refresh() {
++        stopTicks();
++        endDrag(); // the mode changed under the finger
+         mouse.setVisibility(ringShown() ? View.VISIBLE : View.GONE);
+         boolean d = enabled && shrunk && !touch && !gaming;
+         dot.setVisibility(d ? View.VISIBLE : View.GONE);
+@@ -247,6 +272,7 @@ public class Viewport {
+         if (gaming) return look(e);
+         int a = e.getActionMasked();
+         if (a == MotionEvent.ACTION_DOWN) { pts.clear(); maxPts = 0; mode = 0; pinching = false; moved = 0; scrollAcc = 0; downTime = e.getEventTime(); }
++        if (a != MotionEvent.ACTION_MOVE) { stopTicks(); endDrag(); }
+         if (a == MotionEvent.ACTION_CANCEL) { pts.clear(); boolean was = pinching; pinching = false; return was || ringShown(); }
+         for (int i = 0; i < e.getPointerCount(); i++) pts.put(e.getPointerId(i), new float[]{e.getX(i), e.getY(i)});
+         int upId = (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_POINTER_UP) ? e.getPointerId(e.getActionIndex()) : -1;
+@@ -271,26 +297,43 @@ public class Viewport {
+             consume = true;
+             if (a == MotionEvent.ACTION_MOVE && n == 2 && !viewLocked) zoomAt(z0 * spread() / d0, c[0], c[1]);
+         } else {
+-            // Touch mode (or no ring mouse): one finger only moves the pointer, a quick tap clicks there; two fingers
+-            // scroll or pinch, a two-finger tap right-clicks. Nothing is ever held down by a drag.
++            // Touch mode (or no ring mouse). One finger: a drag slides the picture (scrolls when it can't slide), a drag
++            // after CURSOR_MS of rest drags what is under the finger with the left button; a still finger clicks there when it lifts,
++            // right-clicks after RIGHT_MS. Two fingers scroll or pinch, a two-finger tap right-clicks.
+             consume = true;
+-            if (n == 1 && maxPts == 1 && (a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_MOVE)) pointAt(c);
++            if (a == MotionEvent.ACTION_DOWN) {
++                one = NONE; downX = c[0]; downY = c[1];
++                root.postDelayed(tick, CURSOR_MS);
++                root.postDelayed(tickRight, RIGHT_MS);
++            }
++            if (a == MotionEvent.ACTION_POINTER_DOWN) moved = 0; // what one finger did doesn't count for two
++            if (n == 1 && maxPts == 1 && a == MotionEvent.ACTION_MOVE) {
++                if (one == NONE && Math.hypot(c[0] - downX, c[1] - downY) > 8 * dp) {
++                    one = movesCursor(e.getEventTime() - downTime) ? CURSOR : VIEW;
++                    stopTicks();
++                    dx = dy = 0; // no jump by the slop
++                    if (one == CURSOR) {
++                        show(R.string.sol_sc_hint_drag);
++                        pointAt(new float[]{downX, downY}); // grab what was under the finger
++                        held = true;
++                        conn.sendMouseButtonDown((byte) 1);
++                    }
++                }
++                if (one == CURSOR) pointAt(c);
++                else if (one == VIEW && zoom > 1.001f && !viewLocked) { ox += dx; oy += dy; apply(); }
++                else if (one == VIEW) wheel(dy);
++            }
+             if (n == 2 && a == MotionEvent.ACTION_MOVE) {
+                 float dd = spread();
+                 if (mode != 1) mode = Math.abs(dd - d0) > 30 * dp && !viewLocked ? 1 : mode == 0 && moved > 12 * dp ? 2 : mode;
+                 if (mode == 1) { pinching = true; zoomAt(z0 * dd / d0, c[0], c[1]); }
+-                else if (mode == 2) {
+-                    scrollAcc += dy; // finger down = page down like on a phone: wheel up
+-                    int notches = (int) (scrollAcc / (24 * dp));
+-                    if (notches != 0) { conn.sendMouseHighResScroll((short) (notches * 120)); scrollAcc -= notches * 24 * dp; }
+-                }
++                else if (mode == 2) wheel(dy);
+             }
+             if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_POINTER_UP) {
+                 boolean quick = e.getEventTime() - downTime < 350 && moved < 14 * dp;
+-                if (a == MotionEvent.ACTION_UP && quick && maxPts == 1) {
+-                    pointAt(c);
+-                    conn.sendMouseButtonDown((byte) 1);
+-                    conn.sendMouseButtonUp((byte) 1);
++                if (a == MotionEvent.ACTION_UP && maxPts == 1) {
++                    byte b = button(e.getEventTime() - downTime);
++                    if (one == NONE) { pointAt(c); conn.sendMouseButtonDown(b); conn.sendMouseButtonUp(b); }
+                 } else if (pts.size() == 1 && quick && maxPts == 2) rightClick(c);
+                 else if (pts.size() == 1 && quick && maxPts == 3) listener.threeFingerTap();
+             }
+@@ -300,6 +343,28 @@ public class Viewport {
+         return consume;
+     }
+ 
++    static boolean movesCursor(long restedMs) { return restedMs >= CURSOR_MS; }
++
++    /** The button a finger that never moved clicks when it lifts. */
++    static byte button(long heldMs) { return (byte) (heldMs >= RIGHT_MS ? 3 : 1); }
++
++    private void stopTicks() { root.removeCallbacks(tick); root.removeCallbacks(tickRight); hint.setVisibility(View.GONE); }
++
++    private void endDrag() {
++        if (held) conn.sendMouseButtonUp((byte) 1);
++        held = false;
++    }
++
++    private void show(int text) { hint.setText(text); hint.setVisibility(View.VISIBLE); }
++    private void dragReady() { show(R.string.sol_sc_hint_drag); root.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); }
++    private void rightReady() { show(R.string.sol_sc_hint_right); root.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); }
++
++    private void wheel(float dy) {
++        scrollAcc += dy; // finger down = page down like on a phone: wheel up
++        int notches = (int) (scrollAcc / (24 * dp));
++        if (notches != 0) { conn.sendMouseHighResScroll((short) (notches * 120)); scrollAcc -= notches * 24 * dp; }
++    }
++
+     /** Gaming mode: relative mouse moves only, never a held button; a quick still tap is a left click. */
+     private boolean look(MotionEvent e) {
+         int a = e.getActionMasked(), idx = e.getActionIndex();
+diff --git a/app/src/main/res/values-zh-rTW/sol_strings.xml b/app/src/main/res/values-zh-rTW/sol_strings.xml
+index cc1e1f26..b578c769 100644
+--- a/app/src/main/res/values-zh-rTW/sol_strings.xml
++++ b/app/src/main/res/values-zh-rTW/sol_strings.xml
+@@ -288,4 +288,10 @@
+     <string name="sol_kicker_account">04 // 帳號</string>
+     <string name="sol_confirm_sign_out">要在這支手機上登出 Solinear 嗎？之後需要重新登入才能看到你的電腦。</string>
+     <string name="sol_sc_dropped">連線中斷了</string>
++    <string name="sol_sc_hint_drag">拖曳</string>
++    <string name="sol_sc_hint_right">右鍵</string>
++    <string name="sol_star_title">喜歡 Solinear 嗎？</string>
++    <string name="sol_star_text">到 GitHub 給我們一顆星，讓更多人找到它。</string>
++    <string name="sol_star_yes">到 GitHub 加星</string>
++    <string name="sol_star_no">稍後再說</string>
+ </resources>
+diff --git a/app/src/main/res/values/sol_strings.xml b/app/src/main/res/values/sol_strings.xml
+index fdbe19c6..1a0855d6 100644
+--- a/app/src/main/res/values/sol_strings.xml
++++ b/app/src/main/res/values/sol_strings.xml
+@@ -293,4 +293,10 @@
+     <string name="sol_kicker_account">04 // Account</string>
+     <string name="sol_confirm_sign_out">Sign out of Solinear on this phone? You\'ll need to sign in again to see your computers.</string>
+     <string name="sol_sc_dropped">the connection dropped</string>
++    <string name="sol_sc_hint_drag">Drag</string>
++    <string name="sol_sc_hint_right">Right click</string>
++    <string name="sol_star_title">Enjoying Solinear?</string>
++    <string name="sol_star_text">Give us a star on GitHub. It helps other people find it.</string>
++    <string name="sol_star_yes">Star on GitHub</string>
++    <string name="sol_star_no">Not now</string>
+ </resources>
+diff --git a/app/src/test/java/com/solinear/StarTest.java b/app/src/test/java/com/solinear/StarTest.java
+new file mode 100644
+index 00000000..6771bade
+--- /dev/null
++++ b/app/src/test/java/com/solinear/StarTest.java
+@@ -0,0 +1,19 @@
++package com.solinear;
++
++import static org.junit.Assert.assertEquals;
++import static org.junit.Assert.assertFalse;
++import static org.junit.Assert.assertTrue;
++
++import org.junit.Test;
++
++public class StarTest {
++    @Test public void asksAtThreeThenOnceMoreThenNever() {
++        assertFalse(Star.due(2, 3));
++        assertTrue(Star.due(3, 3));
++        int at = Star.afterLater(3, 3);
++        assertFalse(Star.due(12, at));
++        assertTrue(Star.due(13, at));
++        assertEquals(0, Star.afterLater(13, at));
++        assertFalse(Star.due(99, 0));
++    }
++}
+diff --git a/app/src/test/java/com/solinear/stream/TouchHoldTest.java b/app/src/test/java/com/solinear/stream/TouchHoldTest.java
+new file mode 100644
+index 00000000..0b72f2fc
+--- /dev/null
++++ b/app/src/test/java/com/solinear/stream/TouchHoldTest.java
+@@ -0,0 +1,21 @@
++package com.solinear.stream;
++
++import static org.junit.Assert.assertEquals;
++import static org.junit.Assert.assertFalse;
++import static org.junit.Assert.assertTrue;
++
++import org.junit.Test;
++
++public class TouchHoldTest {
++    @Test public void restDecidesWhatADragDoes() {
++        assertFalse(Viewport.movesCursor(299));
++        assertTrue(Viewport.movesCursor(300));
++        assertTrue(Viewport.movesCursor(2000));
++    }
++
++    @Test public void aStillFingerRightClicksFrom750() {
++        assertEquals(1, Viewport.button(50));
++        assertEquals(1, Viewport.button(749));
++        assertEquals(3, Viewport.button(750));
++    }
++}
+-- 
+2.51.1.windows.1
+

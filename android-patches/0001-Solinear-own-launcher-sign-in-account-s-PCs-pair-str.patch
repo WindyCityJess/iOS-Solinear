@@ -1,7 +1,7 @@
 From 486ece78c4ec4dbe2f59fc1f3e914406b4bc9640 Mon Sep 17 00:00:00 2001
 From: solinear <noreply@example.invalid>
 Date: Mon, 30 Nov 2026 07:00:37 +0800
-Subject: [PATCH 01/39] Solinear: own launcher (sign in, account's PCs, pair,
+Subject: [PATCH 01/40] Solinear: own launcher (sign in, account's PCs, pair,
  stream Desktop) over the embedded network library
 
 ---
