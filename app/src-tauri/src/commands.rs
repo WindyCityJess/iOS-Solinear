@@ -186,7 +186,7 @@ impl Hooks for HostHooks {
         if op == "start" && code == 200 {
             let who = body["device"].as_str().filter(|d| !d.is_empty()).unwrap_or(peer);
             crate::activity::log("agent", who, "started a task");
-            self.app.toast(&format!("Now running a task for {who} (Settings → Agent mode)."));
+            self.app.toast(&format!("Now running a task for {who} (This PC → Agent mode)."));
             crate::presence::popup(&self.app, &format!("Now running a task for {who}"));
         }
         (code, v)
@@ -350,7 +350,7 @@ impl Hooks for HostHooks {
             let mut seen = self.ai_noticed.lock().unwrap();
             if seen.is_none_or(|t| t.elapsed() > Duration::from_secs(60)) {
                 *seen = Some(std::time::Instant::now());
-                self.app.toast("An AI agent on your other device is using this computer (Settings → AI control).");
+                self.app.toast("An AI agent on your other device is using this computer (This PC → AI control).");
             }
         }
         self.app.ai_local(op, body)
@@ -776,7 +776,7 @@ impl App {
                 return Err("Agent mode is off on this computer.".into());
             }
             if agent::SHELL_OPS.contains(&op) && !shell {
-                return Err(if control { "Commands are off on this computer (Settings → AI control)." } else { "Commands are off on this computer (Settings → AI control → run commands)." }.into());
+                return Err(if control { "Commands are off on this computer (This PC → AI control)." } else { "Commands are off on this computer (This PC → AI control → run commands)." }.into());
             }
             // same phone-approval gate as the agent endpoint: 202-style {pending} that mcp.rs polls (approve_status "self")
             return match self.approvals.gate(op, &body, Instant::now()) {

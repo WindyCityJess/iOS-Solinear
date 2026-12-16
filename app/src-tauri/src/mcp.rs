@@ -2,7 +2,7 @@
 //! see and use the owner's other computers that allow it (control.rs on each). It starts no network of its own:
 //! it asks the running Solinear, through the loopback endpoint named in control.json (App::publish_control).
 //!
-//! Settings → Connect an AI adds it to Claude Code, or copies the setup for other apps (below).
+//! This PC → Connect an AI adds it to Claude Code, or copies the setup for other apps (below).
 use serde_json::{json, Value};
 use std::io::{BufRead, Write};
 use std::time::{Duration, Instant};
