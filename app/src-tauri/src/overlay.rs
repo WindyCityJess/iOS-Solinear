@@ -102,7 +102,8 @@ pub fn run() {
             };
             let menu_only = std::env::var(MENU_ENV).is_ok();
             let win = WebviewWindowBuilder::new(app, "toolbar", WebviewUrl::App("toolbar.html".into()))
-                .initialization_script(if menu_only { "window.__SOLINEAR_MENU = true;" } else { "" })
+                .initialization_script(format!("window.__LANG = {};{}", crate::store::load().get("language").cloned().unwrap_or_else(|| "".into()),
+                                               if menu_only { "window.__SOLINEAR_MENU = true;" } else { "" }))
                 .title("Solinear toolbar").inner_size(PILL.0, PILL.1).position(x, y)
                 .decorations(false).transparent(true).shadow(false).always_on_top(true).skip_taskbar(true).resizable(false)
                 // the menu takes focus so a click back into the stream (focus lost) closes it; the pill never does

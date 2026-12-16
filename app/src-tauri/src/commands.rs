@@ -186,7 +186,7 @@ impl Hooks for HostHooks {
         if op == "start" && code == 200 {
             let who = body["device"].as_str().filter(|d| !d.is_empty()).unwrap_or(peer);
             crate::activity::log("agent", who, "started a task");
-            self.app.toast(&format!("Now running a task for {who} (Settings → Agent mode)."));
+            self.app.toast(&format!("Now running a task for {who} (This PC → Agent mode)."));
             crate::presence::popup(&self.app, &format!("Now running a task for {who}"));
         }
         (code, v)
@@ -350,7 +350,7 @@ impl Hooks for HostHooks {
             let mut seen = self.ai_noticed.lock().unwrap();
             if seen.is_none_or(|t| t.elapsed() > Duration::from_secs(60)) {
                 *seen = Some(std::time::Instant::now());
-                self.app.toast("An AI agent on your other device is using this computer (Settings → AI control).");
+                self.app.toast("An AI agent on your other device is using this computer (This PC → AI control).");
             }
         }
         self.app.ai_local(op, body)
@@ -776,7 +776,7 @@ impl App {
                 return Err("Agent mode is off on this computer.".into());
             }
             if agent::SHELL_OPS.contains(&op) && !shell {
-                return Err(if control { "Commands are off on this computer (Settings → AI control)." } else { "Commands are off on this computer (Settings → AI control → run commands)." }.into());
+                return Err(if control { "Commands are off on this computer (This PC → AI control)." } else { "Commands are off on this computer (This PC → AI control → run commands)." }.into());
             }
             // same phone-approval gate as the agent endpoint: 202-style {pending} that mcp.rs polls (approve_status "self")
             return match self.approvals.gate(op, &body, Instant::now()) {
@@ -1126,8 +1126,19 @@ impl App {
                   "ai_control": b("ai_control", false), "ai_shell": b("ai_shell", false), "agent_mode": b("agent_mode", false),
                   "agents": crate::acp::detect().iter().map(|a| a.label).collect::<Vec<_>>(),
                   "privacy_blackout": b("privacy_blackout", false), "privacy_lock": b("privacy_lock", false),
-                  "notify_connect": b("notify_connect", true), "open_links": b("open_links", false),
+                  "notify_connect": b("notify_connect", true), "language": s("language", ""), "open_links": b("open_links", false),
                   "inbox": files::inbox(&c).to_string_lossy()}))
+    }
+
+    /// The UI's language: "en", "zh-TW", or "" for the system's.
+    pub fn set_language(self: &Arc<Self>, lang: String) -> R {
+        if !["", "en", "zh-TW"].contains(&lang.as_str()) {
+            return Err("Unknown language.".into());
+        }
+        self.save_cfg(|c| {
+            c.insert("language".into(), lang.into());
+        });
+        self.settings()
     }
 
     /// "Open links sent from my phone" (off unless turned on).
@@ -1235,6 +1246,23 @@ impl App {
             c.insert("ai_shell".into(), (control && shell).into());
         });
         self.settings()
+    }
+
+    /// How AI apps on this computer connect to Solinear (mcp.rs): the block to paste, and whether Claude Code is here.
+    pub fn ai_setup(self: &Arc<Self>) -> R {
+        let exe = std::env::current_exe().map_err(err)?;
+        Ok(json!({"claude": crate::acp::which("claude").is_some(), "config": crate::mcp::setup_json(&exe.to_string_lossy())}))
+    }
+
+    /// Add Solinear to this user's Claude Code; `new` false = it was there already.
+    pub fn ai_add_claude(self: &Arc<Self>) -> R {
+        let claude = crate::acp::which("claude").ok_or("Claude Code isn't installed on this computer.")?;
+        let exe = std::env::current_exe().map_err(err)?;
+        let mut c = Command::new(claude);
+        c.args(crate::mcp::claude_args(&exe.to_string_lossy())).stdin(std::process::Stdio::null());
+        let out = store::quiet(&mut c).output().map_err(err)?;
+        let said = [out.stderr, out.stdout].map(|b| String::from_utf8_lossy(&b).into_owned()).join("\n");
+        Ok(json!({"new": crate::mcp::claude_added(out.status.success(), &said)?}))
     }
 
     // --- "Ask my phone first" (item 20): the host's own UI only ---
@@ -1862,6 +1890,8 @@ commands! {
     update_install();
     update_progress();
     set_ai(control: bool, shell: bool);
+    ai_setup();
+    ai_add_claude();
     approve_state();
     approve_set(ask: bool);
     approve_enrol(accept: bool);
@@ -1870,6 +1900,7 @@ commands! {
     set_agent_mode(enabled: bool);
     choose_inbox();
     set_open_links(enabled: bool);
+    set_language(lang: String);
     allow(kind: String);
     open_link(url: String);
     guests();

@@ -165,6 +165,15 @@
           <button class="switch" id="approve_ask" role="switch" aria-checked="false" aria-labelledby="l_ap"></button></div>
         <div class="row" id="approverRow" hidden><div class="small muted" id="approverName"></div><button class="btn-line" id="approverRemove" data-i18n="removePhone">Remove phone</button></div>
       </div>
+      <div class="card pad" id="connectAi">
+        <div class="mono label sec" data-i18n="caTitle">CONNECT AN AI</div>
+        <div class="small muted" data-i18n="caDesc">Let an AI app on this computer see and use your other computers. Keep Solinear open while it works.</div>
+        <div class="row line"><div><div>Claude Code</div><div class="small muted" id="caClaude"></div></div>
+          <button class="btn-line" id="caAdd" data-i18n="caAdd">Add</button></div>
+        <div class="row line"><div><div data-i18n="caOther">Other AI apps</div><div class="small muted" data-i18n="caOtherDesc">Copies a block to paste into the app's MCP settings (Claude Desktop, Cursor and others).</div></div>
+          <button class="btn-line" id="caCopy" data-i18n="caCopy">Copy setup</button></div>
+        <div class="row line"><div><div data-i18n="caHosts">Your other computers</div><div class="small muted" id="caList"></div></div></div>
+      </div>
       <div class="card pad">
         <div class="mono label sec" data-i18n="agentMode">AGENT MODE</div>
         <div class="row"><div><div id="l_ag" data-i18n="agentLet">Let my phone give this computer a task</div><div class="small muted" data-i18n="agentLetDesc">Send a task in plain words from your phone, and an AI agent already installed here (Claude Code, Codex, Gemini CLI) does it with this computer's screen and keyboard.</div>
@@ -189,6 +198,10 @@
       <header class="head">
         <div><div class="mono kicker" data-i18n="kConfig">03 // CONFIGURATION</div><h1 class="dot" data-i18n="settingsTitle">SETTINGS</h1></div>
       </header>
+      <div class="card pad">
+        <div class="row"><div id="l_lang">Language · 語言</div>
+          <div class="seg" id="langSeg" data-key="language" role="group" aria-labelledby="l_lang"><button data-v="" data-i18n="langSystem">System</button><button data-v="en">English</button><button data-v="zh-TW">繁體中文</button></div></div>
+      </div>
       <div class="card pad">
         <div class="mono label sec" data-i18n="sStream">01 / STREAM</div>
         <div class="row"><div><div data-i18n="quality">Quality</div><div class="small muted" data-i18n="qualityDesc">Smooth keeps motion fluid on slow networks</div></div>

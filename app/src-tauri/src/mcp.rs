@@ -2,10 +2,29 @@
 //! see and use the owner's other computers that allow it (control.rs on each). It starts no network of its own:
 //! it asks the running Solinear, through the loopback endpoint named in control.json (App::publish_control).
 //!
-//! Add it to Claude Code with: claude mcp add solinear -- "<path to solinear>" mcp
+//! This PC → Connect an AI adds it to Claude Code, or copies the setup for other apps (below).
 use serde_json::{json, Value};
 use std::io::{BufRead, Write};
 use std::time::{Duration, Instant};
+
+/// The `mcpServers` block most AI apps take (Claude Desktop, Cursor, Gemini CLI...).
+pub fn setup_json(exe: &str) -> String {
+    serde_json::to_string_pretty(&json!({"mcpServers": {"solinear": {"command": exe, "args": ["mcp"]}}})).unwrap_or_default()
+}
+
+/// `claude mcp add` for every folder of this user (its default is only the current one).
+pub fn claude_args(exe: &str) -> [&str; 8] {
+    ["mcp", "add", "--scope", "user", "solinear", "--", exe, "mcp"]
+}
+
+/// What `claude mcp add` said: Ok(true) = added now, Ok(false) = it was there already.
+pub fn claude_added(ok: bool, output: &str) -> Result<bool, String> {
+    match (ok, output.contains("already exists")) {
+        (true, _) => Ok(true),
+        (_, true) => Ok(false),
+        _ => Err(output.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("no answer").chars().take(200).collect()),
+    }
+}
 
 const PROTOCOL: &str = "2025-06-18";
 
@@ -416,6 +435,16 @@ mod tests {
 
     fn call(f: &dyn Ctl, name: &str, args: Value) -> Value {
         handle(f, &json!({"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": name, "arguments": args}})).unwrap()["result"].clone()
+    }
+
+    #[test]
+    fn setup_for_ai_apps() {
+        let exe = r"C:\Program Files\Solinear\solinear.exe";
+        let v: Value = serde_json::from_str(&setup_json(exe)).unwrap();
+        assert_eq!(v["mcpServers"]["solinear"], json!({"command": exe, "args": ["mcp"]}));
+        assert_eq!(claude_added(true, "Added stdio MCP server solinear"), Ok(true));
+        assert_eq!(claude_added(false, "MCP server solinear already exists in user config"), Ok(false));
+        assert_eq!(claude_added(false, "\n  boom\nmore"), Err("boom".into()));
     }
 
     #[test]
