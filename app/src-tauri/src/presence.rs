@@ -206,11 +206,10 @@ pub fn popup(app: &App, body: &str) {
 
 /// "<device> connected" in the corner of the main screen until someone presses OK, without taking the focus.
 /// Only the latest one stays. False = no window could be made.
-fn connected(app: &App, client: &str, guest: Option<&str>) -> bool {
+pub fn connected(h: &tauri::AppHandle, client: &str, guest: Option<&str>) -> bool {
     static N: AtomicU64 = AtomicU64::new(0); // a closing window keeps its label for a moment
     const LABEL: &str = "connect";
     const SIZE: (f64, f64) = (340.0, 146.0);
-    let Some(h) = app.handle.get() else { return false };
     for (label, w) in h.webview_windows() {
         if label.starts_with(LABEL) {
             let _ = w.destroy();
@@ -220,7 +219,7 @@ fn connected(app: &App, client: &str, guest: Option<&str>) -> bool {
     let Ok(w) = tauri::WebviewWindowBuilder::new(h, format!("{LABEL}{}", N.fetch_add(1, Ordering::SeqCst)), tauri::WebviewUrl::App("connect.html".into()))
         .initialization_script(format!("window.__CONNECT = {info};"))
         .title("Solinear").inner_size(SIZE.0, SIZE.1).decorations(false).resizable(false).always_on_top(true).skip_taskbar(true)
-        .focused(false).visible(false).visible_on_all_workspaces(true).background_color(tauri::window::Color(12, 12, 12, 255)).build()
+        .focusable(false).focused(false).visible(false).visible_on_all_workspaces(true).background_color(tauri::window::Color(12, 12, 12, 255)).build()
     else { return false };
     if let Ok(Some(m)) = h.primary_monitor() {
         let (a, s) = (m.work_area(), m.scale_factor());
@@ -289,7 +288,7 @@ fn started(app: &App, login: &str, host: &str) {
         (client, guest, effective(app.cfg_bool("privacy_blackout", false), r.is_some_and(|r| r.blackout)))
     };
     let text = connect_text(&client, &guest.as_ref().map_or(login.to_string(), |g| format!("guest {g}")), MAC);
-    if app.cfg_bool("notify_connect", true) && !connected(app, &client, guest.as_deref()) {
+    if app.cfg_bool("notify_connect", true) && !app.handle.get().is_some_and(|h| connected(h, &client, guest.as_deref())) {
         popup(app, &text);
     }
     app.toast(&text);

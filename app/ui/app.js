@@ -593,7 +593,7 @@ async function loadAdvanced() {
 // shortcut: the backend sends bare strings, so failures are told apart by wording; send a kind with the event if one slips through
 listen("toast", (e) => toast(e.payload, /^(Couldn't|Stream error|Update failed|Start at login:)|tried to connect/.test(e.payload)));
 listen("state-changed", () => { hostSig = ""; refresh(); });
-listen("session-changed", () => loadHosts(true).then(paintStrip));
+listen("session-changed", () => loadHosts(true).then(() => { paintStrip(); paintStar(); }));
 listen("hosts-changed", () => loadHosts(true));
 listen("play-stage", (e) => {
   const ui = hostUi.get(e.payload.ip);
@@ -741,6 +741,16 @@ $("sBtn").onclick = async () => {
   catch (e) { upd.state = "err"; upd.err = String(e); }
   clearInterval(poll); paintStrip();
 };
+
+// ---------- star card: after the 3rd stream, once more 10 streams after "Not now", then never; not mid-stream ----------
+const star = (k, d) => Number(localStorage.getItem(k) ?? d);
+const starSet = (k, v) => localStorage.setItem(k, v);
+function paintStar() { const at = star("starAt", 3); $("star").hidden = !!live || !at || star("starN", 0) < at; }
+listen("streamed", () => starSet("starN", star("starN", 0) + 1));
+$("starYes").onclick = () => { starSet("starAt", 0); paintStar(); invoke("open_link", { url: "https://github.com/v7ren/solinear" }).catch(() => {}); };
+$("starNo").onclick = () => { starSet("starAt", star("starAt", 3) === 3 ? star("starN", 0) + 10 : 0); paintStar(); };
+paintStar();
+
 checkUpdate();
 setInterval(checkUpdate, 6 * 3600 * 1000);
 window.__TAURI__.app?.getVersion?.().then(v => ($("version").textContent = "v" + v)).catch(() => {});
