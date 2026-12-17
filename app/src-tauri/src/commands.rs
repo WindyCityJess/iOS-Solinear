@@ -485,7 +485,7 @@ impl App {
             "pending": self.gate.pending().into_iter().map(|(id, login, device)| json!({"id": id, "login": login, "device": device})).collect::<Vec<_>>(),
             "streaming": streaming.map(|(login, client)| json!({"login": login, "client": client})),
             // never the salt or the hash
-            "pair": {"on": pair.on, "ask": pair.ask, "code": pair.code, "has_password": pair.has_password(), "expires_in": pair.expires_in,
+            "pair": {"on": pair.on, "ask": pair.ask, "code": pair.code, "link": pair.link, "has_password": pair.has_password(), "expires_in": pair.expires_in,
                      "perms": {"input": pair.perms.input, "clipboard": pair.perms.clipboard, "files": pair.perms.files}},
         }))
     }
@@ -526,20 +526,43 @@ impl App {
         self.guests()
     }
 
+    /// The owner's reusable Tailscale share link, put into the invite message ("" = none).
+    pub fn pair_code_link(self: &Arc<Self>, link: String) -> R {
+        let link = link.trim();
+        if !link.is_empty() && paircode::invite_link(link).is_none() {
+            return Err("That isn't a Tailscale share link.".into());
+        }
+        let mut s = self.pair_settings();
+        s.link = link.into();
+        self.save_pair(&s);
+        self.guests()
+    }
+
+    /// Guest side: `{code, link}` (each may be null) found in a pasted invite; with no `text`, in the clipboard.
+    pub fn pair_invite(self: &Arc<Self>, text: Option<String>) -> R {
+        let (code, link) = paircode::parse_invite(&text.or_else(crate::clipboard::get).unwrap_or_default());
+        Ok(json!({"code": code, "link": link}))
+    }
+
     /// Guest side: find the PC shared with this account that has `code` and join it with `password`.
     /// `{ok: true, ip, name}`, or `{ok: false, error: digits | none | closed | password | wrong | denied | locked | wait, n}`
     /// (the UI words it). A PC in "Ask me each time" mode needs no password: its owner answers, up to a minute.
-    pub fn pair_connect(self: &Arc<Self>, code: String, password: String) -> R {
+    /// `skip`: the `no` of an earlier answer for this code, when the UI asks again while the user accepts a share:
+    /// PCs that already said "no match" are not asked twice (every wrong code counts against their code).
+    pub fn pair_connect(self: &Arc<Self>, code: String, password: String, skip: Vec<String>) -> R {
         let no = |error: &str, n: &Value| Ok(json!({"ok": false, "error": error, "n": n}));
         let code: String = code.chars().filter(|c| !c.is_whitespace()).collect();
-        if code.len() != 6 || !code.bytes().all(|b| b.is_ascii_digit()) {
+        if code.len() != paircode::CODE_LEN || !code.bytes().all(|b| b.is_ascii_digit()) {
             return no("digits", &Value::Null);
         }
         // only other accounts' machines shared into this one, never the user's own tailnet
         let peers: Vec<_> = self.net.peers()?.into_iter().filter(|p| p.shared && p.online && !p.name.starts_with(WAKER)).collect();
-        let mut answered = peers.is_empty();
+        let (nobody, mut said_no) = (peers.is_empty(), skip);
         // shortcut: one PC after another, up to 10 s each if it doesn't answer; ask them in parallel if people have many shared PCs
         for p in peers {
+            if said_no.contains(&p.ip) {
+                continue;
+            }
             let ask = |body: Value, secs| self.net.agent("POST", &p.ip, "/pair-code", Some(body), Duration::from_secs(secs));
             // first the code alone: the password goes only to the PC whose code it is, and not at all if its owner is asked
             let r = match ask(json!({"code": code}), 10) {
@@ -556,11 +579,11 @@ impl App {
                 Ok((401, v)) => return no("wrong", &v["left"]),
                 Ok((403, v)) if v["error"] == "denied" => return no("denied", &Value::Null),
                 Ok((429, v)) => return no(if v["fresh"] == true { "locked" } else { "wait" }, &v["minutes"]),
-                Ok((404, v)) if v["error"] == "no match" => answered = true,
+                Ok((404, v)) if v["error"] == "no match" => said_no.push(p.ip),
                 _ => {} // an older Solinear, nobody signed in there, or unreachable
             }
         }
-        no(if answered { "none" } else { "closed" }, &Value::Null)
+        Ok(json!({"ok": false, "error": if nobody || !said_no.is_empty() { "none" } else { "closed" }, "no": said_no}))
     }
 
     fn save_guests(&self, list: &[Guest]) {
@@ -1198,7 +1221,8 @@ impl App {
 
     /// Open one of the pages the UI links to (never any other address).
     pub fn open_link(self: &Arc<Self>, url: String) -> R {
-        if !["https://login.tailscale.com/admin/machines", "https://github.com/v7ren/solinear"].contains(&url.as_str()) {
+        // or a share link out of an invite: checked here again, whatever the page sent
+        if !["https://login.tailscale.com/admin/machines", "https://github.com/v7ren/solinear"].contains(&url.as_str()) && paircode::invite_link(&url).is_none() {
             return Err("Not allowed.".into());
         }
         open_url(&url);
@@ -2042,7 +2066,9 @@ commands! {
     pair_code_set(on: bool, ask: bool, input: bool, clipboard: bool, files: bool, expires_in: Option<u64>);
     pair_code_password(password: String);
     pair_code_new();
-    pair_connect(code: String, password: String);
+    pair_code_link(link: String);
+    pair_invite(text: Option<String>);
+    pair_connect(code: String, password: String, skip: Vec<String>);
     send_files(ip: String, name: String, paths: Vec<String>);
     pick_and_send(ip: String, name: String, folder: bool);
 }

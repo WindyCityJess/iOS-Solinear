@@ -11,8 +11,8 @@
   ];
   const q = new URLSearchParams(location.search);
   const guestMock = { mac: q.has("mac"), guests: [], pending: q.has("ask") ? [{ id: 1, login: "friend@example.com", device: "Pixel 8" }] : [], streaming: null,
-    pair: { on: false, ask: true, code: "482913", has_password: false, perms: { input: true, clipboard: false, files: false }, expires_in: 86400 } };
-  let joined = q.has("shared"), codeTries = 5;   // pair_connect: code 482913, password "hunter22"
+    pair: { on: false, ask: true, code: "482913076", link: q.has("link") ? "https://login.tailscale.com/admin/invite/mock" : "", has_password: false, perms: { input: true, clipboard: false, files: false }, expires_in: 86400 } };
+  let joined = q.has("shared"), codeTries = 5, sharedIn = 0;   // pair_connect: code 482 913 076, password "hunter22"; ?unshared: that PC shows up on the 3rd try (after the invite's link)
   let mockT = 0;
   let adv = q.has("adv") ? { adv_fps: 60, adv_bitrate: 40, adv_codec: "HEVC" } : {};
   if (q.has("signedin")) st.signed_in = true;
@@ -39,10 +39,17 @@
     guest_end: () => { guestMock.streaming = null; return guestMock; },
     pair_code_set: ({ on, ask, input, clipboard, files, expires_in }) => { Object.assign(guestMock.pair, { on: on && (ask || guestMock.pair.has_password), ask, perms: { input, clipboard, files }, expires_in }); return guestMock; },
     pair_code_password: () => { guestMock.pair.has_password = true; return guestMock; },
-    pair_code_new: () => { guestMock.pair.code = String(Math.floor(Math.random() * 1e6)).padStart(6, "0"); return guestMock; },
+    pair_code_new: () => { guestMock.pair.code = String(Math.floor(Math.random() * 1e9)).padStart(9, "0"); return guestMock; },
+    pair_code_link: ({ link }) => { if (link && !/^https:\/\/login\.tailscale\.com\/[\w\/.~?=&%+-]+$/.test(link)) throw "bad link"; guestMock.pair.link = link; return guestMock; },
+    pair_invite: ({ text }) => {   // null = the clipboard: a whole invite here
+      text ??= "Stream my PC with Solinear:\n1. Open https://login.tailscale.com/admin/invite/mock and accept\n2. In Solinear: Devices → Connect with a code → 482 913 076";
+      const link = text.match(/https:\/\/login\.tailscale\.com\/[\w\/.~?=&%+-]+/), code = text.replace(/\S*:\/\/\S*/g, "x").match(/(?<!\d)(\d ?){8}\d(?!\d)/);
+      return { code: code && code[0].replace(/ /g, ""), link: link && link[0] };
+    },
     pair_connect: async ({ code, password }) => {
       await wait(500);
-      if (code.replace(/\s/g, "") !== "482913") return { ok: false, error: q.has("closed") ? "closed" : "none" };
+      if (q.has("unshared") && ++sharedIn < 3) return { ok: false, error: "none", no: [] };
+      if (code.replace(/\s/g, "") !== "482913076") return { ok: false, error: q.has("closed") ? "closed" : "none" };
       if (codeTries <= 0) return { ok: false, error: "wait", n: 14 };
       if (q.has("deny")) return { ok: false, error: "denied" };   // an "Ask me each time" PC whose owner says no
       if (!password) return { ok: false, error: "password" };

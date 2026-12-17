@@ -521,11 +521,11 @@ mod tests {
         fn pair_code(&self, login: &str, _device: &str, code: &str, password: Option<&str>) -> Outcome {
             self.log.lock().unwrap().push(format!("code:{login}:{code}:{}", password.unwrap_or("-")));
             match (code, password) {
-                ("482913", None) => Outcome::Match { ask: false },
-                ("482913", Some("denied")) => Outcome::Denied,
-                ("482913", Some("hunter22")) => Outcome::Joined,
-                ("482913", Some("locked")) => Outcome::Locked { minutes: 15, fresh: true },
-                ("482913", Some(_)) => Outcome::Wrong { left: 4 },
+                ("482913076", None) => Outcome::Match { ask: false },
+                ("482913076", Some("denied")) => Outcome::Denied,
+                ("482913076", Some("hunter22")) => Outcome::Joined,
+                ("482913076", Some("locked")) => Outcome::Locked { minutes: 15, fresh: true },
+                ("482913076", Some(_)) => Outcome::Wrong { left: 4 },
                 _ => Outcome::NoMatch,
             }
         }
@@ -908,22 +908,22 @@ mod tests {
     #[test]
     fn a_pairing_code_is_the_one_call_open_to_a_stranger_and_never_to_the_owner() {
         let t = T::new();
-        assert_eq!(t.post("/pair-code", json!({"code": "482913", "password": "hunter22"})).0, 403); // the owner's own devices
+        assert_eq!(t.post("/pair-code", json!({"code": "482913076", "password": "hunter22"})).0, 403); // the owner's own devices
         t.who(None);
-        assert_eq!(t.post("/pair-code", json!({"code": "482913"})).0, 403); // nobody Tailscale knows
+        assert_eq!(t.post("/pair-code", json!({"code": "482913076"})).0, 403); // nobody Tailscale knows
         assert!(t.log().is_empty());
         t.who(Some("stranger@z.com"));
-        assert_eq!(t.post("/pair-code", json!({"code": "111111", "password": "hunter22"})), (404, json!({"error": "no match"})));
+        assert_eq!(t.post("/pair-code", json!({"code": "111111111", "password": "hunter22"})), (404, json!({"error": "no match"})));
         assert_eq!(t.post("/pair-code", json!({})), (404, json!({"error": "no match"})));
-        assert_eq!(t.post("/pair-code", json!({"code": "482913"})), (200, json!({"match": true, "ask": false})));
-        assert_eq!(t.post("/pair-code", json!({"code": "482913", "password": "denied"})), (403, json!({"error": "denied"})));
-        assert_eq!(t.post("/pair-code", json!({"code": "482913", "password": "nope"})), (401, json!({"error": "wrong password", "left": 4})));
-        assert_eq!(t.post("/pair-code", json!({"code": "482913", "password": "locked"})), (429, json!({"error": "locked", "minutes": 15, "fresh": true})));
-        assert_eq!(t.post("/pair-code", json!({"code": "482913", "password": "hunter22"})), (200, json!({"status": true})));
+        assert_eq!(t.post("/pair-code", json!({"code": "482913076"})), (200, json!({"match": true, "ask": false})));
+        assert_eq!(t.post("/pair-code", json!({"code": "482913076", "password": "denied"})), (403, json!({"error": "denied"})));
+        assert_eq!(t.post("/pair-code", json!({"code": "482913076", "password": "nope"})), (401, json!({"error": "wrong password", "left": 4})));
+        assert_eq!(t.post("/pair-code", json!({"code": "482913076", "password": "locked"})), (429, json!({"error": "locked", "minutes": 15, "fresh": true})));
+        assert_eq!(t.post("/pair-code", json!({"code": "482913076", "password": "hunter22"})), (200, json!({"status": true})));
         assert_eq!(t.log().len(), 7);
         // and nothing else opened for them
         for p in ["/pair-code?x=1", "/pair-code/", "/pair", "/session", "/clip/get"] {
-            assert_ne!(t.post(p, json!({"code": "482913", "password": "hunter22"})).0, 200, "{p}");
+            assert_ne!(t.post(p, json!({"code": "482913076", "password": "hunter22"})).0, 200, "{p}");
         }
         assert_eq!(t.log().len(), 7);
     }
