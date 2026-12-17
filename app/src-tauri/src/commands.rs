@@ -468,11 +468,7 @@ impl App {
 
     pub fn guests(self: &Arc<Self>) -> R {
         let (list, now) = (guests::list(&self.cfg.lock().unwrap()), guests::now());
-        let mut pair = self.pair_settings();
-        if pair.code.is_empty() {
-            pair.code = paircode::new_code();
-            self.save_pair(&pair);
-        }
+        let pair = self.pair_settings();
         let streaming = self.presence.guest();
         Ok(json!({
             "mac": MAC, // Sunshine has no per-device limits: a Mac guest always has full control
@@ -492,7 +488,12 @@ impl App {
 
     // --- pairing code (paircode.rs) ---
     fn pair_settings(&self) -> paircode::Settings {
-        paircode::Settings::from_json(self.cfg.lock().unwrap().get("pair_code").unwrap_or(&Value::Null))
+        let mut s = paircode::Settings::from_json(self.cfg.lock().unwrap().get("pair_code").unwrap_or(&Value::Null));
+        if s.code.is_empty() { // first use, or an old 6-digit code blanked on load: codes keep working after an upgrade
+            s.code = paircode::new_code();
+            self.save_pair(&s);
+        }
+        s
     }
 
     fn save_pair(&self, s: &paircode::Settings) {
