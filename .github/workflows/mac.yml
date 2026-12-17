@@ -2,7 +2,7 @@ name: Mac app
 
 on:
   push:
-    branches: [rust-rewrite]
+    branches: [rust-rewrite, beta]  # beta publishes "mac-beta", for apps with Beta updates on
     paths: ["app/**", "moonlight-patches/**", ".github/workflows/mac.yml"]
   workflow_dispatch:
 
@@ -43,7 +43,7 @@ jobs:
     needs: moonlight
     runs-on: macos-latest
     permissions:
-      contents: write  # publishes the "mac-build" release the app updates from
+      contents: write  # publishes the "mac-build" / "mac-beta" release the app updates from
     env:
       SOLINEAR_BUILD: ${{ github.run_number }}  # the app's build number (updater.rs)
     steps:
@@ -113,9 +113,13 @@ jobs:
         if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name == 'beta' && 'mac-beta' || 'mac-build' }}
+          TITLE: ${{ github.ref_name == 'beta' && 'Solinear for Mac · beta · build' || 'Solinear for Mac · build' }}
         run: |
-          # two runs can finish out of order: never replace a newer build
-          cur=$(gh release view mac-build --json name --jq .name 2>/dev/null | sed -n 's/.*build //p')
-          if [ "${cur:-0}" -gt "$SOLINEAR_BUILD" ]; then echo "build $cur is newer, not publishing"; exit 0; fi
-          gh release delete mac-build --cleanup-tag --yes || true
-          gh release create mac-build Solinear-mac.zip $(ls Solinear-mac.zip.sig 2>/dev/null) --prerelease --target "$GITHUB_SHA" --title "Solinear for Mac · build $SOLINEAR_BUILD" --notes "$(git log -1 --pretty=%s). Built from $GITHUB_SHA. Solinear on the Mac updates itself from this release."
+          # two runs can finish out of order: never replace a newer build (both channels share the run number)
+          for t in mac-build mac-beta; do
+            cur=$(gh release view $t --json name --jq .name 2>/dev/null | sed -n 's/.*build //p')
+            if [ "${cur:-0}" -gt "$SOLINEAR_BUILD" ]; then echo "$t has build $cur, which is newer: not publishing"; exit 0; fi
+          done
+          gh release delete "$TAG" --cleanup-tag --yes || true
+          gh release create "$TAG" Solinear-mac.zip $(ls Solinear-mac.zip.sig 2>/dev/null) --prerelease --target "$GITHUB_SHA" --title "$TITLE $SOLINEAR_BUILD" --notes "$(git log -1 --pretty=%s). Built from $GITHUB_SHA. Solinear on the Mac updates itself from this release."

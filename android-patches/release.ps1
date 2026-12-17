@@ -1,12 +1,13 @@
 # Builds Solinear for Android signed with the release key, and with -Publish puts it on GitHub for the in-app updater.
-#   .\release.ps1              build N = (published build + 1), APK at <Root>\release\Solinear.apk
+#   .\release.ps1              build N = (newest published build, regular or beta, + 1), APK at <Root>\release\Solinear.apk
 #   .\release.ps1 -Publish     same, then create/update the "android-build" pre-release (asset Solinear.apk)
+#   .\release.ps1 -Publish -Beta   same, to "android-beta": only apps with Beta updates on take it
 # Needs the setup in README.md (moonlight-android patched at <Root>\moonlight-android, gomobile in <Root>\go\bin),
 # the key in <Root>\keys (solinear-release.jks + password.txt, never in the repo), and `gh` signed in for -Publish.
-param([int]$Build = 0, [switch]$Publish, [string]$Root = 'E:\solinear-android')
+param([int]$Build = 0, [switch]$Publish, [switch]$Beta, [string]$Root = 'E:\solinear-android')
 $ErrorActionPreference = 'Stop'
-$repo = 'v7ren/potato-remote-desktop-wrapper'
-$tag = 'android-build'
+$repo = 'v7ren/solinear'
+$tag = if ($Beta) { 'android-beta' } else { 'android-build' }
 
 # every cache and temp file on $Root, none on C:
 $env:GOPATH = "$Root\go"; $env:GOMODCACHE = "$Root\go\mod"; $env:GOCACHE = "$Root\go\cache"; $env:GOBIN = "$Root\go\bin"
@@ -19,11 +20,13 @@ $keystore = "$Root\keys\solinear-release.jks"
 if (-not (Test-Path $keystore)) { throw "no release key at $keystore" }
 $pw = (Get-Content -Raw "$Root\keys\password.txt").Trim()
 
-if ($Build -eq 0) { # next after what's published, so the updater sees it as newer
-    $name = gh release view $tag --repo $repo --json name --jq .name 2>$null
-    $Build = if ($name -match 'build (\d+)\s*$') { [int]$Matches[1] + 1 } else { 1 }
+if ($Build -eq 0) { # next after what's published on either channel (one sequence), so the updater sees it as newer
+    $Build = 1 + ('android-build', 'android-beta' | ForEach-Object {
+        $name = gh release view $_ --repo $repo --json name --jq .name 2>$null
+        if ($name -match 'build (\d+)\s*$') { [int]$Matches[1] } else { 0 }
+    } | Measure-Object -Maximum).Maximum
 }
-Write-Host "Solinear for Android - build $Build"
+Write-Host "Solinear for Android - $(if ($Beta) { 'beta ' })build $Build"
 
 # the network library from this repo's helper
 Push-Location "$PSScriptRoot\..\app\helper"
@@ -49,7 +52,7 @@ if ($LASTEXITCODE) { throw 'the APK is not signed properly' }
 Write-Host "Built $apk"
 
 if ($Publish) {
-    $title = "Solinear for Android · build $Build"
+    $title = "Solinear for Android · $(if ($Beta) { 'beta · ' })build $Build" # "build N" stays last: the updater and the line above parse it
     gh release view $tag --repo $repo *> $null
     if ($LASTEXITCODE -eq 0) {
         gh release upload $tag $apk --repo $repo --clobber
