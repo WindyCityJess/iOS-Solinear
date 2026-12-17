@@ -894,8 +894,11 @@ $("starYes").onclick = () => { starSet("starAt", 0); paintStar(); invoke("open_l
 $("starNo").onclick = () => { starSet("starAt", star("starAt", 3) === 3 ? star("starN", 0) + 10 : 0); paintStar(); };
 paintStar();
 
-checkUpdate();
-setInterval(checkUpdate, 6 * 3600 * 1000);
+let updAt = 0;  // GitHub allows 60 unsigned calls an hour per IP: at most one check every 10 minutes
+const checkSoon = () => { if (Date.now() - updAt > 10 * 60 * 1000) { updAt = Date.now(); checkUpdate(); } };
+checkSoon();
+setInterval(checkSoon, 30 * 60 * 1000);
+window.addEventListener("focus", checkSoon);  // coming back to the window after a while shows a new build without a restart
 window.__TAURI__.app?.getVersion?.().then(v => ($("version").textContent = "v" + v)).catch(() => {});
 go(sessionStorage.getItem("page") || "devices");
 sessionStorage.removeItem("page");
