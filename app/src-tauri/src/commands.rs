@@ -80,6 +80,8 @@ pub struct App {
     /// the waker's last `state` answer and when it was asked (hosts() only reads it; a background thread refreshes it)
     waker_cache: Mutex<(Option<Instant>, std::collections::HashMap<String, (String, u64)>)>,
     waker_busy: AtomicBool,
+    /// a thread is fetching own PCs' wallpapers (wallpaper.rs)
+    wallpaper_busy: AtomicBool,
     /// the streaming server was started and net.host has not succeeded since: a retry must not start a second server
     server_started: AtomicBool,
     /// offline peers probed in vain: (failures in a row, when last) — hosts() asks them less and less often
@@ -356,6 +358,9 @@ impl Hooks for HostHooks {
     fn activity(&self, since: u64, limit: usize) -> (u16, Value) {
         (200, crate::activity::recent(since, limit))
     }
+    fn wallpaper(&self) -> Option<Option<crate::wallpaper::Pic>> {
+        crate::wallpaper::current()
+    }
     fn peek(&self, device: &str) -> (u16, Value) {
         static LAST: Mutex<Option<Instant>> = Mutex::new(None);
         if notice_due(&mut LAST.lock().unwrap(), Instant::now()) {
@@ -472,6 +477,7 @@ impl App {
             pair_tries: Default::default(),
             waker_cache: Default::default(),
             waker_busy: AtomicBool::new(false),
+            wallpaper_busy: AtomicBool::new(false),
             server_started: AtomicBool::new(false),
             probes: Default::default(),
         })
@@ -1225,7 +1231,50 @@ impl App {
             }
         }
         found.extend(asleep);
+        self.wallpapers(&mut found);
         Ok(Value::Array(found))
+    }
+
+    /// Each own PC's `wallpaper` becomes the id of the copy kept here (the card shows that one, also while the PC
+    /// sleeps); a PC whose picture changed is fetched in the background and the list sent again. Never for a PC
+    /// shared with this account.
+    fn wallpapers(self: &Arc<Self>, hosts: &mut [Value]) {
+        use crate::wallpaper::{self as wp, Todo};
+        let dir = wp::dir();
+        let mut fetch = vec![];
+        for h in hosts.iter_mut() {
+            let theirs = h["wallpaper"].as_str().map(String::from);
+            let Some(ip) = h["ip"].as_str().map(String::from).filter(|_| h["shared"] != true) else {
+                h["wallpaper"] = Value::Null;
+                continue;
+            };
+            let kept = wp::kept_id(&dir, &ip);
+            let todo = wp::todo(theirs.as_deref(), kept.as_deref());
+            h["wallpaper"] = kept.filter(|_| todo != Todo::Forget).into();
+            match todo {
+                Todo::Fetch => fetch.push(ip),
+                Todo::Forget => wp::forget(&dir, &ip),
+                Todo::Nothing => {}
+            }
+        }
+        if fetch.is_empty() || self.wallpaper_busy.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let app = self.clone();
+        std::thread::spawn(move || {
+            let got = fetch.iter().filter(|ip| matches!(app.net.wallpaper(ip, Duration::from_secs(10)), Ok(Some((jpeg, id))) if wp::keep(&dir, ip, &jpeg, &id).is_ok())).count();
+            app.wallpaper_busy.store(false, Ordering::SeqCst);
+            if got > 0 {
+                app.emit("hosts-changed", ());
+            }
+        });
+    }
+
+    /// The copy kept of an own PC's wallpaper, for its card: `{id, url (data:)}`, null if there is none.
+    pub fn wallpaper(self: &Arc<Self>, ip: String) -> R {
+        use base64::Engine;
+        Ok(crate::wallpaper::kept(&crate::wallpaper::dir(), &ip)
+            .map_or(Value::Null, |(jpeg, id)| json!({"id": id, "url": format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(jpeg))})))
     }
 
     /// The waker's states as last heard; never waits on it. Older than 30 s: one background refresh (same as Android:
@@ -1309,7 +1358,7 @@ impl App {
                   "ai_control": b("ai_control", false), "ai_shell": b("ai_shell", false), "agent_mode": b("agent_mode", false),
                   "agents": crate::acp::detect().iter().map(|a| a.label).collect::<Vec<_>>(),
                   "privacy_blackout": b("privacy_blackout", false), "privacy_lock": b("privacy_lock", false),
-                  "notify_connect": b("notify_connect", true), "language": s("language", ""), "open_links": b("open_links", false),
+                  "notify_connect": b("notify_connect", true), "language": s("language", ""), "theme": s("theme", ""), "open_links": b("open_links", false),
                   "beta_updates": b("beta_updates", false),
                   "inbox": files::inbox(&c).to_string_lossy()}))
     }
@@ -1321,6 +1370,17 @@ impl App {
         }
         self.save_cfg(|c| {
             c.insert("language".into(), lang.into());
+        });
+        self.settings()
+    }
+
+    /// The window's look: "light", "dark", or "" to follow the system.
+    pub fn set_theme(self: &Arc<Self>, theme: String) -> R {
+        if !["", "light", "dark"].contains(&theme.as_str()) {
+            return Err("Unknown theme.".into());
+        }
+        self.save_cfg(|c| {
+            c.insert("theme".into(), theme.into());
         });
         self.settings()
     }
@@ -2094,6 +2154,8 @@ commands! {
     set_open_links(enabled: bool);
     set_beta_updates(enabled: bool);
     set_language(lang: String);
+    set_theme(theme: String);
+    wallpaper(ip: String);
     allow(kind: String);
     open_link(url: String);
     guests();

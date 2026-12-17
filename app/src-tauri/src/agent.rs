@@ -70,6 +70,11 @@ pub trait Hooks: Send + Sync {
     }
 
     /// `GET /activity?since=<unix ms>&limit=<n>` (owner only): this PC's activity log entries newer than `since`, newest first.
+    /// `GET /wallpaper` (owner only): this computer's desktop wallpaper as a small JPEG and its id (wallpaper.rs).
+    /// Outer None: not looked yet; inner None: there is none.
+    fn wallpaper(&self) -> Option<Option<crate::wallpaper::Pic>> {
+        None
+    }
     fn activity(&self, _since: u64, _limit: usize) -> (u16, Value) {
         err(404, "not found")
     }
@@ -175,8 +180,15 @@ impl Agent {
     /// `login`: the caller's tailnet login, None if unknown.
     /// `device`: the caller's device name, if known.
     pub fn handle(&self, method: &str, path: &str, peer: &str, login: Option<&str>, device: Option<&str>, body: &[u8]) -> (u16, Value) {
+        let owner = !self.owner.is_empty() && login.is_some_and(|l| l.eq_ignore_ascii_case(&self.owner));
         if method == "GET" && path == "/info" {
-            return (200, self.hooks.info());
+            let mut v = self.hooks.info();
+            // the wallpaper's id, so the owner's devices fetch the picture only when it changed ("": there is none).
+            // Never told to a guest.
+            if let Some(w) = self.hooks.wallpaper().filter(|_| owner) {
+                v["wallpaper"] = w.map_or(String::new(), |(_, id)| id).into();
+            }
+            return (200, v);
         }
         // a pairing code: the one call open to an account that is not a guest yet (the helper lets only this path through)
         if method == "POST" && path == "/pair-code" {
@@ -206,12 +218,12 @@ impl Agent {
         let wait = method == "GET" && path == "/approve/wait";
         let peek = method == "GET" && path == "/peek";
         let activity = method == "GET" && path == "/activity";
+        let wallpaper = method == "GET" && path == "/wallpaper" && query.is_empty();
         let approve = path.strip_prefix("/approve/").filter(|op| APPROVE.contains(op));
-        let other = ai.is_none() && agent_op.is_none() && share.is_none() && approve.is_none() && !peek && !activity && !["/pair", "/cancel", "/action", "/keys", "/screen", "/session", "/input"].contains(&path);
-        if !wait && !peek && !activity && ((method != "POST" && agent_op.is_none()) || (agent_op.is_none() && query != "") || other) {
+        let other = ai.is_none() && agent_op.is_none() && share.is_none() && approve.is_none() && !peek && !activity && !wallpaper && !["/pair", "/cancel", "/action", "/keys", "/screen", "/session", "/input"].contains(&path);
+        if !wait && !peek && !activity && !wallpaper && ((method != "POST" && agent_op.is_none()) || (agent_op.is_none() && query != "") || other) {
             return err(404, "not found");
         }
-        let owner = !self.owner.is_empty() && login.is_some_and(|l| l.eq_ignore_ascii_case(&self.owner));
         let guest = if owner { None } else { login.and_then(|l| self.hooks.guest(l)) };
         if !owner && guest.is_none() {
             return err(403, "This device is signed in to a different account.");
@@ -221,6 +233,13 @@ impl Agent {
         }
         if peek {
             return self.hooks.peek(device.unwrap_or("another device"));
+        }
+        if wallpaper {
+            // the picture itself goes out in `serve` (this function only answers JSON), after this check said 200
+            return match self.hooks.wallpaper().flatten().filter(|_| owner) {
+                Some((_, id)) => (200, json!({"id": id})),
+                None => err(404, "no wallpaper"),
+            };
         }
         if activity {
             let q = |k: &str| query.split('&').find_map(|kv| kv.strip_prefix(k)?.strip_prefix('=')).and_then(|v| v.parse::<u64>().ok());
@@ -409,6 +428,11 @@ pub fn serve(addr: &str, agent: Arc<Agent>) -> std::io::Result<Running> {
                     None => agent.whois.whois(&peer),
                 };
                 let (code, v) = agent.handle(req.method().as_str(), req.url(), &peer, login.as_deref(), device.as_deref(), &body);
+                if let Some((jpeg, id)) = (code == 200 && req.method().as_str() == "GET" && req.url() == "/wallpaper").then(|| agent.hooks.wallpaper().flatten()).flatten() {
+                    let h = |k: &str, v: &str| tiny_http::Header::from_bytes(k, v).unwrap();
+                    let _ = req.respond(tiny_http::Response::from_data(jpeg.to_vec()).with_header(h("Content-Type", "image/jpeg")).with_header(h("X-Wallpaper-Id", &id)));
+                    return;
+                }
                 let h = tiny_http::Header::from_bytes("Content-Type", "application/json").unwrap();
                 let _ = req.respond(tiny_http::Response::from_string(v.to_string()).with_status_code(code).with_header(h));
             });
@@ -433,6 +457,7 @@ mod tests {
         ai: Mutex<(bool, bool)>,
         bodies: Mutex<Vec<Value>>,
         agent_on: Mutex<bool>,
+        wall: Mutex<Option<Option<crate::wallpaper::Pic>>>,
     }
 
     impl Whois for Fake {
@@ -488,6 +513,9 @@ mod tests {
             self.log.lock().unwrap().push(format!("input:{}", body["events"].as_array().map_or(0, |a| a.len())));
             (200, json!({"ok": true}))
         }
+        fn wallpaper(&self) -> Option<Option<crate::wallpaper::Pic>> {
+            self.wall.lock().unwrap().clone()
+        }
         fn peek(&self, device: &str) -> (u16, Value) {
             self.log.lock().unwrap().push(format!("peek:{device}"));
             (200, json!({"image": "", "mime": "image/jpeg"}))
@@ -539,7 +567,7 @@ mod tests {
 
     impl T {
         fn new() -> T {
-            let fake = Arc::new(Fake { login: Mutex::new(Some("owner@gmail.com".into())), log: Mutex::new(vec![]), ai: Mutex::new((false, false)), bodies: Mutex::default(), agent_on: Mutex::new(false), guest: Mutex::new(None), admitted: AtomicBool::new(false), ask_ok: AtomicBool::new(false) });
+            let fake = Arc::new(Fake { login: Mutex::new(Some("owner@gmail.com".into())), log: Mutex::new(vec![]), ai: Mutex::new((false, false)), bodies: Mutex::default(), agent_on: Mutex::new(false), wall: Mutex::new(None), guest: Mutex::new(None), admitted: AtomicBool::new(false), ask_ok: AtomicBool::new(false) });
             let approvals = Arc::new(Approvals::default());
             let agent = Arc::new(Agent { owner: "owner@gmail.com".into(), whois: fake.clone(), hooks: fake.clone(), secret: None, approvals: approvals.clone() });
             T { fake, approvals, run: serve("127.0.0.1:0", agent).unwrap() }
@@ -772,6 +800,40 @@ mod tests {
         t.who(Some("stranger@gmail.com"));
         assert_eq!(t.post("/input", json!({"events": []})).0, 403);
         assert_eq!(t.log(), ["input:2"]);
+    }
+
+    #[test]
+    fn wallpaper_is_a_jpeg_for_the_owner_and_nobody_else() {
+        let t = T::new();
+        let raw = |path: &str| {
+            let a: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
+            let mut r = a.get(format!("http://127.0.0.1:{}{path}", t.run.port)).call().unwrap();
+            let h = |k: &str| r.headers().get(k).and_then(|v| v.to_str().ok()).map(String::from);
+            (r.status().as_u16(), h("Content-Type"), h("X-Wallpaper-Id"), r.body_mut().read_to_vec().unwrap())
+        };
+        assert_eq!(t.get("/wallpaper").0, 404); // not looked yet
+        assert!(t.get("/info").1["wallpaper"].is_null());
+        *t.fake.wall.lock().unwrap() = Some(None); // a plain colour
+        assert_eq!(t.get("/wallpaper").0, 404);
+        assert_eq!(t.get("/info").1["wallpaper"], "");
+        let jpeg = b"\xFF\xD8 not really \xFF\xD9".to_vec();
+        *t.fake.wall.lock().unwrap() = Some(Some((Arc::new(jpeg.clone()), "0123abcd".into())));
+        assert_eq!(raw("/wallpaper"), (200, Some("image/jpeg".into()), Some("0123abcd".into()), jpeg));
+        assert_eq!(t.get("/info").1["wallpaper"], "0123abcd");
+        assert_eq!(t.post("/wallpaper", json!({})).0, 404);
+        assert_eq!(t.get("/wallpaper?x=1").0, 404);
+        // a guest with every permission, admitted to stream: still no picture, and no id in /info
+        guest_of(&t, true, true);
+        t.fake.admitted.store(true, Ordering::SeqCst);
+        let (code, ct, id, body) = raw("/wallpaper");
+        assert_eq!((code, ct.as_deref(), id), (403, Some("application/json"), None));
+        assert!(!body.starts_with(b"\xFF\xD8"));
+        assert!(t.get("/info").1["wallpaper"].is_null());
+        for other in [Some("stranger@z.com"), None] {
+            t.who(other);
+            assert_eq!(raw("/wallpaper").0, 403);
+            assert!(t.get("/info").1["wallpaper"].is_null());
+        }
     }
 
     #[test]
@@ -1025,7 +1087,7 @@ mod tests {
 
     #[test]
     fn behind_helper_only_the_secret_makes_a_caller_known() {
-        let fake = Arc::new(Fake { login: Mutex::new(Some("owner@gmail.com".into())), log: Mutex::new(vec![]), ai: Mutex::new((false, false)), bodies: Mutex::default(), agent_on: Mutex::new(false), guest: Mutex::new(None), admitted: AtomicBool::new(false), ask_ok: AtomicBool::new(false) });
+        let fake = Arc::new(Fake { login: Mutex::new(Some("owner@gmail.com".into())), log: Mutex::new(vec![]), ai: Mutex::new((false, false)), bodies: Mutex::default(), agent_on: Mutex::new(false), wall: Mutex::new(None), guest: Mutex::new(None), admitted: AtomicBool::new(false), ask_ok: AtomicBool::new(false) });
         let agent = Arc::new(Agent { owner: "owner@gmail.com".into(), whois: fake.clone(), hooks: fake.clone(), secret: Some("s3cret".into()), approvals: Default::default() });
         let run = serve("127.0.0.1:0", agent).unwrap();
         let post = |hs: &[(&str, &str)]| {
