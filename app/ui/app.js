@@ -710,7 +710,7 @@ $("codeBtn").onclick = () => {
   const code = h("input.mono", { type: "text", inputmode: "numeric", autocomplete: "off", placeholder: "000 000 000", maxlength: 11 });
   code.oninput = () => { code.value = fmtCode(code.value); };
   // a pasted invite (or the clipboard, with no text): its code goes into the field, its share link is kept for Connect
-  let link = "", stop = false;
+  let link = "";
   const invite = async (text) => {
     try {
       const r = await invoke("pair_invite", { text });
@@ -720,10 +720,10 @@ $("codeBtn").onclick = () => {
     } catch (e) { err.textContent = t("errCode", e); }
   };
   code.onpaste = (e) => { e.preventDefault(); invite(e.clipboardData.getData("text")); };
-  const paste = Object.assign(h("button.btn-line", { style: "margin-right:auto" }, t("codePaste")), { onclick: () => invite(null) });
+  const paste = Object.assign(h("button.btn-line", { onkeydown: (e) => e.stopPropagation() }, t("codePaste")), { onclick: () => invite(null) });  // Enter on it pastes, not connects
   const pw = h("input", { type: "password", autocomplete: "off" });
   const err = h("p.muted.tiny", { role: "alert" }, "");
-  const close = () => { stop = true; back.remove(); };
+  const close = () => back.remove();
   const go = h("button.btn", {}, t("btnConnect"));
   go.onclick = async () => {
     if (code.value.replace(/\D/g, "").length !== 9) { err.textContent = t("codeDigits"); return; }
@@ -732,14 +732,14 @@ $("codeBtn").onclick = () => {
     let r;
     for (let opened = false; ; ) {
       try { r = await invoke("pair_connect", args); } catch (e) { r = { error: "", text: t("errCode", e) }; }
-      if (stop) return;
+      if (!back.isConnected) return;   // cancelled: stop looking
       // no PC shared with us has the code yet: the invite's link shares it, so open that and look again until it shows up
       if (!link || !["none", "closed"].includes(r.error) || Date.now() > until) break;
       if (!opened) { opened = true; invoke("open_link", { url: link }).catch(() => {}); }
       err.textContent = t("codeAccept");
       args.skip = r.no || [];
       await new Promise((f) => setTimeout(f, 3000));
-      if (stop) return;
+      if (!back.isConnected) return;
     }
     go.disabled = false;
     if (!r.ok) {
@@ -756,9 +756,9 @@ $("codeBtn").onclick = () => {
   const back = h("div.modal", {}, h("div.dlg", { role: "dialog", "aria-label": t("codeTitle"), onkeydown: (e) => { if (e.key === "Enter" && !go.disabled) go.click(); } },
     h("p", {}, h("b", {}, t("codeTitle"))),
     h("p.muted.small", {}, t("codeIntro")),
-    h("label.fld", {}, t("codeLabel"), code), h("label.fld", {}, t("codePwOpt"), pw),
+    h("label.fld", {}, t("codeLabel"), code), h("div.linkrow", { style: "margin-top:8px" }, paste), h("label.fld", {}, t("codePwOpt"), pw),
     err,
-    h("div.row", {}, paste, Object.assign(h("button.btn-line", {}, t("cancel")), { onclick: close }), go)));
+    h("div.row", {}, Object.assign(h("button.btn-line", {}, t("cancel")), { onclick: close }), go)));
   back.onclick = (e) => e.target === back && close();
   openDlg(back);
 };
