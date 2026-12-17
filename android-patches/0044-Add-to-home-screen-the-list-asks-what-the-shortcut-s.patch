@@ -1,0 +1,110 @@
+From 824e6d9d881c7dc325f262527aa8789991454277 Mon Sep 17 00:00:00 2001
+From: solinear <noreply@example.invalid>
+Date: Thu, 17 Dec 2026 21:08:03 +0800
+Subject: [PATCH 44/46] Add to home screen: the list asks what the shortcut
+ should do, the app says when it's added, and on phones that block it silently
+ (ColorOS, MIUI, vivo) it shows where to allow home screen shortcuts
+
+---
+ app/src/main/AndroidManifest.xml              |  3 ++
+ .../main/java/com/solinear/PcShortcuts.java   | 32 +++++++++++++++++--
+ .../res/values-zh-rTW/sol_tiles_strings.xml   |  5 +++
+ app/src/main/res/values/sol_tiles_strings.xml |  5 +++
+ 4 files changed, 43 insertions(+), 2 deletions(-)
+
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index 03187571..b445a23b 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -221,6 +221,9 @@
+         <receiver
+             android:name="com.solinear.Updater$Result"
+             android:exported="false" />
++        <receiver
++            android:name="com.solinear.PcShortcuts$Added"
++            android:exported="false" />
+ 
+         <service
+             android:name=".discovery.DiscoveryService"
+diff --git a/app/src/main/java/com/solinear/PcShortcuts.java b/app/src/main/java/com/solinear/PcShortcuts.java
+index ffcec01a..4c2579b8 100644
+--- a/app/src/main/java/com/solinear/PcShortcuts.java
++++ b/app/src/main/java/com/solinear/PcShortcuts.java
+@@ -35,7 +35,7 @@ final class PcShortcuts {
+             acts.add("lock"); labels.add(a.getString(R.string.sol_sc_lock));
+             if (sleepOk) { acts.add("sleep"); labels.add(a.getString(R.string.sol_sleep)); }
+         }
+-        new AlertDialog.Builder(a).setTitle(R.string.sol_add_home)
++        new AlertDialog.Builder(a).setTitle(R.string.sol_add_home_what)
+                 .setItems(labels.toArray(new String[0]), (d, i) -> { if (acts.get(i).equals("tile")) useForTile(a, ip, name); else pin(a, ip, name, acts.get(i), labels.get(i)); }).show();
+     }
+ 
+@@ -51,6 +51,34 @@ final class PcShortcuts {
+         Intent in = new Intent(a, ShortcutActivity.class).setAction(Intent.ACTION_VIEW).putExtra("sol_do", act).putExtra("sol_ip", ip);
+         ShortcutInfo si = new ShortcutInfo.Builder(a, "pc_" + act + "_" + ip).setShortLabel(label + " " + name).setLongLabel(label + " " + name)
+                 .setIcon(Icon.createWithResource(a, a.getApplicationInfo().icon)).setIntent(in).build();
+-        a.getSystemService(ShortcutManager.class).requestPinShortcut(si, null);
++        Intent done = new Intent(a, Added.class);
++        android.app.PendingIntent pi = android.app.PendingIntent.getBroadcast(a, 0, done, android.app.PendingIntent.FLAG_IMMUTABLE);
++        added = 0;
++        a.getSystemService(ShortcutManager.class).requestPinShortcut(si, pi.getIntentSender());
++        // ColorOS (OPPO, realme, OnePlus), MIUI and vivo drop the request without a word until Solinear may add home screen
++        // shortcuts: if the launcher didn't confirm within a few seconds, say where to allow it
++        if (silentBrand()) new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
++            if (added != 0 || a.isFinishing()) return;
++            new AlertDialog.Builder(a).setTitle(R.string.sol_pin_blocked_title).setMessage(R.string.sol_pin_blocked)
++                    .setPositiveButton(R.string.sol_app_settings, (d, i) -> a.startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
++                            android.net.Uri.fromParts("package", a.getPackageName(), null))))
++                    .setNegativeButton(android.R.string.ok, null).show();
++        }, 3000);
++    }
++
++    private static volatile long added; // when the launcher last said a shortcut was pinned
++
++    static boolean silentBrand() {
++        String m = Build.MANUFACTURER.toLowerCase(java.util.Locale.ROOT);
++        for (String b : new String[]{"oppo", "realme", "oneplus", "xiaomi", "redmi", "poco", "vivo", "iqoo"}) if (m.contains(b)) return true;
++        return false;
++    }
++
++    /** The launcher's "pinned" callback (not exported: only the PendingIntent above reaches it). */
++    public static class Added extends android.content.BroadcastReceiver {
++        @Override public void onReceive(android.content.Context c, Intent i) {
++            added = System.currentTimeMillis();
++            Toast.makeText(c, R.string.sol_pin_added, Toast.LENGTH_SHORT).show();
++        }
+     }
+ }
+diff --git a/app/src/main/res/values-zh-rTW/sol_tiles_strings.xml b/app/src/main/res/values-zh-rTW/sol_tiles_strings.xml
+index 4df5e6e9..d0a91ef9 100644
+--- a/app/src/main/res/values-zh-rTW/sol_tiles_strings.xml
++++ b/app/src/main/res/values-zh-rTW/sol_tiles_strings.xml
+@@ -9,5 +9,10 @@
+     <string name="sol_tile_set">快速設定圖磚現在使用 %1$s。</string>
+     <string name="sol_tile_cant">那台電腦無法執行這個動作。</string>
+     <string name="sol_add_home">加到主畫面</string>
++    <string name="sol_add_home_what">在主畫面加入捷徑，用來…</string>
++    <string name="sol_pin_added">已加到主畫面</string>
++    <string name="sol_pin_blocked_title">主畫面沒有出現捷徑？</string>
++    <string name="sol_pin_blocked">這支手機要先允許，App 才能在主畫面加入捷徑。請到 Solinear 的應用程式設定，打開「權限」（或「其他權限」），允許「桌面快捷方式」或「主畫面捷徑」，再試一次。</string>
++    <string name="sol_app_settings">應用程式設定</string>
+     <string name="sol_pin_unsupported">你的桌面不支援釘選捷徑。</string>
+ </resources>
+diff --git a/app/src/main/res/values/sol_tiles_strings.xml b/app/src/main/res/values/sol_tiles_strings.xml
+index d048180e..5edb1fc8 100644
+--- a/app/src/main/res/values/sol_tiles_strings.xml
++++ b/app/src/main/res/values/sol_tiles_strings.xml
+@@ -9,5 +9,10 @@
+     <string name="sol_tile_set">Quick Settings tiles now use %1$s.</string>
+     <string name="sol_tile_cant">That computer can\'t do that.</string>
+     <string name="sol_add_home">Add to home screen</string>
++    <string name="sol_add_home_what">Add a home screen shortcut that…</string>
++    <string name="sol_pin_added">Added to your home screen</string>
++    <string name="sol_pin_blocked_title">No shortcut on your home screen?</string>
++    <string name="sol_pin_blocked">This phone only lets apps add home screen shortcuts once you allow it. In Solinear\'s app settings, open Permissions (or Other permissions) and allow Home screen shortcuts, then try again.</string>
++    <string name="sol_app_settings">App settings</string>
+     <string name="sol_pin_unsupported">Your launcher can\'t pin shortcuts.</string>
+ </resources>
+-- 
+2.51.1.windows.1
+

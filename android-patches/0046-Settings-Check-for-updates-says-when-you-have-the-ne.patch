@@ -1,0 +1,101 @@
+From 4bb7689eaaf06f79a4264d1ed868b986128767b7 Mon Sep 17 00:00:00 2001
+From: solinear <noreply@example.invalid>
+Date: Thu, 17 Dec 2026 21:21:00 +0800
+Subject: [PATCH 46/46] Settings: Check for updates; says when you have the
+ newest build, or when GitHub can't be reached, and goes back to the update
+ strip when a build is ready
+
+---
+ .../main/java/com/solinear/SettingsActivity.java   |  8 ++++++++
+ app/src/main/java/com/solinear/Updater.java        | 14 +++++++++-----
+ app/src/main/res/values-zh-rTW/sol_strings.xml     |  4 ++++
+ app/src/main/res/values/sol_strings.xml            |  4 ++++
+ 4 files changed, 25 insertions(+), 5 deletions(-)
+
+diff --git a/app/src/main/java/com/solinear/SettingsActivity.java b/app/src/main/java/com/solinear/SettingsActivity.java
+index 6f83abdc..4f9f2592 100644
+--- a/app/src/main/java/com/solinear/SettingsActivity.java
++++ b/app/src/main/java/com/solinear/SettingsActivity.java
+@@ -99,6 +99,14 @@ public class SettingsActivity extends SettingsPage {
+             sp.edit().putBoolean("beta_updates", on).apply();
+             if (!on) android.widget.Toast.makeText(this, R.string.sol_beta_off, android.widget.Toast.LENGTH_LONG).show();
+         });
++        row(getString(R.string.sol_check_upd), "›", () -> {
++            android.widget.Toast.makeText(this, R.string.sol_upd_checking, android.widget.Toast.LENGTH_SHORT).show();
++            Updater.check(this, (build, url, beta) -> {
++                android.widget.Toast.makeText(this, getString(beta ? R.string.sol_build_ready_beta : R.string.sol_build_ready, build), android.widget.Toast.LENGTH_LONG).show();
++                finish(); // the devices screen checks again when it shows and offers the update in its strip
++            }, () -> android.widget.Toast.makeText(this, getString(R.string.sol_upd_latest, BuildConfig.SOLINEAR_BUILD), android.widget.Toast.LENGTH_LONG).show(),
++               () -> android.widget.Toast.makeText(this, R.string.sol_upd_cant_check, android.widget.Toast.LENGTH_LONG).show());
++        });
+         row(getString(R.string.sol_advanced), "›", () -> startActivity(new Intent(this, AdvancedActivity.class)));
+         row(getString(R.string.sol_about, String.valueOf(BuildConfig.SOLINEAR_BUILD)), "›", () ->
+                 new AlertDialog.Builder(this).setTitle("Solinear")
+diff --git a/app/src/main/java/com/solinear/Updater.java b/app/src/main/java/com/solinear/Updater.java
+index 65f179bd..38d300a9 100644
+--- a/app/src/main/java/com/solinear/Updater.java
++++ b/app/src/main/java/com/solinear/Updater.java
+@@ -95,21 +95,25 @@ public class Updater {
+     private static File apk(Context c) { return new File(new File(c.getCacheDir(), "update"), ASSET); }
+ 
+     /** Background check; calls back on the main thread only if a newer build exists. Local builds (0) never update. */
+-    public static void check(Context context, Callback cb) {
++    public static void check(Context context, Callback cb) { check(context, cb, null, null); }
++
++    /** check, and for Settings' "Check for updates": none runs when there's no newer build, failed when GitHub can't be reached. */
++    public static void check(Context context, Callback cb, Runnable none, Runnable failed) {
+         final int cur = BuildConfig.SOLINEAR_BUILD;
+-        if (cur == 0) return;
++        if (cur == 0) { if (none != null) none.run(); return; } // a dev build: nothing to update
+         final Context app = context.getApplicationContext();
+         new Thread(() -> {
+             apk(app).delete(); // leftover from an earlier update
+             try {
+                 OkHttpClient http = SolinearNet.http().newBuilder().callTimeout(10, TimeUnit.SECONDS).build();
+                 JSONObject beta = beta(app) ? release(http, "beta") : null;
+-                JSONObject rel = pick(release(http, "build"), beta, cur);
+-                if (rel == null) return;
++                JSONObject regular = release(http, "build");
++                JSONObject rel = pick(regular, beta, cur);
++                if (rel == null) { Runnable r = regular == null ? failed : none; if (r != null) main().post(r); return; } // no answer from GitHub isn't "up to date"
+                 int build = parseBuild(rel.optString("name"));
+                 String url = pickApk(rel);
+                 main().post(() -> cb.available(build, url, rel == beta));
+-            } catch (Exception ignored) { }
++            } catch (Exception e) { if (failed != null) main().post(failed); }
+         }, "solinear-update-check").start();
+     }
+ 
+diff --git a/app/src/main/res/values-zh-rTW/sol_strings.xml b/app/src/main/res/values-zh-rTW/sol_strings.xml
+index dbe355ca..b82c44a0 100644
+--- a/app/src/main/res/values-zh-rTW/sol_strings.xml
++++ b/app/src/main/res/values-zh-rTW/sol_strings.xml
+@@ -23,6 +23,10 @@
+     <string name="sol_later">稍後</string>
+     <string name="sol_update">更新</string>
+     <string name="sol_build_ready">版本 %1$d 已可更新</string>
++    <string name="sol_check_upd">檢查更新</string>
++    <string name="sol_upd_checking">正在檢查更新…</string>
++    <string name="sol_upd_latest">已經是最新版本（%1$d）。</string>
++    <string name="sol_upd_cant_check">無法檢查更新。請確認網路連線後再試一次。</string>
+     <string name="sol_build_ready_beta">測試版 %1$d 已可更新</string>
+     <string name="sol_beta">測試版更新：搶先試用新功能。測試版可能比較不穩定。</string>
+     <string name="sol_beta_off">在有更新的正式版之前，你會留在目前這個版本。</string>
+diff --git a/app/src/main/res/values/sol_strings.xml b/app/src/main/res/values/sol_strings.xml
+index e010ba62..e292922d 100644
+--- a/app/src/main/res/values/sol_strings.xml
++++ b/app/src/main/res/values/sol_strings.xml
+@@ -24,6 +24,10 @@
+     <string name="sol_later">Later</string>
+     <string name="sol_update">Update</string>
+     <string name="sol_build_ready">Build %1$d is ready</string>
++    <string name="sol_check_upd">Check for updates</string>
++    <string name="sol_upd_checking">Checking for updates…</string>
++    <string name="sol_upd_latest">You have the newest build (%1$d).</string>
++    <string name="sol_upd_cant_check">Couldn\'t check for updates. Check your internet connection and try again.</string>
+     <string name="sol_build_ready_beta">Beta build %1$d is ready</string>
+     <string name="sol_beta">Beta updates: try new features early. Beta builds may be less stable.</string>
+     <string name="sol_beta_off">You\'ll stay on this build until a regular update is newer.</string>
+-- 
+2.51.1.windows.1
+

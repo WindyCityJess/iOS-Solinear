@@ -1,7 +1,7 @@
 From bf0654daa3be2d92425d2698cb7d69e2ded25875 Mon Sep 17 00:00:00 2001
 From: solinear <noreply@example.invalid>
 Date: Wed, 2 Dec 2026 05:30:09 +0800
-Subject: [PATCH 28/43] Do it for me: fix the crash on open (read the status
+Subject: [PATCH 28/46] Do it for me: fix the crash on open (read the status
  bar height, not a 4th bar inset)
 
 ---

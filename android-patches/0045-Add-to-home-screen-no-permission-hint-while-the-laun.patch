@@ -1,0 +1,26 @@
+From 3664c217d1f93b103581d2ba4597103c0da0e955 Mon Sep 17 00:00:00 2001
+From: solinear <noreply@example.invalid>
+Date: Thu, 17 Dec 2026 21:08:34 +0800
+Subject: [PATCH 45/46] Add to home screen: no permission hint while the
+ launcher's own prompt is open
+
+---
+ app/src/main/java/com/solinear/PcShortcuts.java | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/app/src/main/java/com/solinear/PcShortcuts.java b/app/src/main/java/com/solinear/PcShortcuts.java
+index 4c2579b8..d5f86c17 100644
+--- a/app/src/main/java/com/solinear/PcShortcuts.java
++++ b/app/src/main/java/com/solinear/PcShortcuts.java
+@@ -58,7 +58,7 @@ final class PcShortcuts {
+         // ColorOS (OPPO, realme, OnePlus), MIUI and vivo drop the request without a word until Solinear may add home screen
+         // shortcuts: if the launcher didn't confirm within a few seconds, say where to allow it
+         if (silentBrand()) new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+-            if (added != 0 || a.isFinishing()) return;
++            if (added != 0 || a.isFinishing() || !a.hasWindowFocus()) return; // no focus = the launcher's own "Add?" prompt is up
+             new AlertDialog.Builder(a).setTitle(R.string.sol_pin_blocked_title).setMessage(R.string.sol_pin_blocked)
+                     .setPositiveButton(R.string.sol_app_settings, (d, i) -> a.startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                             android.net.Uri.fromParts("package", a.getPackageName(), null))))
+-- 
+2.51.1.windows.1
+
