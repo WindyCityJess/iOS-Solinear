@@ -1,0 +1,671 @@
+From faa15c72f5c2a0dddc669fc83805b7667bd11f36 Mon Sep 17 00:00:00 2001
+From: solinear <noreply@example.invalid>
+Date: Thu, 17 Dec 2026 16:11:48 +0800
+Subject: [PATCH 41/41] Merge game pad presets and the fold-out pad buttons
+
+---
+ app/build.gradle                              |   1 +
+ .../main/java/com/solinear/PadActivity.java   |   1 +
+ .../java/com/solinear/stream/GamePadView.java | 364 +++++++++++++++++-
+ .../com/solinear/stream/StreamControls.java   |   2 +
+ .../main/res/values-zh-rTW/sol_strings.xml    |  21 +
+ app/src/main/res/values/sol_strings.xml       |  21 +
+ .../com/solinear/stream/PadPresetsTest.java   |  48 +++
+ 7 files changed, 447 insertions(+), 11 deletions(-)
+ create mode 100644 app/src/test/java/com/solinear/stream/PadPresetsTest.java
+
+diff --git a/app/build.gradle b/app/build.gradle
+index 6e3dc1ec..b8bf9fc1 100644
+--- a/app/build.gradle
++++ b/app/build.gradle
+@@ -164,6 +164,7 @@ android {
+ 
+ dependencies {
+     testImplementation 'junit:junit:4.13.2'
++    testImplementation 'org.json:json:20231013' // real org.json: android.jar's is a stub in unit tests
+     implementation 'org.bouncycastle:bcprov-jdk18on:1.85.2'
+     implementation 'org.bouncycastle:bcpkix-jdk18on:1.85'
+     implementation 'org.jcodec:jcodec:0.2.5'
+diff --git a/app/src/main/java/com/solinear/PadActivity.java b/app/src/main/java/com/solinear/PadActivity.java
+index 19e0ca4a..c244a891 100644
+--- a/app/src/main/java/com/solinear/PadActivity.java
++++ b/app/src/main/java/com/solinear/PadActivity.java
+@@ -246,6 +246,7 @@ public class PadActivity extends Activity {
+ 
+     /** A pad page with a trackpad under it: empty space moves the mouse, taps click, two fingers scroll. */
+     private View overTrackpad(GamePadView pad) {
++        pad.usePc(name);
+         android.widget.FrameLayout f = new android.widget.FrameLayout(this);
+         f.addView(touchSurface(), -1, -1);
+         f.addView(pad, -1, -1);
+diff --git a/app/src/main/java/com/solinear/stream/GamePadView.java b/app/src/main/java/com/solinear/stream/GamePadView.java
+index 5e3b4b1e..bdaafca6 100644
+--- a/app/src/main/java/com/solinear/stream/GamePadView.java
++++ b/app/src/main/java/com/solinear/stream/GamePadView.java
+@@ -1,6 +1,8 @@
+ package com.solinear.stream;
+ 
+ import android.app.AlertDialog;
++import android.content.ClipData;
++import android.content.ClipboardManager;
+ import android.content.Context;
+ import android.content.SharedPreferences;
+ import android.graphics.Canvas;
+@@ -12,7 +14,9 @@ import android.hardware.SensorEventListener;
+ import android.hardware.SensorManager;
+ import android.os.Handler;
+ import android.os.Looper;
++import android.text.InputFilter;
+ import android.text.InputType;
++import android.text.TextUtils;
+ import android.view.Gravity;
+ import android.view.HapticFeedbackConstants;
+ import android.view.MotionEvent;
+@@ -20,7 +24,9 @@ import android.view.View;
+ import android.widget.EditText;
+ import android.widget.FrameLayout;
+ import android.widget.LinearLayout;
++import android.widget.ScrollView;
+ import android.widget.TextView;
++import android.widget.Toast;
+ 
+ import com.limelight.R;
+ import com.limelight.nvstream.input.ControllerPacket;
+@@ -37,7 +43,8 @@ import java.util.Map;
+ /**
+  * Game pad overlay over the whole stream: sticks and buttons the user can move, resize, add, remove and re-map
+  * (✎). A button is a key, a mouse button or the wheel; a stick is W/A/S/D, the arrow keys or the mouse.
+- * Touches outside the controls fall through to the stream. The layout is kept in the "solinear" prefs.
++ * Touches outside the controls fall through to the stream. The layout is kept in the "solinear" prefs, and named
++ * layouts (presets) can be saved, switched, shared as text and remembered per PC.
+  * kind CONTROLLER adds pads, analog sticks, triggers and gamepad buttons (sent through the gp* callbacks) and a
+  * gyro switch; CONTROLLER_KEYS is the same layout mapped to keys and mouse, for a host with no virtual pad.
+  */
+@@ -105,7 +112,11 @@ public class GamePadView extends FrameLayout {
+ 
+     private final Listener listener;
+     private final int kind;
+-    private final String pref;
++    private final String pref, presetsKey, pcKey;
++    private final TextView presetChip;
++    private final ScrollView sheet;
++    private final LinearLayout sheetBox;
++    private String pc; // the PC this pad drives, for its remembered preset
+     private final SensorManager sensors;
+     private final TextView gyroChip;
+     private boolean gyroOn;
+@@ -124,25 +135,60 @@ public class GamePadView extends FrameLayout {
+         this.listener = listener;
+         this.kind = kind;
+         pref = PREFS[kind];
++        presetsKey = pref.replace("pad_layout", "pad_presets");
++        pcKey = pref.replace("pad_layout", "pad_preset_pc");
+         sensors = (SensorManager) c.getSystemService(Context.SENSOR_SERVICE);
+         sp = c.getSharedPreferences("solinear", Context.MODE_PRIVATE);
+         gyroOn = kind != PAD && sp.getBoolean("pad_gyro", false);
+ 
+         // top right: edit and close
+         LinearLayout corner = new LinearLayout(c);
++        corner.setGravity(Gravity.CENTER_VERTICAL);
++        // presets, gyro, language and edit fold behind an arrow; ✕ stays out
++        LinearLayout tools = new LinearLayout(c);
++        tools.setGravity(Gravity.CENTER_VERTICAL);
++        tools.setVisibility(GONE);
++        corner.addView(tools);
++        presetChip = Sol.text(c, "", 12, 0xFFEEEEEE, true);
++        presetChip.setGravity(Gravity.CENTER);
++        presetChip.setSingleLine();
++        presetChip.setEllipsize(TextUtils.TruncateAt.END);
++        presetChip.setMaxWidth(Sol.dp(c, 170));
++        presetChip.setPadding(Sol.dp(c, 14), 0, Sol.dp(c, 14), 0);
++        GradientDrawable pbg = new GradientDrawable();
++        pbg.setCornerRadius(Sol.dp(c, 17));
++        pbg.setColor(0x99000000);
++        pbg.setStroke(Math.max(1, Sol.dp(c, 1)), 0xFF555555);
++        presetChip.setBackground(pbg);
++        presetChip.setContentDescription(c.getString(R.string.sol_pad_presets));
++        presetChip.setOnClickListener(v -> toggleSheet());
++        LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(-2, Sol.dp(c, 34));
++        pl.rightMargin = Sol.dp(c, 10);
++        tools.addView(presetChip, pl);
+         gyroChip = round(c, "⟲", c.getString(R.string.sol_pad_gyro), v -> setGyro(!gyroOn));
+         if (kind != PAD) {
+             LinearLayout.LayoutParams gl = new LinearLayout.LayoutParams(Sol.dp(c, 34), Sol.dp(c, 34));
+             gl.rightMargin = Sol.dp(c, 10);
+-            corner.addView(gyroChip, gl);
++            tools.addView(gyroChip, gl);
+             paintGyro();
+         }
+         TextView lang = round(c, "A/中", c.getString(R.string.sol_pad_lang), v -> listener.language());
+         lang.setTextSize(10);
+         LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(Sol.dp(c, 34), Sol.dp(c, 34));
+         ll.rightMargin = Sol.dp(c, 10);
+-        corner.addView(lang, ll);
+-        corner.addView(round(c, "✎", c.getString(R.string.sol_pad_edit), v -> setEditing(!editing)));
++        tools.addView(lang, ll);
++        tools.addView(round(c, "✎", c.getString(R.string.sol_pad_edit), v -> setEditing(!editing)));
++        TextView more = round(c, "◀", c.getString(R.string.sol_pad_more_buttons), null);
++        more.setOnClickListener(v -> {
++            boolean open = tools.getVisibility() != VISIBLE;
++            tools.setVisibility(open ? VISIBLE : GONE);
++            more.setText(open ? "▶" : "◀");
++            more.setContentDescription(c.getString(open ? R.string.sol_pad_fewer_buttons : R.string.sol_pad_more_buttons));
++            if (!open) closeSheet(); // a method: the field is not set yet here
++        });
++        LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(Sol.dp(c, 34), Sol.dp(c, 34));
++        ml.leftMargin = Sol.dp(c, 10);
++        corner.addView(more, ml);
+         View x = round(c, "✕", c.getString(R.string.sol_pad_close), v -> { setEditing(false); releaseAll(); listener.close(); });
+         LinearLayout.LayoutParams xl = new LinearLayout.LayoutParams(Sol.dp(c, 34), Sol.dp(c, 34));
+         xl.leftMargin = Sol.dp(c, 10);
+@@ -165,7 +211,7 @@ public class GamePadView extends FrameLayout {
+         lookChip = chip(c, "", null);
+         row.addView(lookChip);
+         row.addView(chip(c, c.getString(R.string.sol_pad_look_plus), v -> look(0.25f)));
+-        row.addView(chip(c, c.getString(R.string.sol_pad_reset), v -> { ctls.clear(); load(defaults()); save(); }));
++        row.addView(chip(c, c.getString(R.string.sol_pad_reset), v -> { load(defaults()); save(); }));
+         row.addView(chip(c, c.getString(R.string.sol_pad_done), v -> setEditing(false)));
+         editBar.addView(row);
+         inspector = new LinearLayout(c);
+@@ -188,11 +234,26 @@ public class GamePadView extends FrameLayout {
+         FrameLayout.LayoutParams el = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+         el.topMargin = Sol.dp(c, 54);
+         addView(editBar, el);
++
++        // the presets list, under the corner row
++        sheet = new ScrollView(c);
++        sheetBox = new LinearLayout(c);
++        sheetBox.setOrientation(LinearLayout.VERTICAL);
++        sheetBox.setPadding(Sol.dp(c, 8), Sol.dp(c, 8), Sol.dp(c, 8), Sol.dp(c, 8));
++        sheetBox.setBackground(Sol.box(c, 0xF20A0A0A, 0xFF333333));
++        sheet.addView(sheetBox);
++        sheet.setVisibility(GONE);
++        FrameLayout.LayoutParams sl = new FrameLayout.LayoutParams(Sol.dp(c, 300), -2, Gravity.TOP | Gravity.END);
++        sl.setMargins(0, Sol.dp(c, 54), Sol.dp(c, 70), Sol.dp(c, 12));
++        addView(sheet, sl);
+         setOnClickListener(v -> select(null)); // only clickable while editing: a tap on empty space deselects
+ 
+         JSONArray saved;
+         try { saved = new JSONArray(sp.getString(pref, "")); } catch (Exception e) { saved = defaults(); }
+         load(saved.length() > 0 ? saved : defaults());
++        JSONObject ps = presets();
++        putPresets(ps);
++        presetChip.setText("▾ " + curName(ps));
+         setClickable(false);
+         // keep the controls clear of the gesture bar
+         setOnApplyWindowInsetsListener((v, in) -> {
+@@ -263,7 +324,7 @@ public class GamePadView extends FrameLayout {
+         select(null);
+     }
+ 
+-    private void save() {
++    private JSONArray layout() {
+         JSONArray a = new JSONArray();
+         try {
+             for (Ctl k : ctls) {
+@@ -271,7 +332,16 @@ public class GamePadView extends FrameLayout {
+                         .put("x", k.x).put("y", k.y).put("s", k.size).put("m", k.toggle));
+             }
+         } catch (Exception ignored) { }
++        return a;
++    }
++
++    /** Saves the live layout, and into the current preset too. */
++    private void save() {
++        JSONArray a = layout();
+         sp.edit().putString(pref, a.toString()).apply();
++        JSONObject p = presets();
++        try { p.getJSONArray("list").getJSONObject(cur(p)).put("c", a); } catch (Exception ignored) { }
++        putPresets(p);
+     }
+ 
+     private void attach(Ctl k) {
+@@ -314,6 +384,7 @@ public class GamePadView extends FrameLayout {
+         editing = on;
+         setClickable(on); // while editing nothing reaches the stream
+         editBar.setVisibility(on ? VISIBLE : GONE);
++        sheet.setVisibility(GONE);
+         select(null);
+         updateLook();
+     }
+@@ -396,9 +467,11 @@ public class GamePadView extends FrameLayout {
+         lookChip.setText(getContext().getString(R.string.sol_pad_look, sp.getFloat(Viewport.LOOK_SPEED, 1.5f)));
+     }
+ 
+-    private String[][] actions(Ctl k) {
+-        if (k.type.equals("stick")) return kind == CONTROLLER ? GP_STICK_ACTIONS : STICK_ACTIONS;
+-        if (k.type.equals("pad")) return kind == CONTROLLER ? GP_PAD_ACTIONS : PAD_ACTIONS;
++    private String[][] actions(Ctl k) { return actions(k.type, kind); }
++
++    private static String[][] actions(String type, int kind) {
++        if (type.equals("stick")) return kind == CONTROLLER ? GP_STICK_ACTIONS : STICK_ACTIONS;
++        if (type.equals("pad")) return kind == CONTROLLER ? GP_PAD_ACTIONS : PAD_ACTIONS;
+         if (kind != CONTROLLER) return BUTTON_ACTIONS;
+         String[][] all = new String[GP_ACTIONS.length + BUTTON_ACTIONS.length][];
+         System.arraycopy(GP_ACTIONS, 0, all, 0, GP_ACTIONS.length);
+@@ -416,6 +489,275 @@ public class GamePadView extends FrameLayout {
+         return k.action;
+     }
+ 
++    // ---------- presets: named layouts, kept on the phone ----------
++
++    static final String SHARE_PREFIX = "solinear-pad1:";
++    static final int MAX_PRESETS = 20, MAX_NAME = 24, MAX_CTLS = 60, MAX_LABEL = 16;
++
++    /** {"cur": name, "list": [{"n": name, "c": [controls]}]}; the first time, one preset holding the live layout. */
++    private JSONObject presets() {
++        JSONObject p;
++        try { p = new JSONObject(sp.getString(presetsKey, "")); } catch (Exception e) { p = new JSONObject(); }
++        JSONArray l = p.optJSONArray("list");
++        if (l == null || l.length() == 0) {
++            String n = getContext().getString(R.string.sol_pad_preset_default);
++            try {
++                p = new JSONObject().put("cur", n).put("list", new JSONArray().put(new JSONObject().put("n", n).put("c", layout())));
++            } catch (Exception ignored) { }
++        }
++        return p;
++    }
++
++    private void putPresets(JSONObject p) { sp.edit().putString(presetsKey, p.toString()).apply(); }
++
++    /** Index of a name in the list, ignoring case; -1 if none. */
++    static int find(JSONArray l, String name) {
++        for (int i = 0; i < l.length(); i++) {
++            JSONObject o = l.optJSONObject(i);
++            if (o != null && o.optString("n").equalsIgnoreCase(name)) return i;
++        }
++        return -1;
++    }
++
++    private static int cur(JSONObject p) { return Math.max(0, find(p.optJSONArray("list"), p.optString("cur"))); }
++
++    private static String curName(JSONObject p) { return p.optJSONArray("list").optJSONObject(cur(p)).optString("n"); }
++
++    /** base, else "base 2", "base 3"… whichever is free, kept within MAX_NAME. */
++    static String unique(JSONArray l, String base) {
++        base = clip(base.trim(), MAX_NAME);
++        String n = base;
++        for (int k = 2; find(l, n) >= 0; k++) n = clip(base, MAX_NAME - 1 - String.valueOf(k).length()) + " " + k;
++        return n;
++    }
++
++    private void switchTo(JSONObject p, int i, boolean remember) {
++        JSONObject o = p.optJSONArray("list").optJSONObject(i);
++        if (o == null) return;
++        String n = o.optString("n");
++        releaseAll();
++        try { p.put("cur", n); } catch (Exception ignored) { }
++        putPresets(p);
++        JSONArray c = o.optJSONArray("c");
++        load(c != null ? c : defaults());
++        sp.edit().putString(pref, layout().toString()).apply();
++        if (remember && pc != null) {
++            JSONObject m = pcMap();
++            try { m.put(pc, n); } catch (Exception ignored) { }
++            sp.edit().putString(pcKey, m.toString()).apply();
++        }
++        presetChip.setText("▾ " + n);
++    }
++
++    /** The PC this pad drives (null: none): picks the preset last used on it. */
++    public void usePc(String name) {
++        pc = name;
++        if (name == null) return;
++        String want = pcMap().optString(name, "");
++        JSONObject p = presets();
++        int i = want.isEmpty() ? -1 : find(p.optJSONArray("list"), want);
++        if (i >= 0 && i != cur(p)) switchTo(p, i, false);
++    }
++
++    private JSONObject pcMap() {
++        try { return new JSONObject(sp.getString(pcKey, "{}")); } catch (Exception e) { return new JSONObject(); }
++    }
++
++    private void closeSheet() { sheet.setVisibility(GONE); }
++
++    private void toggleSheet() {
++        if (sheet.getVisibility() == VISIBLE) { sheet.setVisibility(GONE); return; }
++        fillSheet(-1);
++        sheet.setVisibility(VISIBLE);
++    }
++
++    /** Rebuilds the list; menuFor: the row whose ⋯ actions are open, or -1. */
++    private void fillSheet(int menuFor) {
++        Context c = getContext();
++        sheetBox.removeAllViews();
++        JSONObject p = presets();
++        JSONArray l = p.optJSONArray("list");
++        int cur = cur(p);
++        TextView head = Sol.text(c, c.getString(R.string.sol_pad_presets).toUpperCase(), 11, Sol.DIM, false);
++        head.setPadding(Sol.dp(c, 8), Sol.dp(c, 2), 0, Sol.dp(c, 6));
++        sheetBox.addView(head);
++        for (int i = 0; i < l.length(); i++) {
++            final int at = i;
++            String n = l.optJSONObject(i).optString("n");
++            LinearLayout row = new LinearLayout(c);
++            row.setGravity(Gravity.CENTER_VERTICAL);
++            if (i == cur) row.setBackground(Sol.box(c, 0xFF1A1A1A, 0xFF1A1A1A));
++            TextView name = Sol.text(c, (i == cur ? "●  " : "○  ") + n, 13, Sol.TEXT, i == cur);
++            name.setSingleLine();
++            name.setEllipsize(TextUtils.TruncateAt.END);
++            name.setGravity(Gravity.CENTER_VERTICAL);
++            name.setMinHeight(Sol.dp(c, 44));
++            name.setPadding(Sol.dp(c, 8), 0, Sol.dp(c, 4), 0);
++            name.setOnClickListener(v -> { sheet.setVisibility(GONE); switchTo(presets(), at, true); });
++            row.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
++            TextView more = Sol.text(c, "⋯", 16, 0xFFAAAAAA, false);
++            more.setGravity(Gravity.CENTER);
++            more.setContentDescription(c.getString(R.string.sol_pad_preset_more, n));
++            more.setOnClickListener(v -> fillSheet(menuFor == at ? -1 : at));
++            row.addView(more, new LinearLayout.LayoutParams(Sol.dp(c, 44), Sol.dp(c, 44)));
++            sheetBox.addView(row);
++            if (menuFor == i) {
++                LinearLayout m = new LinearLayout(c);
++                m.setPadding(Sol.dp(c, 22), 0, 0, Sol.dp(c, 6));
++                m.addView(chip(c, c.getString(R.string.sol_pad_preset_rename), v -> rename(at)));
++                m.addView(chip(c, c.getString(R.string.sol_pad_preset_copy), v -> copy(at)));
++                if (l.length() > 1) {
++                    TextView d = chip(c, c.getString(R.string.sol_pad_delete), v -> deletePreset(at));
++                    d.setTextColor(0xFFFF6B70);
++                    m.addView(d);
++                }
++                sheetBox.addView(m);
++            }
++        }
++        View line = new View(c);
++        line.setBackgroundColor(Sol.LINE);
++        LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(-1, Math.max(1, Sol.dp(c, 1)));
++        ll.setMargins(0, Sol.dp(c, 6), 0, Sol.dp(c, 6));
++        sheetBox.addView(line, ll);
++        TextView add = chip(c, c.getString(R.string.sol_pad_preset_new), v -> addCopy());
++        add.setMinHeight(Sol.dp(c, 40));
++        sheetBox.addView(add, new LinearLayout.LayoutParams(-1, -2));
++        TextView paste = chip(c, c.getString(R.string.sol_pad_preset_paste), v -> paste());
++        paste.setMinHeight(Sol.dp(c, 40));
++        sheetBox.addView(paste, new LinearLayout.LayoutParams(-1, -2));
++        if (pc != null) {
++            TextView hint = Sol.text(c, c.getString(R.string.sol_pad_preset_remembered, pc), 11, Sol.DIM, false);
++            hint.setPadding(Sol.dp(c, 8), Sol.dp(c, 8), Sol.dp(c, 8), Sol.dp(c, 2));
++            sheetBox.addView(hint);
++        }
++    }
++
++    private void addCopy() {
++        JSONObject p = presets();
++        JSONArray l = p.optJSONArray("list");
++        if (l.length() >= MAX_PRESETS) { toast(getContext().getString(R.string.sol_pad_preset_full)); return; }
++        String n = unique(l, getContext().getString(R.string.sol_pad_preset_copy_name, curName(p)));
++        try { l.put(new JSONObject().put("n", n).put("c", layout())); } catch (Exception ignored) { }
++        switchTo(p, l.length() - 1, true);
++        fillSheet(-1);
++        rename(l.length() - 1);
++    }
++
++    private void rename(int at) {
++        JSONObject o = presets().optJSONArray("list").optJSONObject(at);
++        if (o == null) return;
++        String old = o.optString("n");
++        EditText in = new EditText(getContext());
++        in.setSingleLine();
++        in.setFilters(new InputFilter[]{new InputFilter.LengthFilter(MAX_NAME)});
++        in.setText(old);
++        in.selectAll();
++        new AlertDialog.Builder(getContext()).setTitle(R.string.sol_pad_preset_name).setView(in)
++                .setPositiveButton(R.string.sol_pad_ok, (d, w) -> {
++                    String n = in.getText().toString().trim();
++                    JSONObject p = presets();
++                    JSONArray l = p.optJSONArray("list");
++                    if (n.isEmpty() || n.equals(old) || at >= l.length()) return;
++                    int other = find(l, n);
++                    if (other >= 0 && other != at) { toast(getContext().getString(R.string.sol_pad_preset_taken)); return; }
++                    try {
++                        if (at == cur(p)) { p.put("cur", n); presetChip.setText("▾ " + n); }
++                        l.getJSONObject(at).put("n", n);
++                        JSONObject m = pcMap(); // keep each PC's choice pointing at the renamed preset
++                        for (java.util.Iterator<String> it = m.keys(); it.hasNext(); ) {
++                            String key = it.next();
++                            if (m.optString(key).equalsIgnoreCase(old)) m.put(key, n);
++                        }
++                        sp.edit().putString(pcKey, m.toString()).apply();
++                    } catch (Exception ignored) { }
++                    putPresets(p);
++                    if (sheet.getVisibility() == VISIBLE) fillSheet(-1);
++                }).setNegativeButton(R.string.sol_pad_cancel, null).show();
++    }
++
++    private void deletePreset(int at) {
++        JSONObject o = presets().optJSONArray("list").optJSONObject(at);
++        if (o == null) return;
++        Context c = getContext();
++        new AlertDialog.Builder(c).setTitle(c.getString(R.string.sol_pad_preset_delete_q, o.optString("n")))
++                .setMessage(R.string.sol_pad_preset_delete_sub)
++                .setPositiveButton(R.string.sol_pad_delete, (d, w) -> {
++                    JSONObject p = presets();
++                    JSONArray l = p.optJSONArray("list");
++                    if (l.length() < 2 || at >= l.length()) return;
++                    boolean wasCur = at == cur(p);
++                    l.remove(at);
++                    if (wasCur) switchTo(p, 0, true); else putPresets(p);
++                    fillSheet(-1);
++                }).setNegativeButton(R.string.sol_pad_cancel, null).show();
++    }
++
++    private void copy(int at) {
++        JSONObject o = presets().optJSONArray("list").optJSONObject(at);
++        ClipboardManager cm = (ClipboardManager) getContext().getSystemService(Context.CLIPBOARD_SERVICE);
++        if (o == null || cm == null) return;
++        try {
++            String text = SHARE_PREFIX + new JSONObject().put("k", kind).put("n", o.optString("n")).put("c", o.optJSONArray("c"));
++            cm.setPrimaryClip(ClipData.newPlainText("Solinear", text));
++            toast(getContext().getString(R.string.sol_pad_preset_copied));
++        } catch (Exception ignored) { }
++        fillSheet(-1);
++    }
++
++    private void paste() {
++        Context c = getContext();
++        ClipboardManager cm = (ClipboardManager) c.getSystemService(Context.CLIPBOARD_SERVICE);
++        ClipData cd = cm == null ? null : cm.getPrimaryClip();
++        JSONObject in = cd == null || cd.getItemCount() == 0 ? null : parseShared(String.valueOf(cd.getItemAt(0).coerceToText(c)));
++        if (in == null) { toast(c.getString(R.string.sol_pad_preset_bad_text)); return; }
++        if (in.optInt("k") != kind) { toast(c.getString(R.string.sol_pad_preset_wrong_kind)); return; }
++        JSONObject p = presets();
++        JSONArray l = p.optJSONArray("list");
++        if (l.length() >= MAX_PRESETS) { toast(c.getString(R.string.sol_pad_preset_full)); return; }
++        String n = unique(l, in.optString("n").isEmpty() ? c.getString(R.string.sol_pad_preset_pasted_name) : in.optString("n"));
++        try { l.put(new JSONObject().put("n", n).put("c", in.optJSONArray("c"))); } catch (Exception ignored) { }
++        switchTo(p, l.length() - 1, true);
++        fillSheet(-1);
++        toast(c.getString(R.string.sol_pad_preset_pasted, n));
++    }
++
++    /**
++     * Reads a layout someone shared ("solinear-pad1:" + JSON). Text from elsewhere: only known control types and
++     * actions for its pad kind, at most MAX_CTLS controls, numbers kept in range. Returns {"k","n","c"} or null.
++     */
++    static JSONObject parseShared(String text) {
++        if (text == null) return null;
++        text = text.trim();
++        if (!text.startsWith(SHARE_PREFIX) || text.length() > 100_000) return null;
++        try {
++            JSONObject in = new JSONObject(text.substring(SHARE_PREFIX.length()));
++            int k = in.getInt("k");
++            if (k < PAD || k > CONTROLLER_KEYS) return null;
++            JSONArray c = in.getJSONArray("c"), out = new JSONArray();
++            if (c.length() > MAX_CTLS) return null;
++            for (int i = 0; i < c.length(); i++) {
++                JSONObject o = c.getJSONObject(i);
++                String t = o.getString("t"), a = o.getString("a");
++                if (!t.equals("btn") && !t.equals("stick") && !(t.equals("pad") && k != PAD)) return null;
++                boolean known = false;
++                for (String[] x : actions(t, k)) known |= x[1].equals(a);
++                if (!known) return null;
++                out.put(new JSONObject().put("t", t).put("a", a).put("l", clip(o.optString("l"), MAX_LABEL))
++                        .put("x", range(o.optDouble("x", .5), 0, 1)).put("y", range(o.optDouble("y", .5), 0, 1))
++                        .put("s", (int) range(o.optDouble("s", 50), 32, 220)).put("m", o.optBoolean("m", false)));
++            }
++            return new JSONObject().put("k", k).put("n", clip(in.optString("n").trim(), MAX_NAME)).put("c", out);
++        } catch (Exception e) {
++            return null;
++        }
++    }
++
++    private static double range(double v, double lo, double hi) { return Double.isNaN(v) ? lo : Math.max(lo, Math.min(hi, v)); }
++
++    private static String clip(String s, int n) { return s.length() <= n ? s : s.substring(0, n); }
++
++    private void toast(String s) { Toast.makeText(getContext(), s, Toast.LENGTH_SHORT).show(); }
++
+     // ---------- gyro ----------
+ 
+     private void setGyro(boolean on) {
+@@ -538,7 +880,7 @@ public class GamePadView extends FrameLayout {
+     @Override
+     protected void onVisibilityChanged(View changed, int visibility) {
+         super.onVisibilityChanged(changed, visibility);
+-        if (visibility != VISIBLE) { releaseAll(); if (editing) setEditing(false); }
++        if (visibility != VISIBLE) { releaseAll(); if (editing) setEditing(false); sheet.setVisibility(GONE); }
+         if (changed == this) listenGyro();
+     }
+ 
+diff --git a/app/src/main/java/com/solinear/stream/StreamControls.java b/app/src/main/java/com/solinear/stream/StreamControls.java
+index 8a1668fd..e9de593a 100644
+--- a/app/src/main/java/com/solinear/stream/StreamControls.java
++++ b/app/src/main/java/com/solinear/stream/StreamControls.java
+@@ -116,6 +116,7 @@ public class StreamControls {
+         };
+         pad = new GamePadView(game, base);
+         pad.setVisibility(View.GONE);
++        pad.usePc(pcName);
+         root.addView(pad, new FrameLayout.LayoutParams(
+                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.BOTTOM));
+ 
+@@ -143,6 +144,7 @@ public class StreamControls {
+             }
+         }, GamePadView.CONTROLLER);
+         ctl.setVisibility(View.GONE);
++        ctl.usePc(pcName);
+         root.addView(ctl, new FrameLayout.LayoutParams(
+                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.BOTTOM));
+ 
+diff --git a/app/src/main/res/values-zh-rTW/sol_strings.xml b/app/src/main/res/values-zh-rTW/sol_strings.xml
+index b578c769..f3fc6daa 100644
+--- a/app/src/main/res/values-zh-rTW/sol_strings.xml
++++ b/app/src/main/res/values-zh-rTW/sol_strings.xml
+@@ -133,6 +133,27 @@
+     <string name="sol_pad_label_title">標籤（留空則使用動作名稱）</string>
+     <string name="sol_pad_ok">確定</string>
+     <string name="sol_pad_cancel">取消</string>
++    <string name="sol_pad_presets">配置檔</string>
++    <string name="sol_pad_preset_default">預設</string>
++    <string name="sol_pad_preset_new">+ 新增（複製目前這個）</string>
++    <string name="sol_pad_preset_copy_name">%1$s 副本</string>
++    <string name="sol_pad_preset_paste">從文字貼上</string>
++    <string name="sol_pad_preset_more">更多選項：%1$s</string>
++    <string name="sol_pad_preset_rename">重新命名</string>
++    <string name="sol_pad_preset_copy">複製成文字</string>
++    <string name="sol_pad_preset_name">名稱</string>
++    <string name="sol_pad_preset_taken">這個名稱已經有了。</string>
++    <string name="sol_pad_preset_delete_q">刪除「%1$s」？</string>
++    <string name="sol_pad_preset_delete_sub">裡面的按鍵會一起刪除，無法復原。</string>
++    <string name="sol_pad_preset_copied">已複製。傳給朋友，對方點「從文字貼上」就能用。</string>
++    <string name="sol_pad_preset_pasted">已新增「%1$s」</string>
++    <string name="sol_pad_preset_pasted_name">朋友的配置</string>
++    <string name="sol_pad_preset_bad_text">這段文字不是 Solinear 的手把配置。</string>
++    <string name="sol_pad_preset_wrong_kind">這個配置是給另一種手把用的。</string>
++    <string name="sol_pad_preset_full">最多 20 個配置檔，請先刪除一個。</string>
++    <string name="sol_pad_preset_remembered">在 %1$s 上會記住這次的選擇</string>
++    <string name="sol_pad_more_buttons">顯示更多按鈕</string>
++    <string name="sol_pad_fewer_buttons">收起按鈕</string>
+     <string name="sol_pad_left_click">左鍵</string>
+     <string name="sol_pad_right_click">右鍵</string>
+     <string name="sol_pad_middle_click">中鍵</string>
+diff --git a/app/src/main/res/values/sol_strings.xml b/app/src/main/res/values/sol_strings.xml
+index 1a0855d6..1ef276ff 100644
+--- a/app/src/main/res/values/sol_strings.xml
++++ b/app/src/main/res/values/sol_strings.xml
+@@ -138,6 +138,27 @@
+     <string name="sol_pad_label_title">Label (empty = the action\'s name)</string>
+     <string name="sol_pad_ok">OK</string>
+     <string name="sol_pad_cancel">Cancel</string>
++    <string name="sol_pad_presets">Presets</string>
++    <string name="sol_pad_preset_default">Default</string>
++    <string name="sol_pad_preset_new">+ New (copy of this one)</string>
++    <string name="sol_pad_preset_copy_name">%1$s copy</string>
++    <string name="sol_pad_preset_paste">Paste from text</string>
++    <string name="sol_pad_preset_more">More for %1$s</string>
++    <string name="sol_pad_preset_rename">Rename</string>
++    <string name="sol_pad_preset_copy">Copy as text</string>
++    <string name="sol_pad_preset_name">Name</string>
++    <string name="sol_pad_preset_taken">That name is in use.</string>
++    <string name="sol_pad_preset_delete_q">Delete “%1$s”?</string>
++    <string name="sol_pad_preset_delete_sub">Its buttons go with it. This can’t be undone.</string>
++    <string name="sol_pad_preset_copied">Copied. Send it to a friend; they tap Paste from text.</string>
++    <string name="sol_pad_preset_pasted">Added “%1$s”</string>
++    <string name="sol_pad_preset_pasted_name">Friend’s layout</string>
++    <string name="sol_pad_preset_bad_text">That text isn’t a Solinear game pad layout.</string>
++    <string name="sol_pad_preset_wrong_kind">That layout is for the other pad type.</string>
++    <string name="sol_pad_preset_full">Up to 20 presets. Delete one first.</string>
++    <string name="sol_pad_preset_remembered">Remembered for %1$s</string>
++    <string name="sol_pad_more_buttons">Show more buttons</string>
++    <string name="sol_pad_fewer_buttons">Hide buttons</string>
+     <string name="sol_pad_left_click">Left click</string>
+     <string name="sol_pad_right_click">Right click</string>
+     <string name="sol_pad_middle_click">Middle click</string>
+diff --git a/app/src/test/java/com/solinear/stream/PadPresetsTest.java b/app/src/test/java/com/solinear/stream/PadPresetsTest.java
+new file mode 100644
+index 00000000..3d189203
+--- /dev/null
++++ b/app/src/test/java/com/solinear/stream/PadPresetsTest.java
+@@ -0,0 +1,48 @@
++package com.solinear.stream;
++
++import static org.junit.Assert.assertEquals;
++import static org.junit.Assert.assertNotNull;
++import static org.junit.Assert.assertNull;
++
++import org.json.JSONArray;
++import org.json.JSONObject;
++import org.junit.Test;
++
++public class PadPresetsTest {
++    private static final String P = GamePadView.SHARE_PREFIX;
++
++    @Test public void readsAndClampsASharedLayout() throws Exception {
++        JSONObject r = GamePadView.parseShared(P + "{\"k\":0,\"n\":\"  Adobe  \",\"c\":["
++                + "{\"t\":\"btn\",\"a\":\"k:66\",\"l\":\"Brush brush brush brush\",\"x\":2,\"y\":-1,\"s\":999,\"m\":true},"
++                + "{\"t\":\"stick\",\"a\":\"wasd\"}]}");
++        assertNotNull(r);
++        assertEquals(0, r.getInt("k"));
++        assertEquals("Adobe", r.getString("n"));
++        JSONObject b = r.getJSONArray("c").getJSONObject(0);
++        assertEquals(1, b.getDouble("x"), 0);
++        assertEquals(0, b.getDouble("y"), 0);
++        assertEquals(220, b.getInt("s"));
++        assertEquals(GamePadView.MAX_LABEL, b.getString("l").length());
++        assertEquals(2, r.getJSONArray("c").length());
++    }
++
++    @Test public void refusesWhatIsNotALayout() {
++        assertNull(GamePadView.parseShared(null));
++        assertNull(GamePadView.parseShared("hello"));
++        assertNull(GamePadView.parseShared(P + "not json"));
++        assertNull(GamePadView.parseShared(P + "{\"k\":9,\"c\":[]}"));
++        // an action the key pad does not have, and a touch area on the key pad
++        assertNull(GamePadView.parseShared(P + "{\"k\":0,\"c\":[{\"t\":\"btn\",\"a\":\"k:999\"}]}"));
++        assertNull(GamePadView.parseShared(P + "{\"k\":0,\"c\":[{\"t\":\"pad\",\"a\":\"mouse\"}]}"));
++        StringBuilder many = new StringBuilder(P + "{\"k\":0,\"c\":[");
++        for (int i = 0; i <= GamePadView.MAX_CTLS; i++) many.append(i > 0 ? "," : "").append("{\"t\":\"btn\",\"a\":\"k:32\"}");
++        assertNull(GamePadView.parseShared(many.append("]}").toString()));
++    }
++
++    @Test public void uniqueNamesAddANumber() throws Exception {
++        JSONArray l = new JSONArray().put(new JSONObject().put("n", "Minecraft")).put(new JSONObject().put("n", "minecraft 2"));
++        assertEquals("Minecraft 3", GamePadView.unique(l, "Minecraft"));
++        assertEquals("Adobe", GamePadView.unique(l, "Adobe"));
++        assertEquals(GamePadView.MAX_NAME, GamePadView.unique(new JSONArray().put(new JSONObject().put("n", "xxxxxxxxxxxxxxxxxxxxxxxx")), "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx").length());
++    }
++}
+-- 
+2.51.1.windows.1
+

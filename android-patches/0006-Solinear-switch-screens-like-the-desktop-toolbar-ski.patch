@@ -1,7 +1,7 @@
 From b15adc0d5b2673debeb32f7b221d5cf23df0d53f Mon Sep 17 00:00:00 2001
 From: solinear <noreply@example.invalid>
 Date: Mon, 30 Nov 2026 18:02:12 +0800
-Subject: [PATCH 06/40] Solinear: switch screens like the desktop toolbar (skip
+Subject: [PATCH 06/41] Solinear: switch screens like the desktop toolbar (skip
  the current one, live Ctrl+Alt+Shift+F<n> when the size matches, else end the
  stream, ask the host, wait for its server and reconnect); say so when the
  host has one screen

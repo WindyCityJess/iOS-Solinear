@@ -1,7 +1,7 @@
 From 42c58e11155fdc39a9652a023bc3e89afe84ce3c Mon Sep 17 00:00:00 2001
 From: solinear <noreply@example.invalid>
 Date: Mon, 30 Nov 2026 18:06:26 +0800
-Subject: [PATCH 07/40] Solinear: a ring-mouse drag held near or past the
+Subject: [PATCH 07/41] Solinear: a ring-mouse drag held near or past the
  phone's edge keeps moving the pointer that way, faster the deeper and longer;
  moving back inward or lifting stops it
 

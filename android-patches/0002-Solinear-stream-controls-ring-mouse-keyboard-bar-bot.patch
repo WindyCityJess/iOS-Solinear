@@ -1,7 +1,7 @@
 From e5ac4662139a8dd2b4798f74b549b3d1e58c99cf Mon Sep 17 00:00:00 2001
 From: solinear <noreply@example.invalid>
 Date: Mon, 30 Nov 2026 07:36:20 +0800
-Subject: [PATCH 02/40] Solinear: stream controls (ring mouse, keyboard bar,
+Subject: [PATCH 02/41] Solinear: stream controls (ring mouse, keyboard bar,
  bottom menu), Solinear look and icon, self-updater
 
 ---
