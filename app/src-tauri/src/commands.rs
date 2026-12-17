@@ -106,6 +106,42 @@ fn open_url(url: &str) {
     };
 }
 
+/// The flag that opens a private window in this browser, from its exe path; None for a browser we don't know.
+fn private_flag(exe: &str) -> Option<&'static str> {
+    let e = exe.to_ascii_lowercase();
+    let name = e.rsplit(['\\', '/']).next().unwrap_or("");
+    if name.starts_with("msedge") { Some("--inprivate") }
+    else if ["firefox", "zen", "librewolf", "waterfox", "floorp"].iter().any(|b| name.starts_with(b)) { Some("-private-window") }
+    else if e.contains("opera") { Some("--private") }
+    else if ["chrome", "brave", "vivaldi", "chromium", "thorium"].iter().any(|b| name.starts_with(b)) { Some("--incognito") }
+    else { None }
+}
+
+/// Open a sign-in in a private window of the default browser, so a Tailscale account already signed in there
+/// can't take over (switching to an account with no tailnet yet fails with Tailscale's "Error 400").
+/// Falls back to a normal window.
+fn open_private(url: &str) {
+    #[cfg(windows)]
+    {
+        let reg = |key: &str, val: &[&str]| -> Option<String> {
+            let out = store::quiet(Command::new("reg").arg("query").arg(key).args(val)).output().ok()?;
+            let text = String::from_utf8_lossy(&out.stdout).into_owned();
+            text.lines().find_map(|l| l.split_once("REG_SZ").map(|(_, v)| v.trim().to_string()))
+        };
+        let prog = reg(r"HKCU\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice", &["/v", "ProgId"]);
+        let cmd = prog.and_then(|p| reg(&format!(r"HKCR\{p}\shell\open\command"), &["/ve"]));
+        let exe = cmd.and_then(|c| c.strip_prefix('"').and_then(|c| c.split('"').next()).map(String::from));
+        if url.starts_with("https://") {
+            if let Some((exe, flag)) = exe.as_deref().and_then(|e| private_flag(e).map(|f| (e, f))) {
+                if store::quiet(Command::new(exe).args([flag, url])).spawn().is_ok() {
+                    return;
+                }
+            }
+        }
+    }
+    open_url(url); // shortcut: the Mac opens a normal window; add per-browser `open -na` if Mac users hit this
+}
+
 /// A link the phone may have this PC open: a plain web address, nothing the shell could read another way.
 fn web_link(url: &str) -> bool {
     (url.starts_with("https://") || url.starts_with("http://"))
@@ -1071,7 +1107,9 @@ impl App {
     pub fn switch_account(self: &Arc<Self>) -> R {
         self.net.logout()?;
         *self.agent.lock().unwrap() = None; // the old account's devices must not keep pairing
-        self.sign_in()
+        let url = self.net.login_url()?;
+        open_private(&url);
+        Ok(json!({"url": url}))
     }
 
     pub fn set_hosting(self: &Arc<Self>, enabled: bool) -> R {
@@ -2130,6 +2168,15 @@ fn waker_line(state: &str, secs: u64) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn private_flags() {
+        assert_eq!(super::private_flag(r"C:\Users\a\AppData\Local\Programs\Opera GX\opera.exe"), Some("--private"));
+        assert_eq!(super::private_flag(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"), Some("--inprivate"));
+        assert_eq!(super::private_flag(r"C:\Program Files\Google\Chrome\Application\chrome.exe"), Some("--incognito"));
+        assert_eq!(super::private_flag(r"C:\Program Files\Mozilla Firefox\firefox.exe"), Some("-private-window"));
+        assert_eq!(super::private_flag(r"C:\Program Files\Zen Browser\zen.exe"), Some("-private-window"));
+        assert_eq!(super::private_flag(r"C:\Program Files\Some\other.exe"), None);
+    }
     struct SlowUdp;
     impl crate::agent::Whois for SlowUdp {
         fn whois(&self, _: &str) -> Option<String> {
