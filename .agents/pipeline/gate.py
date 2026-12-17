@@ -175,7 +175,10 @@ def run_gate(root, cfg, gate, run_all, base):
         checks = gates.get("fast", []) + (gates.get("full", []) if gate == "full" else [])
         for n, check in enumerate(checks, 1):
             name = check.get("name", f"check {n}")
-            if not run_all and not any(matches(f, check.get("paths", ["**"])) for f in info["files"]):
+            # A check for a part that is not in this branch yet (e.g. client/) is skipped, even with --all.
+            if check.get("if_exists") and not (root / check["if_exists"]).exists():
+                status, detail, secs, log = "N/A", f"no {check['if_exists']}", 0.0, None
+            elif not run_all and not any(matches(f, check.get("paths", ["**"])) for f in info["files"]):
                 status, detail, secs, log = "N/A", "not applicable", 0.0, None
             else:
                 log = f"{n:02d}-{re.sub(r'[^A-Za-z0-9._-]+', '_', name)}.log"

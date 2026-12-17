@@ -80,6 +80,16 @@
         ]
       },
       {
+        "name": "client tests",
+        "run": "cargo test",
+        "cwd": "client",
+        "if_exists": "client/Cargo.toml",
+        "timeout_sec": 900,
+        "paths": [
+          "client/**"
+        ]
+      },
+      {
         "name": "go vet",
         "run": "python -I -c \"import os,shutil,subprocess,sys;g=shutil.which('go') or os.path.expanduser('~/go-sdk/go/bin/go');sys.exit(subprocess.call([g,'vet','./...']))\"",
         "cwd": "app/helper",
