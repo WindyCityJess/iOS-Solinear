@@ -228,3 +228,5 @@ input[type="range"] { flex: 1; min-width: 0; accent-color: var(--text); }
 .dlg label.fld { display: block; font-size: 11px; color: var(--dim); margin-bottom: 2px; }
 
 #guestAdd { white-space: nowrap; }
+
+.row-end { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }

@@ -73,7 +73,7 @@
   approve_state: () => ({ ask: false, approver: null, enrol: null, pending: [] }),
   set_agent_mode: ({ enabled }) => (settings = { ...settings, agent_mode: enabled, agents: ["Claude"] }),
   set_ai: ({ control, shell }) => (settings = { ...settings, ai_control: control, ai_shell: control && shell }),
-    update_check: () => ({ current: 41, available: q.has("update") || (q.has("beta") && settings.beta_updates) ? 42 : null, beta: q.has("beta") && !!settings.beta_updates, notes: "Update this PC from another device.\nSafer updates: signed files." }),
+    update_check: () => ({ current: 41, reached: !q.has("offline"), available: q.has("update") || (q.has("beta") && settings.beta_updates) ? 42 : null, beta: q.has("beta") && !!settings.beta_updates, notes: "Update this PC from another device.\nSafer updates: signed files." }),
     update_install: async () => { if (q.has("fail")) { await wait(2500); throw "The signature doesn't match."; } return new Promise(() => {}); },
     update_progress: () => { const t = (mockT ||= Date.now()); const d = Math.min(1, (Date.now() - t) / 8000); return { stage: d < 1 ? "downloading" : "installing", done: d * 43e6, total: 43e6 }; },
     session: () => (q.has("live") ? { ip: "100.64.0.2", name: "Gaming-PC", screen: 2, screens: 2 } : null),
