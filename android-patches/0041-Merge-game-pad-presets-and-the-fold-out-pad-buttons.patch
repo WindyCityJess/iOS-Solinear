@@ -1,7 +1,7 @@
 From faa15c72f5c2a0dddc669fc83805b7667bd11f36 Mon Sep 17 00:00:00 2001
 From: solinear <noreply@example.invalid>
 Date: Thu, 17 Dec 2026 16:11:48 +0800
-Subject: [PATCH 41/41] Merge game pad presets and the fold-out pad buttons
+Subject: [PATCH 41/42] Merge game pad presets and the fold-out pad buttons
 
 ---
  app/build.gradle                              |   1 +

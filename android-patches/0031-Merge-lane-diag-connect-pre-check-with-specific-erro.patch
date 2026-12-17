@@ -1,7 +1,7 @@
 From 4a6dea4e6205290bdc3d446e949fb80956bacc32 Mon Sep 17 00:00:00 2001
 From: solinear <noreply@example.invalid>
 Date: Mon, 7 Dec 2026 15:04:24 +0800
-Subject: [PATCH 31/41] Merge lane/diag: connect pre-check with specific
+Subject: [PATCH 31/42] Merge lane/diag: connect pre-check with specific
  errors, copy diagnostics
 
 ---

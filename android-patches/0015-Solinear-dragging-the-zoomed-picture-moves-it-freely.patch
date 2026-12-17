@@ -1,7 +1,7 @@
 From 3a187121a19072655be485215b9bbeeafc807a08 Mon Sep 17 00:00:00 2001
 From: solinear <noreply@example.invalid>
 Date: Tue, 1 Dec 2026 06:54:20 +0800
-Subject: [PATCH 15/41] Solinear: dragging the zoomed picture moves it freely;
+Subject: [PATCH 15/42] Solinear: dragging the zoomed picture moves it freely;
  the pointer is pushed along at the edge instead of pulling the picture back
 
 ---

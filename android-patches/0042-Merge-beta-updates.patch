@@ -1,0 +1,252 @@
+From 07f817780b443d6939c9d0d1fc21c56e1f6ace14 Mon Sep 17 00:00:00 2001
+From: solinear <noreply@example.invalid>
+Date: Thu, 17 Dec 2026 16:30:06 +0800
+Subject: [PATCH 42/42] Merge beta updates
+
+---
+ .../java/com/solinear/DevicesActivity.java    | 11 ++--
+ .../java/com/solinear/SettingsActivity.java   |  4 ++
+ app/src/main/java/com/solinear/Updater.java   | 56 +++++++++++++------
+ .../main/res/values-zh-rTW/sol_strings.xml    |  3 +
+ app/src/main/res/values/sol_strings.xml       |  3 +
+ .../test/java/com/solinear/UpdaterTest.java   | 38 +++++++++++++
+ 6 files changed, 95 insertions(+), 20 deletions(-)
+ create mode 100644 app/src/test/java/com/solinear/UpdaterTest.java
+
+diff --git a/app/src/main/java/com/solinear/DevicesActivity.java b/app/src/main/java/com/solinear/DevicesActivity.java
+index 3ac621af..932423a6 100644
+--- a/app/src/main/java/com/solinear/DevicesActivity.java
++++ b/app/src/main/java/com/solinear/DevicesActivity.java
+@@ -54,7 +54,7 @@ import java.util.concurrent.TimeUnit;
+ 
+ public class DevicesActivity extends Activity {
+     private static final int PORT = 57989;
+-    private static final String DOWNLOADS = "https://github.com/v7ren/potato-remote-desktop-wrapper/releases";
++    private static final String DOWNLOADS = "https://github.com/v7ren/solinear/releases";
+     private static final String CANCELLED = "cancelled";
+     private static final String UNIQUE_ID = "0123456789ABCDEF"; // NvHTTP ignores it
+ 
+@@ -105,6 +105,7 @@ public class DevicesActivity extends Activity {
+     private android.widget.ProgressBar stripProgress;
+     private int updBuild, dismissedBuild;
+     private String updUrl;
++    private boolean updBeta;
+     private boolean updInstalling, updBusy; // downloading or installing: no new check meanwhile (it deletes the apk)
+     private String busyText;
+     private int spinFrame;
+@@ -315,14 +316,16 @@ public class DevicesActivity extends Activity {
+         super.onResume();
+         if (!Lang.get(this).equals(lang)) { recreate(); return; } // language changed in Settings
+         visible = true;
+-        if (!updBusy) Updater.check(this, (build, url) -> {
++        if (!updBusy) Updater.check(this, (build, url, beta) -> {
+             if (build == dismissedBuild) return;
+             updBuild = build;
++            updBeta = beta;
+             updUrl = url;
+             stripAvailable();
+         });
+         star.setVisibility(Star.due(this) ? View.VISIBLE : View.GONE);
+         if (updInstalling) stripAvailable(); // installer closed or cancelled
++        if (updBeta && !updBusy && !Updater.beta(this)) { updBeta = false; strip.setVisibility(View.GONE); } // Beta updates turned off in Settings
+         if (!polling) {
+             polling = true;
+             bg(this::poll);
+@@ -428,8 +431,8 @@ public class DevicesActivity extends Activity {
+ 
+     private void stripAvailable() {
+         updBusy = updInstalling = false;
+-        stripState(getString(R.string.sol_build_ready, updBuild), getString(R.string.sol_you_have, com.limelight.BuildConfig.SOLINEAR_BUILD), getString(R.string.sol_update), false, false);
+-        stripSub.setOnClickListener(v -> startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(Updater.NOTES))));
++        stripState(getString(updBeta ? R.string.sol_build_ready_beta : R.string.sol_build_ready, updBuild), getString(R.string.sol_you_have, com.limelight.BuildConfig.SOLINEAR_BUILD), getString(R.string.sol_update), false, false);
++        stripSub.setOnClickListener(v -> startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(Updater.notes(updBeta)))));
+         stripBtn.setOnClickListener(v -> startUpdate());
+     }
+ 
+diff --git a/app/src/main/java/com/solinear/SettingsActivity.java b/app/src/main/java/com/solinear/SettingsActivity.java
+index d7e8b59b..6f83abdc 100644
+--- a/app/src/main/java/com/solinear/SettingsActivity.java
++++ b/app/src/main/java/com/solinear/SettingsActivity.java
+@@ -95,6 +95,10 @@ public class SettingsActivity extends SettingsPage {
+             sp.edit().putString("lang", v).apply();
+             recreate();
+         });
++        toggle(getString(R.string.sol_beta), Updater.beta(this), on -> {
++            sp.edit().putBoolean("beta_updates", on).apply();
++            if (!on) android.widget.Toast.makeText(this, R.string.sol_beta_off, android.widget.Toast.LENGTH_LONG).show();
++        });
+         row(getString(R.string.sol_advanced), "›", () -> startActivity(new Intent(this, AdvancedActivity.class)));
+         row(getString(R.string.sol_about, String.valueOf(BuildConfig.SOLINEAR_BUILD)), "›", () ->
+                 new AlertDialog.Builder(this).setTitle("Solinear")
+diff --git a/app/src/main/java/com/solinear/Updater.java b/app/src/main/java/com/solinear/Updater.java
+index 40dc10ab..65f179bd 100644
+--- a/app/src/main/java/com/solinear/Updater.java
++++ b/app/src/main/java/com/solinear/Updater.java
+@@ -28,13 +28,16 @@ import okhttp3.OkHttpClient;
+ import okhttp3.Request;
+ import okhttp3.Response;
+ 
+-/** Self-update from GitHub, like the Mac app: the "android-build" release ("Solinear for Android · build N", asset Solinear.apk). */
++/**
++ * Self-update from GitHub, like the Mac app: the "android-build" release ("Solinear for Android · build N", asset Solinear.apk).
++ * With Settings > Beta updates on, "android-beta" ("... · beta · build N") is read too and the higher build wins.
++ */
+ public class Updater {
+-    private static final String RELEASE = "https://api.github.com/repos/v7ren/potato-remote-desktop-wrapper/releases/tags/android-build";
++    private static final String RELEASE = "https://api.github.com/repos/v7ren/solinear/releases/tags/android-"; // + build | beta
+     private static final String ASSET = "Solinear.apk";
+-    private static final Handler MAIN = new Handler(Looper.getMainLooper());
++    private static Handler main() { return new Handler(Looper.getMainLooper()); } // not a static field: unit tests load this class
+ 
+-    public interface Callback { void available(int build, String url); }
++    public interface Callback { void available(int build, String url, boolean beta); }
+ 
+     public interface ProgressCallback {
+         void progress(long bytes, long total); // total is -1 when unknown
+@@ -64,7 +67,30 @@ public class Updater {
+         return null;
+     }
+ 
+-    public static final String NOTES = "https://github.com/v7ren/potato-remote-desktop-wrapper/releases/tag/android-build";
++    /** The release to offer: one with a Solinear.apk and a build above cur; the beta only if its build is higher. Either may be null. */
++    static JSONObject pick(JSONObject regular, JSONObject beta, int cur) {
++        JSONObject best = null;
++        for (JSONObject r : new JSONObject[]{regular, beta}) {
++            if (r == null || pickApk(r) == null) continue;
++            if (parseBuild(r.optString("name")) > (best == null ? cur : parseBuild(best.optString("name")))) best = r;
++        }
++        return best;
++    }
++
++    public static String notes(boolean beta) { return "https://github.com/v7ren/solinear/releases/tag/android-" + (beta ? "beta" : "build"); }
++
++    /** Settings > Beta updates. */
++    public static boolean beta(Context c) { return c.getSharedPreferences("solinear", Context.MODE_PRIVATE).getBoolean("beta_updates", false); }
++
++    /** The release with that tag, or null: not published (no beta yet) or GitHub can't be reached. */
++    private static JSONObject release(OkHttpClient http, String tag) {
++        Request req = new Request.Builder().url(RELEASE + tag).header("Accept", "application/vnd.github+json").build();
++        try (Response r = http.newCall(req).execute()) {
++            return r.isSuccessful() && r.body() != null ? new JSONObject(r.body().string()) : null;
++        } catch (Exception e) {
++            return null;
++        }
++    }
+ 
+     private static File apk(Context c) { return new File(new File(c.getCacheDir(), "update"), ASSET); }
+ 
+@@ -77,14 +103,12 @@ public class Updater {
+             apk(app).delete(); // leftover from an earlier update
+             try {
+                 OkHttpClient http = SolinearNet.http().newBuilder().callTimeout(10, TimeUnit.SECONDS).build();
+-                Request req = new Request.Builder().url(RELEASE).header("Accept", "application/vnd.github+json").build();
+-                try (Response r = http.newCall(req).execute()) {
+-                    if (!r.isSuccessful() || r.body() == null) return;
+-                    JSONObject rel = new JSONObject(r.body().string());
+-                    int build = parseBuild(rel.optString("name"));
+-                    String url = pickApk(rel);
+-                    if (build > cur && url != null) MAIN.post(() -> cb.available(build, url));
+-                }
++                JSONObject beta = beta(app) ? release(http, "beta") : null;
++                JSONObject rel = pick(release(http, "build"), beta, cur);
++                if (rel == null) return;
++                int build = parseBuild(rel.optString("name"));
++                String url = pickApk(rel);
++                main().post(() -> cb.available(build, url, rel == beta));
+             } catch (Exception ignored) { }
+         }, "solinear-update-check").start();
+     }
+@@ -112,15 +136,15 @@ public class Updater {
+                             out.write(buf, 0, n);
+                             done += n;
+                             final long d = done;
+-                            MAIN.post(() -> cb.progress(d, total));
++                            main().post(() -> cb.progress(d, total));
+                         }
+                     }
+                 }
+-                MAIN.post(cb::installing);
++                main().post(cb::installing);
+                 commit(app, f);
+             } catch (Exception e) {
+                 f.delete();
+-                MAIN.post(() -> cb.error(activity.getString(R.string.sol_upd_failed_msg, e.getMessage())));
++                main().post(() -> cb.error(activity.getString(R.string.sol_upd_failed_msg, e.getMessage())));
+             }
+         }, "solinear-update").start();
+     }
+diff --git a/app/src/main/res/values-zh-rTW/sol_strings.xml b/app/src/main/res/values-zh-rTW/sol_strings.xml
+index f3fc6daa..32798415 100644
+--- a/app/src/main/res/values-zh-rTW/sol_strings.xml
++++ b/app/src/main/res/values-zh-rTW/sol_strings.xml
+@@ -23,6 +23,9 @@
+     <string name="sol_later">稍後</string>
+     <string name="sol_update">更新</string>
+     <string name="sol_build_ready">版本 %1$d 已可更新</string>
++    <string name="sol_build_ready_beta">測試版 %1$d 已可更新</string>
++    <string name="sol_beta">測試版更新：搶先試用新功能。測試版可能比較不穩定。</string>
++    <string name="sol_beta_off">在有更新的正式版之前，你會留在目前這個版本。</string>
+     <string name="sol_you_have">你目前是版本 %1$d · 看看有什麼新功能</string>
+     <string name="sol_downloading">正在下載版本 %1$d</string>
+     <string name="sol_installing">正在安裝版本 %1$d</string>
+diff --git a/app/src/main/res/values/sol_strings.xml b/app/src/main/res/values/sol_strings.xml
+index 1ef276ff..0042d346 100644
+--- a/app/src/main/res/values/sol_strings.xml
++++ b/app/src/main/res/values/sol_strings.xml
+@@ -24,6 +24,9 @@
+     <string name="sol_later">Later</string>
+     <string name="sol_update">Update</string>
+     <string name="sol_build_ready">Build %1$d is ready</string>
++    <string name="sol_build_ready_beta">Beta build %1$d is ready</string>
++    <string name="sol_beta">Beta updates: try new features early. Beta builds may be less stable.</string>
++    <string name="sol_beta_off">You\'ll stay on this build until a regular update is newer.</string>
+     <string name="sol_you_have">You have build %1$d · What\'s new</string>
+     <string name="sol_downloading">Downloading build %1$d</string>
+     <string name="sol_installing">Installing build %1$d</string>
+diff --git a/app/src/test/java/com/solinear/UpdaterTest.java b/app/src/test/java/com/solinear/UpdaterTest.java
+new file mode 100644
+index 00000000..26d39a36
+--- /dev/null
++++ b/app/src/test/java/com/solinear/UpdaterTest.java
+@@ -0,0 +1,38 @@
++package com.solinear;
++
++import static org.junit.Assert.assertEquals;
++import static org.junit.Assert.assertNull;
++import static org.junit.Assert.assertSame;
++
++import org.json.JSONArray;
++import org.json.JSONObject;
++import org.junit.Test;
++
++public class UpdaterTest {
++    private static JSONObject rel(String name, String asset) throws Exception {
++        return new JSONObject().put("name", name).put("assets", new JSONArray().put(
++                new JSONObject().put("name", asset).put("browser_download_url", "https://github.com/x/" + asset)));
++    }
++
++    @Test public void buildNumberIsLastInTheTitle() {
++        assertEquals(42, Updater.parseBuild("Solinear for Android · build 42"));
++        assertEquals(43, Updater.parseBuild("Solinear for Android · beta · build 43"));
++        assertEquals(-1, Updater.parseBuild("Solinear for Android"));
++    }
++
++    @Test public void betaOnlyWhenItIsTheHigherBuild() throws Exception {
++        JSONObject reg = rel("Solinear for Android · build 10", "Solinear.apk");
++        JSONObject older = rel("Solinear for Android · beta · build 9", "Solinear.apk");
++        JSONObject newer = rel("Solinear for Android · beta · build 12", "Solinear.apk");
++        assertSame(reg, Updater.pick(reg, null, 8));      // beta off, or no beta release
++        assertSame(newer, Updater.pick(reg, newer, 8));
++        assertSame(reg, Updater.pick(reg, older, 8));
++        assertSame(reg, Updater.pick(reg, rel("Solinear for Android · beta · build 10", "Solinear.apk"), 8)); // same build: the regular one
++        assertSame(newer, Updater.pick(null, newer, 8));
++        assertSame(newer, Updater.pick(reg, newer, 10));  // on the regular build, a newer beta
++        assertNull(Updater.pick(reg, newer, 12));         // on the beta: waits for a regular build above it
++        assertNull(Updater.pick(reg, older, 10));
++        assertNull(Updater.pick(null, null, 8));
++        assertSame(reg, Updater.pick(reg, rel("Solinear for Android · beta · build 12", "other.apk"), 8)); // a beta without the apk
++    }
++}
+-- 
+2.51.1.windows.1
+
