@@ -10,7 +10,7 @@
 
 **[下載最新版本](../../releases/latest)**（Windows、Mac、Android）
 
-<img src="docs/images/devices.png" width="760" alt="深色主題的 Solinear 裝置清單：每張電腦卡片顯示那台電腦自己的桌布，旁邊有播放按鈕、連線方式和延遲">
+<img src="docs/images/devices.png" width="760" alt="Solinear 的裝置清單：每張電腦卡片顯示那台電腦自己的桌布，旁邊有播放按鈕、連線方式和延遲">
 
 </div>
 
@@ -51,8 +51,8 @@ Solinear 把 **Moonlight**、**Sunshine/Apollo** 和 **Tailscale** 整合成一�
 - **和你現有的軟體和平共處。** Solinear 使用自己的連接埠和自己的網路節點，不會和你已經在用的 Tailscale、Moonlight、Sunshine 或 Apollo 衝突。
 
 <p align="center">
-  <img src="docs/images/this-pc.png" width="49%" alt="深色主題的「這台電腦」：讓我的其他裝置串流這台電腦、這台電腦的配對碼和訪客">
-  <img src="docs/images/devices-light.png" width="49%" alt="淺色主題的裝置清單">
+  <img src="docs/images/this-pc.png" width="49%" alt="這台電腦：讓我的其他裝置串流這台電腦、這台電腦的配對碼和訪客">
+  <img src="docs/images/settings.png" width="49%" alt="設定：主題、語言和說明">
 </p>
 
 ## 運作方式

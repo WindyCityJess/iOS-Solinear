@@ -10,7 +10,7 @@
 
 **[Download the latest release](../../releases/latest)** for Windows, Mac and Android
 
-<img src="docs/images/devices.png" width="760" alt="Solinear's device list in the dark theme: each PC's card shows its own wallpaper, with a Play button, the connection type and the delay">
+<img src="docs/images/devices.png" width="760" alt="Solinear's device list: each PC's card shows its own wallpaper, with a Play button, the connection type and the delay">
 
 </div>
 
@@ -51,8 +51,8 @@ Solinear puts **Moonlight**, **Sunshine/Apollo** and **Tailscale** together into
 - **Plays nicely with what you have.** Solinear uses its own ports and its own network node, so it doesn't clash with a Tailscale, Moonlight, Sunshine or Apollo you already run.
 
 <p align="center">
-  <img src="docs/images/this-pc.png" width="49%" alt="This PC in the dark theme: let my other devices stream this PC, this PC's code and guests">
-  <img src="docs/images/devices-light.png" width="49%" alt="The device list in the light theme">
+  <img src="docs/images/this-pc.png" width="49%" alt="This PC: let my other devices stream this PC, this PC's code and guests">
+  <img src="docs/images/settings.png" width="49%" alt="Settings: theme, language and help">
 </p>
 
 ## How it works
