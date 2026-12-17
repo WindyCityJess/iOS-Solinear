@@ -1,7 +1,7 @@
 From 91e2e476068063580319a868c421ddbc642752b8 Mon Sep 17 00:00:00 2001
 From: solinear <noreply@example.invalid>
 Date: Tue, 1 Dec 2026 06:07:00 +0800
-Subject: [PATCH 12/42] Solinear: gaming mode drags only move the mouse (no
+Subject: [PATCH 12/43] Solinear: gaming mode drags only move the mouse (no
  held click), tap clicks, adjustable look speed; game pad editor (move,
  resize, add, delete, re-map buttons to keys, mouse buttons or the wheel;
  sticks to WASD, arrows or the mouse); 8-way stick with equal diagonals and a

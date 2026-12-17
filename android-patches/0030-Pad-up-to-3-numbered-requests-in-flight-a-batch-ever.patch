@@ -1,7 +1,7 @@
 From 77f0bafc570dfea606f5e600e4f4d8fc098496cc Mon Sep 17 00:00:00 2001
 From: solinear <noreply@example.invalid>
 Date: Wed, 2 Dec 2026 05:40:46 +0800
-Subject: [PATCH 30/42] Pad: up to 3 numbered requests in flight, a batch every
+Subject: [PATCH 30/43] Pad: up to 3 numbered requests in flight, a batch every
  8 ms
 
 ---

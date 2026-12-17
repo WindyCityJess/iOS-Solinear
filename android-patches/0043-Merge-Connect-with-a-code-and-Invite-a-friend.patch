@@ -1,0 +1,513 @@
+From 9f27192e5f8a22726c0a5ac3067b8828433d8eed Mon Sep 17 00:00:00 2001
+From: solinear <noreply@example.invalid>
+Date: Thu, 17 Dec 2026 17:57:25 +0800
+Subject: [PATCH 43/43] Merge Connect with a code and Invite a friend
+
+---
+ .../java/com/solinear/DevicesActivity.java    | 243 +++++++++++++++++-
+ app/src/main/java/com/solinear/PairCode.java  |  61 +++++
+ .../main/res/values-zh-rTW/sol_strings.xml    |  19 ++
+ app/src/main/res/values/sol_strings.xml       |  19 ++
+ .../test/java/com/solinear/PairCodeTest.java  |  70 +++++
+ 5 files changed, 411 insertions(+), 1 deletion(-)
+ create mode 100644 app/src/main/java/com/solinear/PairCode.java
+ create mode 100644 app/src/test/java/com/solinear/PairCodeTest.java
+
+diff --git a/app/src/main/java/com/solinear/DevicesActivity.java b/app/src/main/java/com/solinear/DevicesActivity.java
+index 932423a6..316d9b4a 100644
+--- a/app/src/main/java/com/solinear/DevicesActivity.java
++++ b/app/src/main/java/com/solinear/DevicesActivity.java
+@@ -18,6 +18,7 @@ import android.widget.FrameLayout;
+ import android.widget.ImageView;
+ import android.widget.ArrayAdapter;
+ import android.widget.Button;
++import android.widget.EditText;
+ import android.widget.LinearLayout;
+ import android.widget.ListView;
+ import android.widget.TextView;
+@@ -95,7 +96,7 @@ public class DevicesActivity extends Activity {
+     private ArrayAdapter<Device> adapter;
+     private TextView header, emptyText, statusLine, statusAct; // statusAct: Cancel while waiting, ✕ on a result
+     private LinearLayout empty, statusBar;
+-    private Button emptyBtn;
++    private Button emptyBtn, codeBtn;
+     private boolean seenHost; // some computer was listed before: "all off", not "never set up"
+     private Button signIn;
+     // update strip: hidden until the updater has a newer build
+@@ -112,6 +113,7 @@ public class DevicesActivity extends Activity {
+     private static final String[] SPIN = {"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇"};
+     private volatile boolean netFailed;
+     private volatile boolean visible, polling, working;
++    private Runnable whenVisible; // joined with a code while in the background
+     private String autoDo, autoIp;
+     private long autoAt; // from a home-screen shortcut or Quick Settings tile (PcShortcuts, PcTileService)
+ 
+@@ -275,6 +277,13 @@ public class DevicesActivity extends Activity {
+         root.addView(statusBar);
+         root.addView(empty);
+         root.addView(list, new LinearLayout.LayoutParams(-1, 0, 1f));
++        codeBtn = Sol.outlineButton(this, getString(R.string.sol_code_title));
++        codeBtn.setMinimumHeight(Sol.dp(this, 48));
++        codeBtn.setVisibility(View.GONE); // until signed in
++        codeBtn.setOnClickListener(v -> { if (!working) codeDialog(); });
++        LinearLayout.LayoutParams cbl = new LinearLayout.LayoutParams(-1, -2);
++        cbl.topMargin = Sol.dp(this, 8);
++        root.addView(codeBtn, cbl);
+         root.addView(buildStrip(), new LinearLayout.LayoutParams(-1, -2));
+         root.addView(buildStar(), new LinearLayout.LayoutParams(-1, -2));
+         // edge-to-edge (targetSdk 35+): keep the content out from under the status and navigation bars
+@@ -316,6 +325,7 @@ public class DevicesActivity extends Activity {
+         super.onResume();
+         if (!Lang.get(this).equals(lang)) { recreate(); return; } // language changed in Settings
+         visible = true;
++        if (whenVisible != null) { Runnable r = whenVisible; whenVisible = null; r.run(); }
+         if (!updBusy) Updater.check(this, (build, url, beta) -> {
+             if (build == dismissedBuild) return;
+             updBuild = build;
+@@ -579,6 +589,7 @@ public class DevicesActivity extends Activity {
+             emptyText.setText(known ? R.string.sol_empty_off : R.string.sol_empty_new);
+             emptyBtn.setText(getString(known ? R.string.sol_refresh : R.string.sol_send_link).toUpperCase());
+             signIn.setVisibility(state.equals("NeedsLogin") ? View.VISIBLE : View.GONE);
++            codeBtn.setVisibility(state.equals("Running") ? View.VISIBLE : View.GONE);
+             header.setText(state.equals("Running") ? getString(R.string.sol_signed_in_as, login)
+                     : state.equals("NeedsLogin") ? getString(R.string.sol_sign_in_to_see) : getString(R.string.sol_starting));
+             adapter.clear();
+@@ -840,6 +851,236 @@ public class DevicesActivity extends Activity {
+         return getString(R.string.sol_wake_timeout, d.name);
+     }
+ 
++    // ---- connect with a code (guest side of the pairing code; the desktop's pair_connect and its dialog) ----
++
++    private EditText field(int inputType) {
++        EditText e = new EditText(this);
++        e.setId(View.generateViewId());
++        e.setInputType(inputType); // no setSingleLine(): it would unmask a password field
++        e.setTextColor(Sol.TEXT);
++        e.setHintTextColor(Sol.DIM);
++        e.setTextSize(16);
++        e.setTypeface(Sol.mono(this));
++        e.setMinHeight(Sol.dp(this, 48));
++        e.setBackground(Sol.box(this, Sol.WELL, Sol.LINE));
++        e.setPadding(Sol.dp(this, 12), 0, Sol.dp(this, 12), 0);
++        return e;
++    }
++
++    private void codeDialog() {
++        LinearLayout box = new LinearLayout(this);
++        box.setOrientation(LinearLayout.VERTICAL);
++        int p = Sol.dp(this, 20);
++        box.setPadding(p, p, p, p);
++        box.setBackground(Sol.box(this, Sol.SURFACE, Sol.LINE));
++        box.addView(Sol.text(this, getString(R.string.sol_code_title), 15, Sol.TEXT, true));
++        TextView intro = Sol.text(this, getString(R.string.sol_code_intro), 12, Sol.MUTED, false);
++        intro.setPadding(0, Sol.dp(this, 8), 0, Sol.dp(this, 4));
++        box.addView(intro);
++        EditText code = field(android.text.InputType.TYPE_CLASS_TEXT);
++        // the number keyboard without the number field's filter: a pasted invite must arrive whole to be read
++        code.setRawInputType(android.text.InputType.TYPE_CLASS_NUMBER);
++        code.setHint("000 000 000");
++        code.setLetterSpacing(0.1f);
++        String[] link = {null}; // the share link of a pasted invite, opened if no shared PC has the code yet
++        code.addTextChangedListener(new android.text.TextWatcher() {
++            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
++            @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
++            @Override public void afterTextChanged(android.text.Editable s) {
++                String typed = s.toString(), f = typed;
++                if (!typed.matches("[0-9 ]*")) { // pasted: an invite's code, not the digits of its link
++                    String[] inv = PairCode.invite(typed);
++                    if (inv[1] != null) link[0] = inv[1];
++                    String rest = inv[1] == null ? typed : typed.replace(inv[1], ""); // a bare link after typed digits keeps them
++                    f = inv[0] != null ? inv[0] : inv[1] == null || rest.matches("[0-9 ]*") ? rest : "";
++                }
++                f = PairCode.format(f);
++                if (!f.equals(typed)) s.replace(0, s.length(), f); // comes back here once, equal
++            }
++        });
++        EditText pw = field(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
++        int[] labels = {R.string.sol_code_label, R.string.sol_code_pw};
++        EditText[] fields = {code, pw};
++        for (int i = 0; i < 2; i++) {
++            TextView l = Sol.text(this, getString(labels[i]), 12, Sol.MUTED, false);
++            l.setLabelFor(fields[i].getId());
++            l.setPadding(0, Sol.dp(this, 12), 0, Sol.dp(this, 6));
++            box.addView(l);
++            box.addView(fields[i], new LinearLayout.LayoutParams(-1, -2));
++        }
++        TextView msg = Sol.text(this, "", 12, Sol.TEXT, false);
++        msg.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
++        msg.setPadding(0, Sol.dp(this, 12), 0, Sol.dp(this, 12));
++        box.addView(msg);
++        LinearLayout row = new LinearLayout(this);
++        row.setGravity(Gravity.END);
++        Button cancel = Sol.outlineButton(this, getString(R.string.sol_cancel));
++        Button go = Sol.primaryButton(this, getString(R.string.sol_code_connect));
++        Button paste = Sol.outlineButton(this, getString(R.string.sol_code_paste));
++        cancel.setMinimumHeight(Sol.dp(this, 48));
++        go.setMinimumHeight(Sol.dp(this, 48));
++        paste.setMinimumHeight(Sol.dp(this, 48));
++        row.addView(cancel);
++        LinearLayout.LayoutParams gl = new LinearLayout.LayoutParams(-2, -2);
++        gl.leftMargin = Sol.dp(this, 8);
++        row.addView(go, gl);
++        LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(-2, -2);
++        pl.gravity = Gravity.END;
++        pl.bottomMargin = Sol.dp(this, 8);
++        box.addView(paste, pl);
++        box.addView(row);
++        android.widget.ScrollView scroll = new android.widget.ScrollView(this); // short screens, keyboard up
++        scroll.addView(box);
++        AlertDialog dlg = new AlertDialog.Builder(this).setView(scroll).create();
++        if (dlg.getWindow() != null) dlg.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0));
++
++        AtomicBoolean[] waiting = {null}; // the try in flight; set = the user left it
++        String[] waitText = {null};
++        Runnable spinMsg = new Runnable() {
++            int frame;
++            @Override public void run() {
++                if (waitText[0] == null) return;
++                msg.setText(SPIN[frame++ % SPIN.length] + "  " + waitText[0]);
++                ui.postDelayed(this, 100);
++            }
++        };
++        java.util.function.Consumer<String> setWaiting = text -> { // null = editable again
++            boolean was = waitText[0] != null;
++            waitText[0] = text;
++            go.setEnabled(text == null);
++            go.setAlpha(text == null ? 1f : 0.4f);
++            code.setEnabled(text == null);
++            pw.setEnabled(text == null);
++            paste.setEnabled(text == null);
++            if (text != null && !was) { ui.removeCallbacks(spinMsg); spinMsg.run(); }
++        };
++        // shortcut: Cancel only stops waiting here; an owner already asked can still press Allow, and then this
++        // account is a guest of that PC anyway (its card shows up). Until the host gets a call to withdraw the prompt.
++        cancel.setOnClickListener(v -> dlg.dismiss());
++        paste.setOnClickListener(v -> {
++            android.content.ClipData clip = ((android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).getPrimaryClip();
++            String[] inv = PairCode.invite(clip == null || clip.getItemCount() == 0 ? "" : String.valueOf(clip.getItemAt(0).coerceToText(this)));
++            if (inv[0] != null) code.setText(inv[0]);
++            if (inv[1] != null) link[0] = inv[1];
++            msg.setText(inv[0] == null && inv[1] == null ? getString(R.string.sol_code_no_invite) : "");
++        });
++        dlg.setOnDismissListener(d -> {
++            waitText[0] = null;
++            if (waiting[0] != null) waiting[0].set(true);
++        });
++        go.setOnClickListener(v -> {
++            String digits = PairCode.digits(code.getText().toString()), password = pw.getText().toString();
++            if (digits.length() != PairCode.LEN) { msg.setText(R.string.sol_code_digits); return; }
++            AtomicBoolean gone = new AtomicBoolean();
++            waiting[0] = gone;
++            setWaiting.accept(getString(R.string.sol_code_looking));
++            String share = PairCode.link(link[0]);
++            bg(() -> {
++                String[] r;
++                java.util.Set<String> no = new java.util.HashSet<>();
++                long until = android.os.SystemClock.elapsedRealtime() + 180000;
++                for (boolean opened = false; ; ) {
++                    try {
++                        r = pairAsk(digits, password, gone, no, () -> { if (!gone.get()) setWaiting.accept(getString(R.string.sol_ask_owner)); });
++                    } catch (Exception e) {
++                        r = new String[] {"closed", "0", "", ""};
++                    }
++                    // no PC shared with this account has the code yet: the invite's link shares it, so open that and
++                    // look again until it shows up (this goes on while the browser is in front)
++                    if (share == null || gone.get() || !(r[0].equals(PairCode.NO_MATCH) || r[0].equals("closed")) || android.os.SystemClock.elapsedRealtime() > until) break;
++                    boolean open = !opened;
++                    opened = true;
++                    ui.post(() -> {
++                        if (gone.get()) return;
++                        setWaiting.accept(getString(R.string.sol_code_accept));
++                        if (open) try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(share))); } catch (android.content.ActivityNotFoundException ignored) { }
++                    });
++                    android.os.SystemClock.sleep(3000);
++                }
++                String[] res = r;
++                ui.post(() -> {
++                    if (gone.get() || isFinishing() || isDestroyed()) return;
++                    setWaiting.accept(null);
++                    if (res[0].equals(PairCode.OK)) {
++                        dlg.dismiss();
++                        joined(res[2], res[3], 2);
++                        return;
++                    }
++                    int n = Integer.parseInt(res[1]);
++                    msg.setText(res[0].equals(PairCode.WRONG) ? getString(R.string.sol_code_wrong, n)
++                            : res[0].equals(PairCode.WAIT) ? getString(R.string.sol_code_wait, n)
++                            : getString(res[0].equals(PairCode.LOCKED) ? R.string.sol_code_locked
++                            : res[0].equals(PairCode.DENIED) ? R.string.sol_code_denied
++                            : res[0].equals("password") ? R.string.sol_code_need_pw
++                            : res[0].equals("closed") ? R.string.sol_code_closed : R.string.sol_code_none));
++                });
++            });
++        });
++        pw.setOnEditorActionListener((v, a, e) -> { if (go.isEnabled()) go.performClick(); return true; });
++        if (dlg.getWindow() != null) dlg.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE | android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
++        dlg.show();
++        code.requestFocus();
++    }
++
++    /**
++     * Asks every online PC another account shared with this one: first the code alone, then code + password only to
++     * the PC whose code it is (an empty password, waiting up to 75 s, if its owner is asked). Blocks.
++     * Returns {verdict, n, ip, name}: a PairCode verdict, "password" (that PC needs one), or "closed" (shared PCs
++     * exist but none gave a pairing-code answer). Neither the code nor the password goes into Diag or a log.
++     * `no`: the PCs that said "no match"; they are not asked again when this is repeated while the user accepts a
++     * share (every wrong code counts against their code).
++     */
++    private String[] pairAsk(String code, String password, AtomicBoolean gone, java.util.Set<String> no, Runnable asking) throws Exception {
++        JSONArray peers = net.call("GET", "/status", null, 5000).json.optJSONArray("peers");
++        int asked = 0;
++        // shortcut: one PC after another, up to 10 s each if it doesn't answer; ask them in parallel if people have many shared PCs
++        for (int i = 0; peers != null && i < peers.length() && !gone.get(); i++) {
++            JSONObject p = peers.optJSONObject(i);
++            if (p == null || !p.optBoolean("shared") || !p.optBoolean("online") || p.optString("name").startsWith(WAKER)) continue;
++            asked++;
++            if (no.contains(p.optString("ip"))) continue;
++            String ip = p.optString("ip"), path = "/peer/" + ip + "/agent/pair-code";
++            // plain calls, never callRetry: a repeated try would ask the owner twice or count twice against the code
++            SolinearNet.Result r = net.call("POST", path, new JSONObject().put("code", code), 10000);
++            if (r.code == 200 && r.json.optBoolean("match")) {
++                boolean ask = r.json.optBoolean("ask");
++                if (!ask && password.isEmpty()) return new String[] {"password", "0", ip, ""};
++                if (gone.get()) break;
++                if (ask) ui.post(asking);
++                r = net.call("POST", path, new JSONObject().put("code", code).put("password", ask ? "" : password), ask ? 75000 : 10000);
++            }
++            String v = PairCode.verdict(r.code, r.json.optBoolean("status"), r.json.optString("error"), r.json.optBoolean("fresh"));
++            if (v.equals(PairCode.NO_MATCH)) no.add(ip);
++            else if (!v.equals(PairCode.OTHER)) return new String[] {v, String.valueOf(r.json.optInt(v.equals(PairCode.WRONG) ? "left" : "minutes")), ip, p.optString("name", ip)};
++        }
++        return new String[] {!no.isEmpty() || asked == 0 ? PairCode.NO_MATCH : "closed", "0", "", ""};
++    }
++
++    /** The PC answers this account now: its card appears, and connecting is a normal guest connection (one more refresh if it was slow). */
++    private void joined(String ip, String name, int tries) {
++        // the user is still in the browser accepting the share: Android starts no stream from the background
++        if (!visible) { whenVisible = () -> joined(ip, name, tries); return; }
++        misses.remove(ip); // it was refusing /info until now: ask it at once again
++        missSince.remove(ip);
++        lastProbe.remove(ip);
++        bg(() -> {
++            refresh();
++            ui.post(() -> {
++                if (working || isFinishing() || isDestroyed()) return; // another connection was started meanwhile: leave its status alone
++                for (int i = 0; i < adapter.getCount(); i++) {
++                    Device d = adapter.getItem(i);
++                    if (ip.equals(d.ip) && !d.asleep) {
++                        toast(getString(R.string.sol_code_joined, d.name));
++                        connect(d);
++                        return;
++                    }
++                }
++                if (tries > 1) joined(ip, name, tries - 1);
++                else showResult(getString(R.string.sol_code_joined_later, name));
++            });
++        });
++    }
++
+     // ---- connect, pair, stream ----
+ 
+     private void connect(Device d) {
+diff --git a/app/src/main/java/com/solinear/PairCode.java b/app/src/main/java/com/solinear/PairCode.java
+new file mode 100644
+index 00000000..ac67766f
+--- /dev/null
++++ b/app/src/main/java/com/solinear/PairCode.java
+@@ -0,0 +1,61 @@
++package com.solinear;
++
++/** "Connect with a code" (guest side): the pieces that need no Android. Same rules as the desktop's pair_connect. */
++final class PairCode {
++    static final String OK = "ok", WRONG = "wrong", DENIED = "denied", LOCKED = "locked", WAIT = "wait", NO_MATCH = "none", OTHER = "";
++
++    static final int LEN = 9;
++    private static final String LINK_HOST = "https://login.tailscale.com/";
++
++    static String digits(String typed) {
++        String d = typed.replaceAll("[^0-9]", "");
++        return d.length() > LEN ? d.substring(0, LEN) : d;
++    }
++
++    /** As typed so far, shown like "482 913 076". */
++    static String format(String typed) {
++        return digits(typed).replaceAll("(\\d{3})(?=\\d)", "$1 ");
++    }
++
++    private static boolean linkChar(char c) {
++        return c < 128 && (Character.isLetterOrDigit(c) || "/-_.~?=&%+".indexOf(c) >= 0);
++    }
++
++    /**
++     * {@code s} if it is a Tailscale share link (https on login.tailscale.com exactly, any path), else null. Checked
++     * again right before a link is opened: nothing else from a pasted message may reach the browser.
++     */
++    static String link(String s) {
++        if (s == null || !s.startsWith(LINK_HOST) || s.length() == LINK_HOST.length() || s.length() > 300) return null;
++        for (int i = LINK_HOST.length(); i < s.length(); i++) if (!linkChar(s.charAt(i))) return null;
++        return s;
++    }
++
++    /** {code, link} (each may be null) in a pasted invite message, a bare code or a bare link. */
++    static String[] invite(String text) {
++        String code = null, link = null;
++        for (int i = text.indexOf(LINK_HOST); i >= 0 && link == null; i = text.indexOf(LINK_HOST, i + 1)) {
++            int end = i + LINK_HOST.length();
++            while (end < text.length() && linkChar(text.charAt(end))) end++;
++            link = link(text.substring(i, end).replaceAll("[.?&=+-]+$", ""));
++        }
++        // the code: 9 digits on one line, spaces allowed, outside any link (a link's id, "1." and "2." are not it)
++        for (String line : text.split("[\\r\\n]+")) {
++            for (String run : line.replaceAll("[\\x21-\\x7e]*://[\\x21-\\x7e]*", "x").split("[^0-9 ]")) {
++                String d = run.replace(" ", "");
++                if (code == null && d.length() == LEN) code = d;
++            }
++        }
++        return new String[] {code, link};
++    }
++
++    /** What a host's POST /pair-code answer means; OTHER = no pairing-code answer (an older Solinear, nobody signed in there, unreachable). */
++    static String verdict(int http, boolean status, String error, boolean fresh) {
++        if (http == 200 && status) return OK;
++        if (http == 401) return WRONG;
++        if (http == 403 && "denied".equals(error)) return DENIED;
++        if (http == 429) return fresh ? LOCKED : WAIT;
++        if (http == 404 && "no match".equals(error)) return NO_MATCH;
++        return OTHER;
++    }
++}
+diff --git a/app/src/main/res/values-zh-rTW/sol_strings.xml b/app/src/main/res/values-zh-rTW/sol_strings.xml
+index 32798415..dbe355ca 100644
+--- a/app/src/main/res/values-zh-rTW/sol_strings.xml
++++ b/app/src/main/res/values-zh-rTW/sol_strings.xml
+@@ -318,4 +318,23 @@
+     <string name="sol_star_text">到 GitHub 給我們一顆星，讓更多人找到它。</string>
+     <string name="sol_star_yes">到 GitHub 加星</string>
+     <string name="sol_star_no">稍後再說</string>
++    <string name="sol_code_title">用配對碼連線</string>
++    <string name="sol_code_intro">輸入對方給你的 9 位數配對碼和密碼，或直接貼上對方的邀請訊息。對方必須先把電腦共用給你的 Tailscale 帳號：邀請裡的連結就是用來做這件事。</string>
++    <string name="sol_code_label">配對碼</string>
++    <string name="sol_code_pw">密碼（如果對方會親自放行，可以留空）</string>
++    <string name="sol_code_connect">連線</string>
++    <string name="sol_code_looking">正在尋找那台電腦…如果需要對方放行，可能要等一分鐘。</string>
++    <string name="sol_code_digits">請輸入完整的 9 位數。</string>
++    <string name="sol_code_paste">貼上邀請</string>
++    <string name="sol_code_no_invite">裡面找不到配對碼或 Tailscale 共用連結。</string>
++    <string name="sol_code_accept">請在瀏覽器中接受共用，然後回到這裡。</string>
++    <string name="sol_code_none">與你共用的電腦中沒有這組配對碼。請先向對方索取共用連結。</string>
++    <string name="sol_code_closed">那台電腦目前不接受配對碼。</string>
++    <string name="sol_code_denied">對方沒有允許。</string>
++    <string name="sol_code_need_pw">這台電腦需要輸入密碼。</string>
++    <string name="sol_code_wrong">密碼錯誤，還可以再試 %1$d 次。</string>
++    <string name="sol_code_locked">錯誤次數過多，這組配對碼已鎖定 15 分鐘。</string>
++    <string name="sol_code_wait">錯誤次數過多，請在 %1$d 分鐘後再試。</string>
++    <string name="sol_code_joined">已加入，正在連線到 %1$s…</string>
++    <string name="sol_code_joined_later">已加入。%1$s 會出現在「與你共用」下方，請在那裡點一下它。</string>
+ </resources>
+diff --git a/app/src/main/res/values/sol_strings.xml b/app/src/main/res/values/sol_strings.xml
+index 0042d346..e010ba62 100644
+--- a/app/src/main/res/values/sol_strings.xml
++++ b/app/src/main/res/values/sol_strings.xml
+@@ -323,4 +323,23 @@
+     <string name="sol_star_text">Give us a star on GitHub. It helps other people find it.</string>
+     <string name="sol_star_yes">Star on GitHub</string>
+     <string name="sol_star_no">Not now</string>
++    <string name="sol_code_title">Connect with a code</string>
++    <string name="sol_code_intro">Type the 9-digit code and the password the owner gave you, or paste their invite. They must have shared their PC with your Tailscale account first: the invite\'s link does that.</string>
++    <string name="sol_code_label">Code</string>
++    <string name="sol_code_pw">Password (leave empty if the owner lets you in themselves)</string>
++    <string name="sol_code_connect">Connect</string>
++    <string name="sol_code_looking">Looking for that PC… If its owner has to let you in, this can take a minute.</string>
++    <string name="sol_code_digits">Type all 9 digits.</string>
++    <string name="sol_code_paste">Paste invite</string>
++    <string name="sol_code_no_invite">No code or Tailscale share link in that.</string>
++    <string name="sol_code_accept">Accept the share in your browser, then come back.</string>
++    <string name="sol_code_none">No PC shared with you has this code. Ask the owner for their Share link first.</string>
++    <string name="sol_code_closed">That PC isn\'t taking codes right now.</string>
++    <string name="sol_code_denied">The owner didn\'t allow it.</string>
++    <string name="sol_code_need_pw">This PC needs its password.</string>
++    <string name="sol_code_wrong">Wrong password. %1$d tries left.</string>
++    <string name="sol_code_locked">Too many wrong tries. This code is locked for 15 minutes.</string>
++    <string name="sol_code_wait">Too many wrong tries. Try again in %1$d min.</string>
++    <string name="sol_code_joined">You\'re in. Connecting to %1$s…</string>
++    <string name="sol_code_joined_later">You\'re in. %1$s will show under Shared with you: tap it there.</string>
+ </resources>
+diff --git a/app/src/test/java/com/solinear/PairCodeTest.java b/app/src/test/java/com/solinear/PairCodeTest.java
+new file mode 100644
+index 00000000..8a6a7512
+--- /dev/null
++++ b/app/src/test/java/com/solinear/PairCodeTest.java
+@@ -0,0 +1,70 @@
++package com.solinear;
++
++import static org.junit.Assert.assertArrayEquals;
++import static org.junit.Assert.assertEquals;
++import static org.junit.Assert.assertNull;
++
++import org.junit.Test;
++
++public class PairCodeTest {
++    @Test public void codeShowsAsThreeGroupsOfThree() {
++        assertEquals("", PairCode.format(""));
++        assertEquals("482", PairCode.format("482"));
++        assertEquals("482", PairCode.format("482 ")); // backspace over the space
++        assertEquals("482 9", PairCode.format("4829"));
++        assertEquals("482 913", PairCode.format("482913"));
++        assertEquals("482 913", PairCode.format("482 913 "));
++        assertEquals("482 913 0", PairCode.format("4829130"));
++        assertEquals("482 913 076", PairCode.format("482913076"));
++        assertEquals("482 913 076", PairCode.format("482 913 0767x"));
++        assertEquals("482913076", PairCode.digits(" 482 913 076 "));
++    }
++
++    private static final String LINK = "https://login.tailscale.com/admin/invite/a1b2c3456789012";
++
++    @Test public void onlyTailscaleShareLinks() {
++        assertEquals(LINK, PairCode.link(LINK));
++        assertEquals("https://login.tailscale.com/uinv/k1?x=1", PairCode.link("https://login.tailscale.com/uinv/k1?x=1"));
++        StringBuilder longest = new StringBuilder("https://login.tailscale.com/");
++        while (longest.length() < 300) longest.append('a');
++        assertEquals(longest.toString(), PairCode.link(longest.toString()));
++        for (String bad : new String[] {null, "", "https://login.tailscale.com", "https://login.tailscale.com/", "http://login.tailscale.com/admin/invite/a",
++                "https://login.tailscale.com.evil.com/a", "https://login.tailscale.com@evil.com/a", "https://login.tailscale.com:8443/a", "https://evil.com/login.tailscale.com/a",
++                "https://tailscale.com/a", "HTTPS://LOGIN.TAILSCALE.COM/a", " https://login.tailscale.com/a", "https://login.tailscale.com/a b", "https://login.tailscale.com/a\\@evil.com",
++                "https://login.tailscale.com/a\"b", "https://login.tailscale.com/\u4e2d", "javascript:alert(1)", "intent://login.tailscale.com/a", longest + "a"}) {
++            assertNull(bad, PairCode.link(bad));
++        }
++    }
++
++    @Test public void anInviteGivesItsCodeAndLink() {
++        String[] both = {"482913076", LINK}, code = {"482913076", null}, none = {null, null};
++        // the messages the desktop app writes, with and without the password line
++        assertArrayEquals(both, PairCode.invite("Stream my PC with Solinear:\n1. Open " + LINK + " and accept\n2. In Solinear: Devices \u2192 Connect with a code \u2192 482 913 076\nI'll tell you the password."));
++        assertArrayEquals(both, PairCode.invite("\u7528 Solinear \u4e32\u6d41\u6211\u7684\u96fb\u8166\uff1a\r\n1. \u958b\u555f " + LINK + " \u4e26\u63a5\u53d7\r\n2. \u5728 Solinear\uff1a\u88dd\u7f6e \u2192 \u7528\u914d\u5c0d\u78bc\u9023\u7dda \u2192 482 913 076"));
++        // no spaces around the link, a full stop after it, the code glued to text
++        assertArrayEquals(both, PairCode.invite("\u958b\u555f" + LINK + "\u4e26\u63a5\u53d7\u3002\u914d\u5c0d\u78bc\uff1a482913076\u3002"));
++        assertArrayEquals(both, PairCode.invite("code:482 913 076, link (" + LINK + ")."));
++        assertArrayEquals(code, PairCode.invite(" 482 913 076 "));
++        assertArrayEquals(new String[] {null, LINK}, PairCode.invite(LINK));
++        // other sites are never a link, and their digits never a code; the Tailscale link after one is still found
++        assertArrayEquals(none, PairCode.invite("Open https://evil.com/123456789 or http://login.tailscale.com/x or https://login.tailscale.com.evil.com/y"));
++        assertArrayEquals(code, PairCode.invite("https://login.tailscale.com@evil.com/a 482 913 076"));
++        assertArrayEquals(new String[] {null, LINK}, PairCode.invite("https://login.tailscale.com.evil.com/y " + LINK));
++        // not 9 digits, or 9 digits across lines
++        for (String s : new String[] {"", "482 913", "482 913 0767", "1. 482 913\n076", "call 0912 345 678 9 0"}) assertArrayEquals(s, none, PairCode.invite(s));
++    }
++
++    @Test public void answersMapLikeTheDesktop() {
++        assertEquals(PairCode.OK, PairCode.verdict(200, true, "", false));
++        assertEquals(PairCode.OTHER, PairCode.verdict(200, false, "", false)); // {match: false}, or an odd body
++        assertEquals(PairCode.WRONG, PairCode.verdict(401, false, "wrong password", false));
++        assertEquals(PairCode.DENIED, PairCode.verdict(403, false, "denied", false));
++        assertEquals(PairCode.OTHER, PairCode.verdict(403, false, "Guests can't do that", false)); // an older Solinear
++        assertEquals(PairCode.LOCKED, PairCode.verdict(429, false, "locked", true));
++        assertEquals(PairCode.WAIT, PairCode.verdict(429, false, "locked", false));
++        assertEquals(PairCode.NO_MATCH, PairCode.verdict(404, false, "no match", false));
++        assertEquals(PairCode.OTHER, PairCode.verdict(404, false, "", false)); // no such path there
++        assertEquals(PairCode.OTHER, PairCode.verdict(0, false, "", false));
++        assertEquals(PairCode.OTHER, PairCode.verdict(502, false, "", false));
++    }
++}
+-- 
+2.51.1.windows.1
+

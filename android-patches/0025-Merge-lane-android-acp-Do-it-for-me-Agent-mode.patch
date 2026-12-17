@@ -1,7 +1,7 @@
 From 992f041f2704736484f6860c1552e0b7facee84a Mon Sep 17 00:00:00 2001
 From: solinear <noreply@example.invalid>
 Date: Wed, 2 Dec 2026 04:26:03 +0800
-Subject: [PATCH 25/42] Merge lane/android-acp: Do it for me (Agent mode)
+Subject: [PATCH 25/43] Merge lane/android-acp: Do it for me (Agent mode)
 
 ---
  app/src/main/AndroidManifest.xml              |   2 +

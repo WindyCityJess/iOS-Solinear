@@ -1,7 +1,7 @@
 From 46200f23d65b8548edd99629e45bd9b782cac5a9 Mon Sep 17 00:00:00 2001
 From: solinear <noreply@example.invalid>
 Date: Wed, 16 Dec 2026 12:23:44 +0800
-Subject: [PATCH 40/42] Merge touch mode by hold time, label and star card
+Subject: [PATCH 40/43] Merge touch mode by hold time, label and star card
 
 ---
  app/src/main/java/com/limelight/Game.java     |  1 +

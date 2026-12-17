@@ -1,7 +1,7 @@
 From a43fc2c5e2231de8514492c05d07e4bfd49c07a2 Mon Sep 17 00:00:00 2001
 From: solinear <noreply@example.invalid>
 Date: Tue, 1 Dec 2026 06:35:20 +0800
-Subject: [PATCH 14/42] Solinear: a refresh button on the device list; ask a
+Subject: [PATCH 14/43] Solinear: a refresh button on the device list; ask a
  known PC directly even while Tailscale still calls it offline
 
 ---
