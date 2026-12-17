@@ -221,7 +221,7 @@ type Guest struct {
 }
 
 // policy decides who may reach what on a host. Owner: everything. A listed guest: the agent, and the streaming
-// ports (not the server's settings page) while admitted. Anyone else: nothing.
+// ports (not the server's settings page) while admitted. Anyone else: only a try at the pairing code (allowCall).
 type policy struct {
 	mu     sync.Mutex
 	owner  string
@@ -267,6 +267,17 @@ func (p *policy) guest(login string, now time.Time) *Guest {
 
 func (p *policy) allowAgent(login string, now time.Time) bool {
 	return p.isOwner(login) || p.guest(login, now) != nil
+}
+
+// allowCall is the agent's gate. Any other signed-in account that reaches this host (so the owner shared the machine
+// with it) may try a pairing code, the host app checks it, and nothing else.
+func (p *policy) allowCall(login, method, path string, now time.Time) bool {
+	if p.allowAgent(login, now) {
+		return true
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.owner != "" && login != "" && method == http.MethodPost && path == "/pair-code"
 }
 
 func (p *policy) allowStream(login string, now time.Time) bool {
@@ -444,10 +455,11 @@ func (a *app) lookup(ip string) (string, string) {
 	return res.UserProfile.LoginName, device
 }
 
-// agentGate lets only the owner and listed guests reach the agent; the agent then decides by role.
+// agentGate lets only the owner and listed guests reach the agent (and anyone signed in try a pairing code); the
+// agent then decides by role.
 func (a *app) agentGate(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !a.pol.allowAgent(a.loginOf(r.RemoteAddr), time.Now()) {
+		if !a.pol.allowCall(a.loginOf(r.RemoteAddr), r.Method, r.URL.Path, time.Now()) {
 			writeJSON(w, 403, map[string]any{"error": "This device is signed in to a different account."})
 			return
 		}

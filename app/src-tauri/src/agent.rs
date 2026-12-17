@@ -4,6 +4,7 @@
 //! listens on loopback only and learns the caller's login and device from the helper's headers, trusted only
 //! with the per-run secret.
 use crate::guests::{self, Guest};
+use crate::paircode::Outcome;
 use crate::approve::Approvals;
 use serde_json::{json, Value};
 use std::io::Read;
@@ -89,6 +90,11 @@ pub trait Hooks: Send + Sync {
     fn guest_session(&self, _g: &Guest, _client: &str) {}
     /// A guest's stuck pairing is cleared (never while someone streams).
     fn guest_cancel(&self) {}
+    /// One try of this PC's pairing code by another account (paircode.rs); `password` None only asks whether the
+    /// code is this PC's. Joined = the caller is a guest from now on.
+    fn pair_code(&self, _login: &str, _device: &str, _code: &str, _password: Option<&str>) -> Outcome {
+        Outcome::NoMatch
+    }
 }
 
 /// Requests are small, but an `act` batch with typed text can pass 4 KB.
@@ -170,6 +176,25 @@ impl Agent {
     pub fn handle(&self, method: &str, path: &str, peer: &str, login: Option<&str>, device: Option<&str>, body: &[u8]) -> (u16, Value) {
         if method == "GET" && path == "/info" {
             return (200, self.hooks.info());
+        }
+        // a pairing code: the one call open to an account that is not a guest yet (the helper lets only this path through)
+        if method == "POST" && path == "/pair-code" {
+            let Some(login) = login else {
+                return err(403, "This device is signed in to a different account.");
+            };
+            if self.owner.is_empty() || login.eq_ignore_ascii_case(&self.owner) {
+                return err(403, "That is your own account: your devices need no code.");
+            }
+            let Some(b) = Some(body).filter(|b| b.len() <= MAX_BODY).and_then(|b| serde_json::from_slice::<Value>(b).ok()) else {
+                return err(400, "bad json");
+            };
+            return match self.hooks.pair_code(login, device.unwrap_or("device"), b["code"].as_str().unwrap_or(""), b["password"].as_str()) {
+                Outcome::NoMatch => err(404, "no match"),
+                Outcome::Match => (200, json!({"match": true})),
+                Outcome::Joined => (200, json!({"status": true})),
+                Outcome::Wrong { left } => (401, json!({"error": "wrong password", "left": left})),
+                Outcome::Locked { minutes, fresh } => (429, json!({"error": "locked", "minutes": minutes, "fresh": fresh})),
+            };
         }
         // /agent/events is a long poll; GET carries id and since in the query, POST in the body
         let (path, query) = path.split_once('?').unwrap_or((path, ""));
@@ -490,6 +515,16 @@ mod tests {
         }
         fn guest_cancel(&self) {
             self.log.lock().unwrap().push("guest-cancel".into());
+        }
+        fn pair_code(&self, login: &str, _device: &str, code: &str, password: Option<&str>) -> Outcome {
+            self.log.lock().unwrap().push(format!("code:{login}:{code}:{}", password.unwrap_or("-")));
+            match (code, password) {
+                ("482913", None) => Outcome::Match,
+                ("482913", Some("hunter22")) => Outcome::Joined,
+                ("482913", Some("locked")) => Outcome::Locked { minutes: 15, fresh: true },
+                ("482913", Some(_)) => Outcome::Wrong { left: 4 },
+                _ => Outcome::NoMatch,
+            }
         }
     }
 
@@ -865,6 +900,28 @@ mod tests {
         t.who(Some("stranger@z.com")); // a guest is listed, but this is not them
         assert_eq!(t.post("/session", json!({})).0, 403);
         assert!(t.log().is_empty());
+    }
+
+    #[test]
+    fn a_pairing_code_is_the_one_call_open_to_a_stranger_and_never_to_the_owner() {
+        let t = T::new();
+        assert_eq!(t.post("/pair-code", json!({"code": "482913", "password": "hunter22"})).0, 403); // the owner's own devices
+        t.who(None);
+        assert_eq!(t.post("/pair-code", json!({"code": "482913"})).0, 403); // nobody Tailscale knows
+        assert!(t.log().is_empty());
+        t.who(Some("stranger@z.com"));
+        assert_eq!(t.post("/pair-code", json!({"code": "111111", "password": "hunter22"})), (404, json!({"error": "no match"})));
+        assert_eq!(t.post("/pair-code", json!({})), (404, json!({"error": "no match"})));
+        assert_eq!(t.post("/pair-code", json!({"code": "482913"})), (200, json!({"match": true})));
+        assert_eq!(t.post("/pair-code", json!({"code": "482913", "password": "nope"})), (401, json!({"error": "wrong password", "left": 4})));
+        assert_eq!(t.post("/pair-code", json!({"code": "482913", "password": "locked"})), (429, json!({"error": "locked", "minutes": 15, "fresh": true})));
+        assert_eq!(t.post("/pair-code", json!({"code": "482913", "password": "hunter22"})), (200, json!({"status": true})));
+        assert_eq!(t.log().len(), 6);
+        // and nothing else opened for them
+        for p in ["/pair-code?x=1", "/pair-code/", "/pair", "/session", "/clip/get"] {
+            assert_ne!(t.post(p, json!({"code": "482913", "password": "hunter22"})).0, 200, "{p}");
+        }
+        assert_eq!(t.log().len(), 6);
     }
 
     #[test]
