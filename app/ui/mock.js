@@ -2,7 +2,7 @@
 (() => {
   const listeners = {};
   let st = { signed_in: false, account: "you@example.com", device_name: "Laptop", is_host: false, can_host: true, mac: false, missing: [], error: null, start_at_login: false };
-  let settings = { quality: "auto", display_mode: "borderless", reverse_scroll: false, match_keys: true, ai_control: false, ai_shell: false, privacy_blackout: false, privacy_lock: false, notify_connect: true, beta_updates: false, language: localStorage.getItem("lang") || "" };
+  let settings = { quality: "auto", display_mode: "borderless", reverse_scroll: false, match_keys: true, ai_control: false, ai_shell: false, privacy_blackout: false, privacy_lock: false, notify_connect: true, beta_updates: false, language: localStorage.getItem("lang") || "", theme: localStorage.getItem("theme") || "" };
   const hosts = [
     { name: "Gaming-PC", ip: "100.64.0.2", os: "windows", online: true, direct: true, ms: 12, path: "Direct · 12 ms", sleep: 1, this_device: true, share: 1,
       screens: [{ id: "\\\\.\\DISPLAY1", name: "Display 1", w: 2560, h: 1440, primary: true }, { id: "\\\\.\\DISPLAY2", name: "Display 2", w: 1920, h: 1080, primary: false }] },
@@ -10,11 +10,21 @@
     { name: "Studio Mac", ip: "100.64.0.3", os: "mac", online: false, wakeable: true, direct: false, ms: null, screens: [{ id: "1", name: "Built-in", w: 3024, h: 1964, primary: true }] },
   ];
   const q = new URLSearchParams(location.search);
+  // sample wallpapers, drawn here (the app shows each own PC's real one); ?nowp: none
+  const svg = (body) => "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 90" preserveAspectRatio="xMidYMid slice">${body}</svg>`);
+  const walls = {
+    "100.64.0.2": svg('<defs><linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2b1b4a"/><stop offset=".55" stop-color="#d9566b"/><stop offset="1" stop-color="#ffb36b"/></linearGradient></defs><rect width="160" height="90" fill="url(#s)"/><circle cx="112" cy="52" r="11" fill="#ffe2a8"/><path d="M0 62 28 40 46 54 70 30 98 58 120 46 160 64V90H0Z" fill="#3a2449"/><path d="M0 74 34 58 62 70 92 56 126 72 160 62V90H0Z" fill="#1d1230"/>'),
+    "100.64.0.4": svg('<defs><radialGradient id="b" cx=".55" cy=".6" r=".7"><stop offset="0" stop-color="#7fc4ff"/><stop offset=".45" stop-color="#2f6fe0"/><stop offset="1" stop-color="#0a1c4a"/></radialGradient></defs><rect width="160" height="90" fill="url(#b)"/><g fill="#bfe3ff" opacity=".55"><ellipse cx="88" cy="56" rx="38" ry="12" transform="rotate(-24 88 56)"/><ellipse cx="88" cy="56" rx="38" ry="10" transform="rotate(18 88 56)" opacity=".7"/></g>'),
+    "100.64.0.3": svg('<defs><linearGradient id="h" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8fc7e8"/><stop offset="1" stop-color="#f3d9b5"/></linearGradient></defs><rect width="160" height="90" fill="url(#h)"/><path d="M0 52C40 36 70 60 110 44S160 42 160 42V90H0Z" fill="#7ea86a"/><path d="M0 66C36 54 80 76 120 60S160 62 160 62V90H0Z" fill="#4f7d4a"/>'),
+    "100.64.0.9": svg('<rect width="160" height="90" fill="#fff"/>'),   // a friend's PC: must never show
+  };
+  if (q.has("white")) walls["100.64.0.2"] = svg('<rect width="160" height="90" fill="#fff"/>');   // the hardest picture for the chips
   const guestMock = { mac: q.has("mac"), guests: [], pending: q.has("ask") ? [{ id: 1, login: "friend@example.com", device: "Pixel 8" }] : [], streaming: null,
     pair: { on: false, ask: true, code: "482913076", link: q.has("link") ? "https://login.tailscale.com/admin/invite/mock" : "", has_password: false, perms: { input: true, clipboard: false, files: false }, expires_in: 86400 } };
   let joined = q.has("shared"), codeTries = 5, sharedIn = 0;   // pair_connect: code 482 913 076, password "hunter22"; ?unshared: that PC shows up on the 3rd try (after the invite's link)
   let mockT = 0;
   let adv = q.has("adv") ? { adv_fps: 60, adv_bitrate: 40, adv_codec: "HEVC" } : {};
+  if (!q.has("nowp")) hosts.forEach((x, i) => (x.wallpaper = "w" + i));
   if (q.has("signedin")) st.signed_in = true;
   if (q.has("empty")) hosts.length = 0;
   if (q.has("mac")) st.mac = true;
@@ -23,6 +33,7 @@
   if (page) addEventListener("load", () => {
     document.querySelector(`.nav[data-page="${page === "advanced" ? "settings" : page}"]`)?.click();
     if (page === "advanced") document.getElementById("advancedBtn").click();
+    document.getElementById("tab-" + q.get("tab"))?.click();   // ?page=settings&tab=stream
   });
   const wait = (ms, v) => new Promise(r => setTimeout(() => r(v), ms));
   const cmds = {
@@ -58,6 +69,8 @@
       return { ok: true, ip: "100.64.0.9", name: "Friend-PC" };
     },
     set_language: () => settings,
+    set_theme: ({ theme }) => (settings = { ...settings, theme }),
+    wallpaper: ({ ip }) => (walls[ip] ? { id: hosts.find((x) => x.ip === ip)?.wallpaper, url: walls[ip] } : null),
     set_beta_updates: ({ enabled }) => (settings = { ...settings, beta_updates: enabled }),
     ai_setup: () => ({ claude: !q.has("noclaude"), config: "{}" }),
     ai_add_claude: async () => { await wait(600); return { new: true }; },
