@@ -82,10 +82,9 @@ def changed_files(root, base):
         raise GateError(f"no merge-base between {base} and HEAD")
     # --no-renames so a file moved out of a risky path still reports its old path.
     names = git(root, "diff", "--name-only", "--no-renames", "-z", mb).split("\0")
-    names += git(root, "ls-files", "--others", "--exclude-standard", "-z").split("\0")
+    # Untracked files are not part of the change (the owner keeps untracked folders, e.g. docs/site): git add a new file to count it.
     # The gate's own reports and the corrections log are bookkeeping, not part of the change.
-    # git lists an untracked nested repo (e.g. another agent's worktree) as "dir/"; it cannot be committed here.
-    return sorted({n for n in names if n and n != CORRECTIONS and not n.endswith("/")
+    return sorted({n for n in names if n and n != CORRECTIONS
                    and not n.startswith(OUT_DIR + "/")})
 
 

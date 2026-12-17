@@ -14,6 +14,8 @@ Before changing anything, and again before you hand off, run:
 It prints the tier (small, normal or risky), the changed files, the features
 touched and whether the change may merge on its own.
 
+Untracked files do not count: `git add` a new file before you run it.
+
 ## 2. Follow the lane for the tier
 
 - **small**: the builder makes the edit and runs `gate.py fast`.
