@@ -1099,7 +1099,10 @@ impl App {
     }
 
     pub fn sign_in(self: &Arc<Self>) -> R {
-        let url = self.net.login_url()?;
+        let url = match self.net.login_url() {
+            Err(e) if e == crate::net::SIGNED_IN => return Ok(json!({"url": null})), // the page refreshes into the app
+            r => r?,
+        };
         open_url(&url);
         Ok(json!({"url": url}))
     }

@@ -5,6 +5,9 @@ use crate::apollo::AGENT_PORT;
 use crate::store;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
+
+/// login_url's error when the helper is already running signed in: sign_in treats it as done, not a failure.
+pub const SIGNED_IN: &str = "Already signed in.";
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
@@ -448,7 +451,7 @@ impl Net for Helper {
     }
     fn login_url(&self) -> Result<String, String> {
         let v = self.ok("POST", "/login", Some(json!({})))?;
-        v["auth_url"].as_str().map(String::from).ok_or("Already signed in.".into())
+        v["auth_url"].as_str().map(String::from).ok_or(SIGNED_IN.into()) // the helper sends no link only when it runs
     }
     fn logout(&self) -> Result<(), String> {
         self.link.replay.lock().unwrap().clear();
