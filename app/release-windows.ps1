@@ -14,7 +14,7 @@ if (-not (Test-Path $Key)) { throw "no update key at $Key" }
 
 if ($Build -eq 0) { # next after what's published on either channel (one sequence), so the updater sees it as newer
     $Build = 1 + ('windows-build', 'windows-beta' | ForEach-Object {
-        $name = gh release view $_ --repo $repo --json name --jq .name 2>$null
+        $name = try { gh release view $_ --repo $repo --json name --jq .name 2>$null } catch { } # no such release yet (Windows PowerShell throws)
         if ($name -match 'build (\d+)\s*$') { [int]$Matches[1] } else { 0 }
     } | Measure-Object -Maximum).Maximum
 }

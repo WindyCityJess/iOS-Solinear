@@ -22,7 +22,7 @@ $pw = (Get-Content -Raw "$Root\keys\password.txt").Trim()
 
 if ($Build -eq 0) { # next after what's published on either channel (one sequence), so the updater sees it as newer
     $Build = 1 + ('android-build', 'android-beta' | ForEach-Object {
-        $name = gh release view $_ --repo $repo --json name --jq .name 2>$null
+        $name = try { gh release view $_ --repo $repo --json name --jq .name 2>$null } catch { } # no such release yet (Windows PowerShell throws)
         if ($name -match 'build (\d+)\s*$') { [int]$Matches[1] } else { 0 }
     } | Measure-Object -Maximum).Maximum
 }
