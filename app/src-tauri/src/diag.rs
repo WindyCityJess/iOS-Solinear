@@ -51,6 +51,29 @@ pub fn heal(app: &App, up: bool) {
     }
 }
 
+/// One 30 s check while hosting: count the checks the server has been down; true = restart it now. Three in a
+/// row (about a minute) lets a slow start finish (the GPU encoder probe alone can take 40 s).
+fn watch_step(misses: &mut u8, host: bool, up: bool) -> bool {
+    *misses = if !host || up { 0 } else { misses.saturating_add(1) };
+    *misses >= 3
+}
+
+/// While hosting, restart a dead streaming server without waiting for someone to connect (it can die right
+/// after an update restarts Solinear). Shares /info's gate: at most one restart per 120 s.
+pub fn watch(app: std::sync::Arc<App>) {
+    std::thread::spawn(move || {
+        let mut misses = 0;
+        loop {
+            std::thread::sleep(Duration::from_secs(30));
+            if watch_step(&mut misses, app.is_host(), stream_up()) && restart_due(&mut st().restarted, Instant::now()) {
+                misses = 0;
+                crate::activity::log("restart", "Solinear", "it had stopped");
+                let _ = app.server_ref().restart();
+            }
+        }
+    });
+}
+
 fn st() -> std::sync::MutexGuard<'static, State> {
     S.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -285,6 +308,18 @@ mod tests {
         assert!(!heal_due(&mut s, true, at(41))); // up again: forget the sighting
         assert!(!heal_due(&mut s, false, at(50)));
         assert!(heal_due(&mut s, false, at(135)));
+    }
+
+    #[test]
+    fn watch_restarts_after_three_down_checks_while_hosting() {
+        let mut m = 0;
+        assert!(!watch_step(&mut m, true, false) && !watch_step(&mut m, true, false));
+        assert!(watch_step(&mut m, true, false)); // a minute down
+        let mut m = 0;
+        for _ in 0..5 { assert!(!watch_step(&mut m, false, false)); } // not hosting: never
+        let mut m = 0;
+        watch_step(&mut m, true, false); watch_step(&mut m, true, false);
+        assert!(!watch_step(&mut m, true, true) && m == 0); // came back: start counting again
     }
 
     #[test]

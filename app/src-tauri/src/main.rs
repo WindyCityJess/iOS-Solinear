@@ -83,6 +83,7 @@ fn main() {
             let h = a.handle().clone();
             instance::serve(lock, move || tray::show_window(&h));
             setup.publish_control();
+            crate::diag::watch(setup.clone());
             let switches = tray::build(a.handle(), setup.clone(), setup.is_host())?;
             let _ = setup.tray.set(switches);
             if background {

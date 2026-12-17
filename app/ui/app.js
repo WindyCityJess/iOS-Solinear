@@ -868,7 +868,7 @@ setInterval(() => { if (S?.is_host) loadGuests(); }, 5000);   // time left, and 
 loadGuests();
 
 // ---------- activity (This PC): what happened on this computer lately ----------
-const ACT = { stream_start: t("actConnected"), stream_end: t("actDisconnected"), guest_allow: t("actGuestAllow"), guest_deny: t("actGuestDeny"), guest_end: t("actGuestEnd"), pair_ok: t("actPairOk"), pair_fail: t("actPairFail"), pair_deny: t("actPairDeny"), pair_lock: t("actPairLock"), file: t("actFile"), link: t("actLink"), peek: t("actPeek"), agent: t("actAgent"), ai: t("actAi"), wake: t("actWake") };
+const ACT = { stream_start: t("actConnected"), stream_end: t("actDisconnected"), guest_allow: t("actGuestAllow"), guest_deny: t("actGuestDeny"), guest_end: t("actGuestEnd"), pair_ok: t("actPairOk"), pair_fail: t("actPairFail"), pair_deny: t("actPairDeny"), pair_lock: t("actPairLock"), file: t("actFile"), link: t("actLink"), peek: t("actPeek"), agent: t("actAgent"), ai: t("actAi"), wake: t("actWake"), restart: t("actRestart") };
 const ago = (at) => { const s = Math.max(0, (Date.now() - at) / 1000); return s < 60 ? t("justNow") : s < 3600 ? t("minAgo", Math.floor(s / 60)) : s < 86400 ? t("hAgo", Math.floor(s / 3600)) : t("dAgo", Math.floor(s / 86400)); };
 async function loadActivity() {
   try {
