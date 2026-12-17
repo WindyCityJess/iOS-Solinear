@@ -6,9 +6,11 @@
 
 **Game-grade remote desktop for your own devices. Free, open source, and no servers of ours in the way.**
 
-**English** · [繁體中文](README.zh-TW.md)
+**English** · [繁體中文](README.zh-TW.md) · [solinear.stream](https://www.solinear.stream)
 
-<img src="docs/images/devices.png" width="760" alt="Solinear's device list: a Windows PC ready to play and a Mac that's asleep with a Wake button">
+**[Download the latest release](../../releases/latest)** for Windows, Mac and Android
+
+<img src="docs/images/devices.png" width="760" alt="Solinear's device list in the dark theme: each PC's card shows its own wallpaper, with a Play button, the connection type and the delay">
 
 </div>
 
@@ -34,21 +36,23 @@ Solinear puts **Moonlight**, **Sunshine/Apollo** and **Tailscale** together into
 - **One-click connect.** Your devices find each other through your Tailscale account. Pairing happens automatically, and only devices signed in to *your* account can connect.
 - **Works anywhere.** At home, from work or on mobile data. Connections go directly device to device whenever possible.
 - **Zero servers of ours.** No relay, no account database, no telemetry. The only outside service is Tailscale's coordination, under your own account.
+- **Your PCs, at a glance.** Each device card shows that PC's own wallpaper (only to you), how it's connected and the delay. Light and dark themes, or follow the system.
 - **An in-stream toolbar** for fullscreen, gaming mode (captured mouse for 3D games), switching between the host's screens, quality and resolution, and lock / restart / shut down / Task Manager on the host.
 
   <img src="docs/images/toolbar.png" width="244" alt="The in-stream toolbar: screen 1/2, fullscreen, game mode, more">
 
 - **Mac and Windows, both ways.** Stream a Mac from a PC or a PC from a Mac. Keyboard shortcuts carry across, so on a Mac streaming a Windows PC, Cmd+C copies.
-- **Android client** with a ring mouse, its own keyboard bar, and a **game pad you can edit**: move and resize controls, add buttons for any key or mouse button, hold or toggle, an 8-way stick or a mouse stick, and look around in gaming mode.
+- **Android client** with a ring mouse, its own keyboard bar, and a **game pad you can edit**: move and resize controls, add buttons for any key or mouse button, hold or toggle, an 8-way stick or a mouse stick, and look around in gaming mode. Pin a PC to your home screen or Quick Settings to connect, wake, lock or sleep it in one tap.
 - **Clipboard and file sending** between your devices.
 - **Invite a friend.** Let someone else stream your PC as a guest: **This PC → Guests → Invite a friend** copies one message with your Tailscale share link and the PC's 9-digit code. They paste it into **Devices → Connect with a code** (desktop or Android), accept the share, and you press Allow (or give them the password). You choose what guests may do and for how long.
 - **Wake sleeping PCs from anywhere** with an optional [Solinear Waker](#solinear-waker-optional): a small ESP32 stick that stays on your home network and sends Wake-on-LAN when you press **Wake**.
 - **AI control (opt-in).** A built-in MCP server lets an AI agent such as Claude look at and operate your own machines. It's off by default and switched on per machine, with a separate switch for running commands.
+- **Looks after itself.** Updates install themselves (signed, and never mid-stream), **Check for updates** is in Settings, and a host whose streaming server stops restarts it on its own.
 - **Plays nicely with what you have.** Solinear uses its own ports and its own network node, so it doesn't clash with a Tailscale, Moonlight, Sunshine or Apollo you already run.
 
 <p align="center">
-  <img src="docs/images/this-pc.png" width="49%" alt="This PC: let my other devices stream this PC">
-  <img src="docs/images/settings.png" width="49%" alt="Settings">
+  <img src="docs/images/this-pc.png" width="49%" alt="This PC in the dark theme: let my other devices stream this PC, this PC's code and guests">
+  <img src="docs/images/devices-light.png" width="49%" alt="The device list in the light theme">
 </p>
 
 ## How it works
@@ -77,20 +81,20 @@ flowchart LR
 
 ### Windows
 
-1. Download `Solinear_x.y.z_x64_en-US.msi` from [Releases](../../releases) and run it. Later builds update themselves from the [windows-build release](../../releases/tag/windows-build) (signed; never while a stream is running). To get new features early, turn on **Beta updates** in Settings (also on Mac and Android). If SmartScreen warns, click **More info → Run anyway**.
+1. Download `Solinear-windows.msi` from the [latest release](../../releases/latest) and run it. If SmartScreen warns, click **More info → Run anyway**. Later builds update themselves from the [windows-build release](../../releases/tag/windows-build) (signed; never while a stream is running), or press **Settings → Check for updates**. To get new features early, turn on **Beta updates** in Settings (also on Mac and Android).
 2. Open Solinear and click **Sign in with Tailscale**.
 3. On the PC you want to stream **from**, open **This PC** and turn on **Let my other devices stream this PC**.
 4. On the device you want to stream **to**, click **Play** next to that PC.
 
 ### Mac
 
-1. Download `Solinear.dmg` from [Releases](../../releases) and drag Solinear into Applications.
+1. Download `Solinear-mac.zip` from the [latest release](../../releases/latest), unzip it and drag Solinear into Applications. It updates itself from the [mac-build release](../../releases/tag/mac-build).
 2. To stream **from** this Mac, also install Sunshine: `brew install lizardbyte/homebrew/sunshine`.
 3. Open Solinear, sign in, and allow **Screen Recording** and **Accessibility** when macOS asks. Solinear re-asks by itself after an update if macOS forgot them.
 
 ### Android
 
-Download `Solinear.apk` from the [android-build release](../../releases/tag/android-build) and install it. It updates itself from the same release. Android is a client: it streams your PCs and Macs, it can't be streamed.
+Download `Solinear.apk` from the [latest release](../../releases/latest) and install it. It updates itself from the [android-build release](../../releases/tag/android-build). Android is a client: it streams your PCs and Macs, it can't be streamed.
 
 ### Solinear Waker (optional)
 

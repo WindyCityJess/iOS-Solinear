@@ -6,9 +6,11 @@
 
 **給你自己裝置用的遊戲級遠端桌面。免費、開源，中間沒有我們的任何伺服器。**
 
-[English](README.md) · **繁體中文**
+[English](README.md) · **繁體中文** · [solinear.stream](https://www.solinear.stream/zh/)
 
-<img src="docs/images/devices.png" width="760" alt="Solinear 的裝置清單：一台可以直接遊玩的 Windows 電腦，和一台睡眠中、有「喚醒」按鈕的 Mac">
+**[下載最新版本](../../releases/latest)**（Windows、Mac、Android）
+
+<img src="docs/images/devices.png" width="760" alt="深色主題的 Solinear 裝置清單：每張電腦卡片顯示那台電腦自己的桌布，旁邊有播放按鈕、連線方式和延遲">
 
 </div>
 
@@ -34,21 +36,23 @@ Solinear 把 **Moonlight**、**Sunshine/Apollo** 和 **Tailscale** 整合成一�
 - **一鍵連線。** 你的裝置透過你的 Tailscale 帳號找到彼此。配對自動完成，而且只有登入*你*帳號的裝置能連線。
 - **在哪都能用。** 在家、在公司、用行動網路都行。只要可能，連線都是裝置對裝置直連。
 - **我們沒有任何伺服器。** 沒有中繼、沒有帳號資料庫、沒有使用數據回傳。唯一用到的外部服務是 Tailscale 的協調服務，用的是你自己的帳號。
+- **一眼看清你的電腦。** 每張裝置卡片會顯示那台電腦自己的桌布（只有你看得到）、連線方式和延遲。有淺色和深色主題，也可以跟著系統切換。
 - **串流中的工具列**：全螢幕、遊戲模式（為 3D 遊戲鎖定滑鼠）、切換主機的螢幕、畫質和解析度，以及主機的鎖定／重新啟動／關機／工作管理員。
 
   <img src="docs/images/toolbar.png" width="244" alt="串流中的工具列：螢幕 1/2、全螢幕、遊戲模式、更多">
 
 - **Mac 和 Windows 雙向都行。** 用 PC 串流 Mac，或用 Mac 串流 PC 都可以。快捷鍵會自動對應，所以在 Mac 上串流 Windows 電腦時，按 Cmd+C 就是複製。
-- **Android 用戶端**：環形滑鼠、專屬鍵盤列，還有**可以自訂的遊戲手把**：移動和縮放按鍵、新增任何鍵盤按鍵或滑鼠按鍵、按住或切換模式、8 方向搖桿或滑鼠搖桿，以及遊戲模式下用手指轉動視角。
+- **Android 用戶端**：環形滑鼠、專屬鍵盤列，還有**可以自訂的遊戲手把**：移動和縮放按鍵、新增任何鍵盤按鍵或滑鼠按鍵、按住或切換模式、8 方向搖桿或滑鼠搖桿，以及遊戲模式下用手指轉動視角。還可以把電腦釘選到主畫面或快速設定，一鍵連線、喚醒、鎖定或讓它睡眠。
 - **剪貼簿同步與傳送檔案**，在你的裝置之間互傳。
 - **邀請朋友。** 讓別人以訪客身分串流你的電腦：**這台電腦 → 訪客 → 邀請朋友**會複製一則訊息，裡面有你的 Tailscale 共用連結和這台電腦的 9 位數配對碼。對方把訊息貼到**裝置 → 用配對碼連線**（電腦版或 Android），接受共用後，由你按「允許」（或把密碼告訴對方）。訪客能做什麼、能用多久都由你決定。
 - **從任何地方喚醒睡眠中的電腦**：搭配選用的 [Solinear Waker](#solinear-waker選用)，一支放在家裡網路上的小型 ESP32 棒，你按下**喚醒**時它就送出網路喚醒（Wake-on-LAN）訊號。
 - **AI 控制（需自行開啟）。** 內建的 MCP 伺服器讓 Claude 這類 AI 助理能查看並操作你自己的電腦。預設關閉，要每台電腦個別開啟，執行指令另有獨立開關。
+- **自己照顧自己。** 更新會自動安裝（有簽章，而且不會在串流中途更新），設定裡也有**檢查更新**；主機的串流伺服器如果停了，會自己重新啟動。
 - **和你現有的軟體和平共處。** Solinear 使用自己的連接埠和自己的網路節點，不會和你已經在用的 Tailscale、Moonlight、Sunshine 或 Apollo 衝突。
 
 <p align="center">
-  <img src="docs/images/this-pc.png" width="49%" alt="這台電腦：讓我的其他裝置串流這台電腦">
-  <img src="docs/images/settings.png" width="49%" alt="設定">
+  <img src="docs/images/this-pc.png" width="49%" alt="深色主題的「這台電腦」：讓我的其他裝置串流這台電腦、這台電腦的配對碼和訪客">
+  <img src="docs/images/devices-light.png" width="49%" alt="淺色主題的裝置清單">
 </p>
 
 ## 運作方式
@@ -77,20 +81,20 @@ flowchart LR
 
 ### Windows
 
-1. 從 [Releases](../../releases) 下載 `Solinear_x.y.z_x64_en-US.msi` 並執行。如果 SmartScreen 跳出警告，點**其他資訊 → 仍要執行**。
+1. 從[最新版本](../../releases/latest)下載 `Solinear-windows.msi` 並執行。如果 SmartScreen 跳出警告，點**其他資訊 → 仍要執行**。之後的版本會從 [windows-build 發行版](../../releases/tag/windows-build)自動更新（有簽章，不會在串流中途更新），也可以按**設定 → 檢查更新**。
 2. 開啟 Solinear，點 **Sign in with Tailscale** 登入。
 3. 在你想被串流的電腦上，打開 **This PC**，開啟 **Let my other devices stream this PC**。
 4. 在你用來看的裝置上，點那台電腦旁邊的 **Play**。
 
 ### Mac
 
-1. 從 [Releases](../../releases) 下載 `Solinear.dmg`，把 Solinear 拖進「應用程式」。
+1. 從[最新版本](../../releases/latest)下載 `Solinear-mac.zip`，解壓縮後把 Solinear 拖進「應用程式」。它會從 [mac-build 發行版](../../releases/tag/mac-build)自動更新。
 2. 如果要串流**這台** Mac，再安裝 Sunshine：`brew install lizardbyte/homebrew/sunshine`。
 3. 開啟 Solinear 並登入，macOS 詢問時允許**螢幕錄製**和**輔助使用**。更新後如果 macOS 忘了這些權限，Solinear 會自己重新詢問。
 
 ### Android
 
-從 [android-build 發行版](../../releases/tag/android-build)下載 `Solinear.apk` 並安裝，之後它會從同一個發行版自動更新。想搶先試用新功能，可以在設定裡開啟**測試版更新**（Windows 和 Mac 也有）。Android 只當用戶端：它可以串流你的 PC 和 Mac，但不能被串流。
+從[最新版本](../../releases/latest)下載 `Solinear.apk` 並安裝，之後它會從 [android-build 發行版](../../releases/tag/android-build)自動更新。想搶先試用新功能，可以在設定裡開啟**測試版更新**（Windows 和 Mac 也有）。Android 只當用戶端：它可以串流你的 PC 和 Mac，但不能被串流。
 
 ### Solinear Waker（選用）
 
