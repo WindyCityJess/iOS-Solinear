@@ -219,6 +219,34 @@ func TestGuestPolicy(t *testing.T) {
 	}
 }
 
+func TestPairCodeIsTheOnlyPathOpenToOtherAccounts(t *testing.T) {
+	now := time.Unix(1000, 0)
+	var p policy
+	p.set("owner@x.com", []Guest{{Login: "friend@y.com"}, {Login: "old@y.com", Expires: 999}})
+	for _, login := range []string{"stranger@z.com", "old@y.com"} { // unlisted, or a guest whose time is up
+		if !p.allowCall(login, "POST", "/pair-code", now) {
+			t.Errorf("%q: pairing code refused", login)
+		}
+		for _, c := range [][2]string{{"GET", "/pair-code"}, {"POST", "/pair-code/"}, {"POST", "/pair-code/x"}, {"POST", "//pair-code"},
+			{"POST", "/pair"}, {"POST", "/session"}, {"GET", "/info"}, {"POST", "/ai/run"}, {"POST", "/"}} {
+			if p.allowCall(login, c[0], c[1], now) {
+				t.Errorf("%q: %s %s allowed", login, c[0], c[1])
+			}
+		}
+	}
+	if p.allowCall("", "POST", "/pair-code", now) { // nobody Tailscale knows
+		t.Error("empty login allowed")
+	}
+	// the owner and listed guests reach everything as before (the agent refuses the owner's own code)
+	if !p.allowCall("owner@x.com", "POST", "/ai/run", now) || !p.allowCall("friend@y.com", "GET", "/info", now) {
+		t.Error("owner or guest refused")
+	}
+	var q policy // not hosting for anyone
+	if q.allowCall("stranger@z.com", "POST", "/pair-code", now) {
+		t.Error("no owner, still allowed")
+	}
+}
+
 func TestEventRing(t *testing.T) {
 	a := &app{}
 	for i := 0; i < 25; i++ {

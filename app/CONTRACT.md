@@ -110,7 +110,7 @@ Every control request needs `Authorization: Bearer <token>`, else 401. Errors: `
 | `GET /whois?ip=` | `{login: str\|null}` |
 | `GET /ping?ip=` | `{direct: bool, ms: num\|null, relay: str\|null, relay_name: str\|null}` (disco ping, 5s timeout; failure gives `false, null, null, null`; `relay`/`relay_name` as in `/status`, set only when relayed; older helpers omit them) |
 | `POST /host {enabled, owner, agent, secret}` | `{ok: true}`. Enabled: listens on the tailnet on TCP 57984/57989/57990/58010 and UDP 57998/57999/58000/58002, forwarding each to `127.0.0.1:<same port>`; peers whose login is not `owner` (case-insensitive; whois cached 60s per IP) are dropped. Also tailnet TCP 57980 = reverse proxy to `agent` (`host:port`) that deletes incoming `X-Solinear-*` headers and sets `X-Solinear-Login` (caller login, or empty) and `X-Solinear-Secret`. Non-owners are NOT blocked there: the agent decides (403). UDP: one local socket per remote ip:port, 60s idle timeout. `enabled:false` closes everything. Fails (500) if not on the tailnet yet or a port is taken |
-| `POST /guests {guests: [{login, expires, admit}]}` | `{ok: true}`: who from other accounts may reach this host (replaces the list; also kept across `/host`). `expires` unix s (0 = never); `admit` unix s until which the guest may reach the streaming ports (0 = not now). A listed, unexpired guest may reach the agent (TCP 57980); the streaming ports (TCP 57984/57989/58010, UDP) only while `admit` is in the future; never TCP 57990 (the server's settings page, owner only). Everyone else from another account is dropped as before (agent port: 403) |
+| `POST /guests {guests: [{login, expires, admit}]}` | `{ok: true}`: who from other accounts may reach this host (replaces the list; also kept across `/host`). The agent gate (`policy.allowCall`) lets the owner and these guests reach the agent; any other signed-in account gets 403, except exactly `POST /pair-code` (a pairing-code try, see Guests), which is passed on for the host app to judge. `expires` unix s (0 = never); `admit` unix s until which the guest may reach the streaming ports (0 = not now). A listed, unexpired guest may reach the agent (TCP 57980); the streaming ports (TCP 57984/57989/58010, UDP) only while `admit` is in the future; never TCP 57990 (the server's settings page, owner only). Everyone else from another account is dropped as before (agent port: 403) |
 | `POST /connect {ip}` | `{ok: true, id: num}`: client side. Listens on `[::1]` (IPv6 only, so a local Apollo holding the IPv4 ports does not clash) on the same TCP/UDP ports and forwards over the tailnet to `<ip>:<same port>`. Replaces the previous target. Point Moonlight at `[::1]:57989` |
 | `POST /disconnect {id?}` | `{ok: true}`; with `id` (from `/connect`) only if that is still the current one |
 | `POST /netchange {rebind: bool}` | `{ok: true}`: look at the network and for paths again now; `rebind` when the phone moved to another network, not for a new address on the same one |
@@ -258,7 +258,7 @@ Agent endpoints (owner login, like all others):
 MCP: `ai_op` sees `{pending}` and polls `approve_status` (control endpoint, every 2 s, up to 150 s), then returns the result or
 "Denied" / "not approved in 60 s". A fleet call asks once per host (each host holds its own request). `ai_call` adds `from` (this device's name).
 
-## Guests (item 4; guests.rs, agent.rs, apollo.rs, presence.rs)
+## Guests (item 4; guests.rs, paircode.rs, agent.rs, apollo.rs, presence.rs)
 
 The owner shares the host machine with a friend's Tailscale account in Tailscale's own admin console (device
 sharing; Solinear runs no server). Everything else is decided on the host. Config `guests: [{login (lower case),
@@ -271,7 +271,7 @@ Roles in the agent (`Agent::handle`): owner (login = the host's) does everything
 expired, `Hooks::guest`) may call only `guests::allowed`: `POST /pair`, `/cancel`, `/session`, and `/clip/get`,
 `/clip/set` (perm clipboard), `/file/put` (perm files); `GET /info` is open. Everything else is 403 "Guests can't
 do that": `/ai/*` (even with AI control on), run/jobs, `/input` (phone controller), `/action` (lock, sign out,
-restart, shutdown, sleep, update, ...), `/keys`, `/screen`, hot corners. Anyone else: 403 as before. A guest's
+restart, shutdown, sleep, update, ...), `/keys`, `/screen`, hot corners. Anyone else: 403 as before (except `POST /pair-code`, below). A guest's
 `/session` ignores `blackout` and `lock` (the host's own settings apply). `/pair` names the device
 `guest:<login> / <device>` (device = `X-Solinear-Device`), the server's certificate name that carries the guest's
 permissions. A guest's `/cancel` restarts the Windows server only when nobody is streaming.
@@ -295,6 +295,40 @@ helper, certificate unpaired, stream ended). `guest_remove(login)` does the same
 popup names the guest ("<device> (guest <login>) is now streaming this PC"); the host window shows a bar with
 End (`guest_end`: Windows `/api/clients/disconnect`, Mac unpair; admission revoked). Events: `guest-request`,
 `guests-changed`, `guest-stream` ({login, client} | null).
+
+Pairing code (paircode.rs; This PC -> Guests -> "Pairing code", Devices -> "Connect with a code"): instead of the
+owner typing the friend's login, the friend types this PC's 6-digit code and the owner's password. The machine
+must still be shared with their account in Tailscale first (the "Share…" button opens the machines page). Config
+`pair_code: {on (default false), mode ("ask" default | "password"), code, salt, hash, rounds, perms: {input, clipboard, files}, expires_in (s | null,
+default 1 day)}`: the password itself is never stored, only a random salt and SHA-256 iterated `rounds` (100 000)
+times; `guests` answers `pair: {on, ask, code, has_password, perms, expires_in}` (never salt or hash). Commands:
+`pair_code_set(on, ask, input, clipboard, files, expires_in)` (password mode without a password stays off; the UI
+disables the switch until one is saved), `pair_code_password(password)` (6 to 128 characters), `pair_code_new()` (new random
+code; the old one stops working, guests who joined stay, the wrong-try count starts over).
+
+`POST /pair-code {code, password?}` on the host agent: the one call open to an account that is neither owner nor
+guest (the helper's gate lets only this path through). The owner's login and callers without a login get 403.
+Answers: 404 `{error: "no match"}` when the switch is off, no password is set (password mode) or the code is wrong
+(one answer for all three, so nothing about this PC leaks); without `password`, 200 `{match: true, ask}` if the
+code is this PC's; with it (any string in ask mode), 200 `{status: true}` = joined, 401 `{error: "wrong password",
+left}`, 403 `{error: "denied"}`, 429 `{error: "locked", minutes, fresh}`. Mode "ask" ("Ask me each time"): no
+password; the call waits on the same prompt as a guest's connect (`Gate::ask`, `guest-request`, `guest_answer`,
+60 s, no answer = Deny); Allow joins them with `ask: true` (already admitted for this connection, later ones ask
+again), Deny or no answer is 403 and counts like a wrong password, so prompts can't be spammed. 5 wrong passwords
+or refusals (per code, all callers together, in memory) lock the code for 15 minutes; while locked a
+matching code gets 429 and the password is not looked at. Wrong codes are not password failures, but after 20 of
+them in 15 minutes every code is "no match" for the rest of that time. Hashes are compared in constant time.
+Joined = the caller's login is saved as a guest (replacing an entry for the same login) with the defaults
+(`perms`, full on a Mac; `expires` = now + `expires_in`) and `ask: false` (password mode), and pushed to the helper
+before the answer. Activity log: `pair_ok`, `pair_fail` (wrong password), `pair_deny`, `pair_lock`; never the password, never wrong codes.
+
+Guest side: `pair_connect(code, password)` asks every online `shared` peer (never the user's own tailnet) through
+`/peer/<ip>/agent/pair-code`: first the code alone, then code + password only to the PC that answered `match` (an empty password, waiting up
+to 75 s, if it answered `ask`).
+`{ok: true, ip, name}` (the UI then starts a normal guest `play`), or `{ok: false, error, n}` with `error` =
+`digits`, `none` (some PC said no match, or nothing is shared), `closed` (shared PCs exist but none gave a
+pairing-code answer: older Solinear, nobody signed in, unreachable), `password` (that PC needs one and none was
+typed), `wrong` (n tries left), `denied`, `locked`, `wait` (n minutes).
 
 Client side: `hosts` marks `shared: true, owner` and sets `ai_control: false` for machines shared in (so MCP and
 the fleet tools skip them) and lists no sleeping shared PCs; the Devices page has a "Shared with you" section

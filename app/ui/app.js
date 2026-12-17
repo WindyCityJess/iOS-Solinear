@@ -438,7 +438,7 @@ function hostCard(host) {
     if (wake && !error) loadHosts(true);
   };
   paint();
-  return h("div.card.host" + (host.online ? "" : ".off"), { "data-ip": host.share && host.online ? host.ip : null, "data-name": host.name },
+  return h("div.card.host" + (host.online ? "" : ".off"), { "data-ip": host.share && host.online ? host.ip : null, "data-host": host.ip, "data-name": host.name },
     h("div.top", {},
       h("div.os", {}, icon(host.os === "mac" ? "i-mac" : "i-win")),
       h("div.grow", {},
@@ -646,7 +646,81 @@ function paintGuests() {
   $("guestBar").hidden = !g.streaming;
   if (g.streaming) $("guestBarText").textContent = t("guestStreaming", g.streaming.client || t("aDeviceCap"), g.streaming.login, kindName());
   for (const p of g.pending) if (!asked.has(p.id)) { asked.add(p.id); askDialog(p); }
+  paintPair();
 }
+// pairing code: a friend types this PC's code and the password in their Solinear, so nobody types logins here
+const pairBoxes = [["input", t("permInput")], ["clipboard", t("permClip")], ["files", t("permFiles")]].map(([k, label]) => {
+  const i = h("input", { type: "checkbox", onchange: () => savePair() });
+  $("pairPerms").append(h("label.opt", {}, i, label));
+  return [k, i];
+});
+let pairExpiry = 86400;
+$("pairExpiry").append(...EXPIRY.map(([label, secs]) => h("button", { onclick: () => { pairExpiry = secs; savePair(); } }, label)));
+// runs every few seconds: it never touches the password field or its message
+function paintPair() {
+  const p = guestState.pair, mac = guestState.mac;
+  if (!p) return;
+  $("pairOn").setAttribute("aria-checked", String(p.on));
+  $("pairOn").disabled = !p.ask && !p.has_password;
+  [...$("pairMode").children].forEach((b, n) => b.setAttribute("aria-pressed", String(!n === p.ask)));
+  $("pairPwRow").hidden = p.ask;
+  $("pairCode").textContent = p.code.slice(0, 3) + " " + p.code.slice(3);
+  $("pairPw").placeholder = p.has_password ? t("pairPwSet") : t("pairPwNew");
+  $("pairIntro").textContent = mac ? t("guestIntroMac") : t("guestIntro");
+  for (const [k, i] of pairBoxes) { i.checked = mac || p.perms[k]; i.disabled = mac; }
+  pairExpiry = p.expires_in ?? null;
+  [...$("pairExpiry").children].forEach((b, n) => b.setAttribute("aria-pressed", String(EXPIRY[n][1] === pairExpiry)));
+}
+async function pairCall(cmd, args) {
+  try { guestState = await invoke(cmd, args); paintGuests(); return true; } catch (e) { fail(t("errSave", e)); paintPair(); return false; }
+}
+function savePair(on = guestState.pair.on, ask = guestState.pair.ask) {
+  return pairCall("pair_code_set", { on, ask, ...Object.fromEntries(pairBoxes.map(([k, i]) => [k, i.checked])), expires_in: pairExpiry });
+}
+$("pairOn").onclick = () => savePair(!guestState.pair.on);
+$("pairNew").onclick = () => pairCall("pair_code_new");
+[...$("pairMode").children].forEach((b, n) => { b.onclick = () => savePair(undefined, !n); });
+$("pairShare").onclick = () => invoke("open_link", { url: "https://login.tailscale.com/admin/machines" }).catch(() => {});
+$("pairPwSave").onclick = async () => {
+  const pw = $("pairPw").value;
+  if ([...pw].length < 6) { $("pairPwMsg").textContent = t("pairPwShort"); return; }
+  if (await pairCall("pair_code_password", { password: pw })) { $("pairPw").value = ""; $("pairPwMsg").textContent = t("pairSaved"); }
+};
+$("pairPw").onkeydown = (e) => { if (e.key === "Enter") $("pairPwSave").click(); };
+// guest side (Devices): the code finds the PC among those shared with this account, its owner's password lets us in
+$("codeBtn").onclick = () => {
+  const code = h("input.mono", { type: "text", inputmode: "numeric", autocomplete: "off", placeholder: "000 000", maxlength: 7 });
+  code.oninput = () => { const d = code.value.replace(/\D/g, "").slice(0, 6); code.value = d.length > 3 ? d.slice(0, 3) + " " + d.slice(3) : d; };
+  const pw = h("input", { type: "password", autocomplete: "off" });
+  const err = h("p.muted.tiny", { role: "alert" }, "");
+  const close = () => back.remove();
+  const go = h("button.btn", {}, t("btnConnect"));
+  go.onclick = async () => {
+    if (code.value.replace(/\D/g, "").length !== 6) { err.textContent = t("codeDigits"); return; }
+    go.disabled = true; err.textContent = t("codeLooking");
+    let r;
+    try { r = await invoke("pair_connect", { code: code.value, password: pw.value }); } catch (e) { r = { error: "", text: t("errCode", e) }; }
+    go.disabled = false;
+    if (!r.ok) {
+      err.textContent = r.text || t({ digits: "codeDigits", closed: "codeClosed", password: "codeNeedPw", denied: "codeDenied", wrong: "codeWrong", locked: "codeLocked", wait: "codeWait" }[r.error] || "codeNone", r.n);
+      return;
+    }
+    close();
+    // the PC answers us now: its card appears, and connecting is a normal guest connection (once more if it was slow)
+    let btn;
+    for (let i = 0; i < 2 && !btn; i++) { await loadHosts(true); btn = document.querySelector(`.card.host[data-host="${r.ip}"] .bottom .btn`); }
+    toast(t(btn ? "codeJoined" : "codeJoinedLater", r.name));
+    btn?.click();
+  };
+  const back = h("div.modal", {}, h("div.dlg", { role: "dialog", "aria-label": t("codeTitle"), onkeydown: (e) => { if (e.key === "Enter" && !go.disabled) go.click(); } },
+    h("p", {}, h("b", {}, t("codeTitle"))),
+    h("p.muted.small", {}, t("codeIntro")),
+    h("label.fld", {}, t("codeLabel"), code), h("label.fld", {}, t("codePwOpt"), pw),
+    err,
+    h("div.row", {}, Object.assign(h("button.btn-line", {}, t("cancel")), { onclick: close }), go)));
+  back.onclick = (e) => e.target === back && close();
+  openDlg(back);
+};
 async function loadGuests() {
   try { guestState = await invoke("guests"); paintGuests(); } catch (e) { /* not hosting: nothing to show */ }
 }
@@ -718,7 +792,7 @@ setInterval(() => { if (S?.is_host) loadGuests(); }, 5000);   // time left, and 
 loadGuests();
 
 // ---------- activity (This PC): what happened on this computer lately ----------
-const ACT = { stream_start: t("actConnected"), stream_end: t("actDisconnected"), guest_allow: t("actGuestAllow"), guest_deny: t("actGuestDeny"), guest_end: t("actGuestEnd"), file: t("actFile"), link: t("actLink"), peek: t("actPeek"), agent: t("actAgent"), ai: t("actAi"), wake: t("actWake") };
+const ACT = { stream_start: t("actConnected"), stream_end: t("actDisconnected"), guest_allow: t("actGuestAllow"), guest_deny: t("actGuestDeny"), guest_end: t("actGuestEnd"), pair_ok: t("actPairOk"), pair_fail: t("actPairFail"), pair_deny: t("actPairDeny"), pair_lock: t("actPairLock"), file: t("actFile"), link: t("actLink"), peek: t("actPeek"), agent: t("actAgent"), ai: t("actAi"), wake: t("actWake") };
 const ago = (at) => { const s = Math.max(0, (Date.now() - at) / 1000); return s < 60 ? t("justNow") : s < 3600 ? t("minAgo", Math.floor(s / 60)) : s < 86400 ? t("hAgo", Math.floor(s / 3600)) : t("dAgo", Math.floor(s / 86400)); };
 async function loadActivity() {
   try {

@@ -93,7 +93,8 @@
     <section class="page" id="page-devices">
       <header class="head">
         <div><div class="mono kicker" data-i18n="kDevices">01 // YOUR DEVICES</div><h1 class="dot" data-i18n="devicesTitle">DEVICES</h1></div>
-        <button class="btn-line mono" id="scanBtn"><svg><use href="#i-refresh"/></svg><span data-i18n="refreshCaps">REFRESH</span></button>
+        <div class="linkrow"><button class="btn-line mono" id="codeBtn" data-i18n="codeBtnCaps">CONNECT WITH A CODE</button>
+          <button class="btn-line mono" id="scanBtn"><svg><use href="#i-refresh"/></svg><span data-i18n="refreshCaps">REFRESH</span></button></div>
       </header>
       <div id="hosts" class="grid" aria-live="polite"></div>
     </section>
@@ -142,6 +143,21 @@
         </div>
         <div id="guestList"></div>
         <p class="mono tiny" id="guestMacNote" hidden data-i18n="guestMacNote">A Mac can't limit a guest: every guest here has full control while they stream.</p>
+        <div class="mono label sec pair-h" data-i18n="pairCaps">PAIRING CODE</div>
+        <div class="row"><div><div id="l_pc" data-i18n="pairSwitch">Let people in with a code</div><div class="small muted" data-i18n="pairSwitchDesc">Only accounts you shared this PC with can try.</div></div>
+          <button class="switch" id="pairOn" role="switch" aria-checked="false" aria-labelledby="l_pc" disabled></button></div>
+        <div class="row line"><div><div data-i18n="pairCode">This PC's code</div><div class="small muted" data-i18n="pairCodeDesc">A new code makes the old one stop working. Guests who already joined keep access.</div></div>
+          <div class="linkrow pair-code"><b class="mono" id="pairCode"></b><button class="btn-line" id="pairNew" data-i18n="pairNew">New code</button></div></div>
+        <div class="row line"><div><div data-i18n="pairMode">How they get in</div><div class="small muted" data-i18n="pairModeDesc">Ask me each time: you press Allow or Deny here, no password needed. Password: whoever has it gets in without asking.</div></div>
+          <div class="seg sm" id="pairMode" role="group" aria-label="How they get in" data-i18n-aria="pairMode"><button data-i18n="pairModeAsk">Ask me each time</button><button data-i18n="pairPw">Password</button></div></div>
+        <div class="row line" id="pairPwRow" hidden><div class="grow"><label for="pairPw" data-i18n="pairPw">Password</label><div class="small muted" data-i18n="pairPwDesc">At least 6 characters. The switch works once a password is saved. Only a scrambled form of it is kept on this PC.</div>
+          <div class="linkrow" style="margin-top:8px"><input type="password" id="pairPw" autocomplete="new-password" maxlength="128"><button class="btn-line" id="pairPwSave" data-i18n="pairPwSave">Save</button></div>
+          <p class="mono tiny" id="pairPwMsg" role="status"></p></div></div>
+        <div class="row line"><div class="grow"><div data-i18n="pairDefaults">People who join with the code</div><div class="small muted" id="pairIntro"></div>
+          <div id="pairPerms"></div>
+          <p class="muted tiny" data-i18n="accessLasts">Access lasts</p><div class="seg sm" id="pairExpiry" role="group" aria-label="Access lasts" data-i18n-aria="accessLasts"></div></div></div>
+        <div class="row line"><div><div data-i18n="pairShareTitle">Share this PC with your friend</div><div class="small muted" data-i18n="pairShareDesc">Opens Tailscale's page: press Share next to this PC and send the link. Once per friend.</div></div>
+          <button class="btn-line" id="pairShare" data-i18n="pairShare">Share…</button></div>
       </div>
       <div class="card pad">
         <div class="mono label sec" data-i18n="privacy">PRIVACY</div>
