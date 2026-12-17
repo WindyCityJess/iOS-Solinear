@@ -11,7 +11,8 @@
         "app/src-tauri/src/activity.rs: let text = std::fs::read_to_string(path).unwrap_or_default();",
         "app/src-tauri/src/activity.rs: std::fs::read_to_string(path).unwrap_or_default().lines()",
         "app/src-tauri/src/net.rs: let v: Value = serde_json::from_str(&std::fs::read_to_string(file).ok()?).ok()?;",
-        "app/src-tauri/src/store.rs: std::fs::read_to_string(data_dir().join(\"config.json\")).ok()"
+        "app/src-tauri/src/store.rs: std::fs::read_to_string(data_dir().join(\"config.json\")).ok()",
+        "app/src-tauri/src/wallpaper.rs: let id = std::fs::read_to_string(file(dir, ip, \"id\")?).ok()?;"
       ]
     },
     {
