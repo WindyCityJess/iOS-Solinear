@@ -754,7 +754,11 @@ func (a *app) routes() http.Handler {
 	mux.HandleFunc("POST /login", func(w http.ResponseWriter, r *http.Request) {
 		var authURL any
 		st, err := a.lc.Status(r.Context())
-		if err == nil && st.BackendState != "Running" {
+		if err == nil && st.BackendState == "Running" {
+			reply(w, map[string]any{"auth_url": nil, "running": true}, nil)
+			return
+		}
+		if err == nil {
 			if st.AuthURL == "" { // after /logout tsnet won't start a login by itself
 				err = a.lc.StartLoginInteractive(r.Context())
 			}
@@ -764,6 +768,13 @@ func (a *app) routes() http.Handler {
 					break
 				}
 				time.Sleep(250 * time.Millisecond)
+			}
+		}
+		if err == nil && authURL == nil { // no link came: say why instead of looking signed in
+			if st.BackendState == "NeedsMachineAuth" {
+				err = errors.New("This device is waiting for approval: open Machines in your Tailscale admin console and approve it.")
+			} else {
+				err = errors.New("Tailscale didn't send a sign-in link. Check your internet connection (or a firewall blocking Tailscale) and try again.")
 			}
 		}
 		reply(w, map[string]any{"auth_url": authURL}, err)
