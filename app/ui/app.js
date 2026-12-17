@@ -663,6 +663,7 @@ const pairBoxes = [["input", t("permInput")], ["clipboard", t("permClip")], ["fi
 let pairExpiry = 86400;
 $("pairExpiry").append(...EXPIRY.map(([label, secs]) => h("button", { onclick: () => { pairExpiry = secs; savePair(); } }, label)));
 // runs every few seconds: it never touches the password field or its message
+const fmtCode = (s) => s.replace(/\D/g, "").slice(0, 9).replace(/(\d{3})(?=\d)/g, "$1 ");  // "482 913 076"
 function paintPair() {
   const p = guestState.pair, mac = guestState.mac;
   if (!p) return;
@@ -670,7 +671,9 @@ function paintPair() {
   $("pairOn").disabled = !p.ask && !p.has_password;
   [...$("pairMode").children].forEach((b, n) => b.setAttribute("aria-pressed", String(!n === p.ask)));
   $("pairPwRow").hidden = p.ask;
-  $("pairCode").textContent = p.code.slice(0, 3) + " " + p.code.slice(3);
+  $("pairCode").textContent = fmtCode(p.code);
+  if (document.activeElement !== $("pairLink")) $("pairLink").value = p.link;
+  $("pairInvite").disabled = !p.on || !p.link;
   $("pairPw").placeholder = p.has_password ? t("pairPwSet") : t("pairPwNew");
   $("pairIntro").textContent = mac ? t("guestIntroMac") : t("guestIntro");
   for (const [k, i] of pairBoxes) { i.checked = mac || p.perms[k]; i.disabled = mac; }
@@ -693,19 +696,51 @@ $("pairPwSave").onclick = async () => {
   if (await pairCall("pair_code_password", { password: pw })) { $("pairPw").value = ""; $("pairPwMsg").textContent = t("pairSaved"); }
 };
 $("pairPw").onkeydown = (e) => { if (e.key === "Enter") $("pairPwSave").click(); };
+$("pairLinkSave").onclick = async () => {
+  try { guestState = await invoke("pair_code_link", { link: $("pairLink").value }); paintGuests(); $("pairLinkMsg").textContent = t("pairSaved"); }
+  catch { $("pairLinkMsg").textContent = t("pairLinkBad"); }
+};
+$("pairLink").onkeydown = (e) => { if (e.key === "Enter") $("pairLinkSave").click(); };
+$("pairInvite").onclick = async () => {
+  const p = guestState.pair;
+  try { await navigator.clipboard.writeText(t("inviteMsg", p.link, fmtCode(p.code)) + (p.ask ? "" : "\n" + t("inviteMsgPw"))); toast(t("inviteCopied")); } catch (e) { fail(t("errCopy", e)); }
+};
 // guest side (Devices): the code finds the PC among those shared with this account, its owner's password lets us in
 $("codeBtn").onclick = () => {
-  const code = h("input.mono", { type: "text", inputmode: "numeric", autocomplete: "off", placeholder: "000 000", maxlength: 7 });
-  code.oninput = () => { const d = code.value.replace(/\D/g, "").slice(0, 6); code.value = d.length > 3 ? d.slice(0, 3) + " " + d.slice(3) : d; };
+  const code = h("input.mono", { type: "text", inputmode: "numeric", autocomplete: "off", placeholder: "000 000 000", maxlength: 11 });
+  code.oninput = () => { code.value = fmtCode(code.value); };
+  // a pasted invite (or the clipboard, with no text): its code goes into the field, its share link is kept for Connect
+  let link = "";
+  const invite = async (text) => {
+    try {
+      const r = await invoke("pair_invite", { text });
+      if (r.code) code.value = fmtCode(r.code);
+      if (r.link) link = r.link;
+      err.textContent = r.code || r.link ? "" : t("codeNoInvite");
+    } catch (e) { err.textContent = t("errCode", e); }
+  };
+  code.onpaste = (e) => { e.preventDefault(); invite(e.clipboardData.getData("text")); };
+  const paste = Object.assign(h("button.btn-line", { onkeydown: (e) => e.stopPropagation() }, t("codePaste")), { onclick: () => invite(null) });  // Enter on it pastes, not connects
   const pw = h("input", { type: "password", autocomplete: "off" });
   const err = h("p.muted.tiny", { role: "alert" }, "");
   const close = () => back.remove();
   const go = h("button.btn", {}, t("btnConnect"));
   go.onclick = async () => {
-    if (code.value.replace(/\D/g, "").length !== 6) { err.textContent = t("codeDigits"); return; }
+    if (code.value.replace(/\D/g, "").length !== 9) { err.textContent = t("codeDigits"); return; }
     go.disabled = true; err.textContent = t("codeLooking");
+    const args = { code: code.value, password: pw.value, skip: [] }, until = Date.now() + 180000;
     let r;
-    try { r = await invoke("pair_connect", { code: code.value, password: pw.value }); } catch (e) { r = { error: "", text: t("errCode", e) }; }
+    for (let opened = false; ; ) {
+      try { r = await invoke("pair_connect", args); } catch (e) { r = { error: "", text: t("errCode", e) }; }
+      if (!back.isConnected) return;   // cancelled: stop looking
+      // no PC shared with us has the code yet: the invite's link shares it, so open that and look again until it shows up
+      if (!link || !["none", "closed"].includes(r.error) || Date.now() > until) break;
+      if (!opened) { opened = true; invoke("open_link", { url: link }).catch(() => {}); }
+      err.textContent = t("codeAccept");
+      args.skip = r.no || [];
+      await new Promise((f) => setTimeout(f, 3000));
+      if (!back.isConnected) return;
+    }
     go.disabled = false;
     if (!r.ok) {
       err.textContent = r.text || t({ digits: "codeDigits", closed: "codeClosed", password: "codeNeedPw", denied: "codeDenied", wrong: "codeWrong", locked: "codeLocked", wait: "codeWait" }[r.error] || "codeNone", r.n);
@@ -721,7 +756,7 @@ $("codeBtn").onclick = () => {
   const back = h("div.modal", {}, h("div.dlg", { role: "dialog", "aria-label": t("codeTitle"), onkeydown: (e) => { if (e.key === "Enter" && !go.disabled) go.click(); } },
     h("p", {}, h("b", {}, t("codeTitle"))),
     h("p.muted.small", {}, t("codeIntro")),
-    h("label.fld", {}, t("codeLabel"), code), h("label.fld", {}, t("codePwOpt"), pw),
+    h("label.fld", {}, t("codeLabel"), code), h("div.linkrow", { style: "margin-top:8px" }, paste), h("label.fld", {}, t("codePwOpt"), pw),
     err,
     h("div.row", {}, Object.assign(h("button.btn-line", {}, t("cancel")), { onclick: close }), go)));
   back.onclick = (e) => e.target === back && close();

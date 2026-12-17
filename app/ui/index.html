@@ -158,6 +158,11 @@
           <p class="muted tiny" data-i18n="accessLasts">Access lasts</p><div class="seg sm" id="pairExpiry" role="group" aria-label="Access lasts" data-i18n-aria="accessLasts"></div></div></div>
         <div class="row line"><div><div data-i18n="pairShareTitle">Share this PC with your friend</div><div class="small muted" data-i18n="pairShareDesc">Opens Tailscale's page: press Share next to this PC and send the link. Once per friend.</div></div>
           <button class="btn-line" id="pairShare" data-i18n="pairShare">Share…</button></div>
+        <div class="row line"><div class="grow"><label for="pairLink" data-i18n="pairLink">Share link</label><div class="small muted" data-i18n="pairLinkDesc">Create a reusable link on Tailscale's page and paste it here. It only lets people try your code.</div>
+          <div class="linkrow" style="margin-top:8px"><input type="url" id="pairLink" autocomplete="off" maxlength="300" placeholder="https://login.tailscale.com/…"><button class="btn-line" id="pairLinkSave" data-i18n="pairPwSave">Save</button></div>
+          <p class="mono tiny" id="pairLinkMsg" role="status"></p></div></div>
+        <div class="row line"><div><div data-i18n="pairInvite">Invite a friend</div><div class="small muted" data-i18n="pairInviteDesc">Copies a message with your share link and this PC's code. Needs the switch on and a saved link.</div></div>
+          <button class="btn-line" id="pairInvite" data-i18n="pairInvite" disabled>Invite a friend</button></div>
       </div>
       <div class="card pad">
         <div class="mono label sec" data-i18n="privacy">PRIVACY</div>

@@ -306,14 +306,25 @@ End (`guest_end`: Windows `/api/clients/disconnect`, Mac unpair; admission revok
 `guests-changed`, `guest-stream` ({login, client} | null).
 
 Pairing code (paircode.rs; This PC -> Guests -> "Pairing code", Devices -> "Connect with a code"): instead of the
-owner typing the friend's login, the friend types this PC's 6-digit code and the owner's password. The machine
+owner typing the friend's login, the friend types this PC's 9-digit code (shown "482 913 076") and the owner's password. The machine
 must still be shared with their account in Tailscale first (the "Share…" button opens the machines page). Config
-`pair_code: {on (default false), mode ("ask" default | "password"), code, salt, hash, rounds, perms: {input, clipboard, files}, expires_in (s | null,
+`pair_code: {on (default false), mode ("ask" default | "password"), code, link, salt, hash, rounds, perms: {input, clipboard, files}, expires_in (s | null,
 default 1 day)}`: the password itself is never stored, only a random salt and SHA-256 iterated `rounds` (100 000)
-times; `guests` answers `pair: {on, ask, code, has_password, perms, expires_in}` (never salt or hash). Commands:
+times; a saved `code` that is not 9 digits (the 6-digit ones of older versions) is dropped on load and `guests` makes a new one;
+`guests` answers `pair: {on, ask, code, link, has_password, perms, expires_in}` (never salt or hash). Commands:
 `pair_code_set(on, ask, input, clipboard, files, expires_in)` (password mode without a password stays off; the UI
 disables the switch until one is saved), `pair_code_password(password)` (6 to 128 characters), `pair_code_new()` (new random
-code; the old one stops working, guests who joined stay, the wrong-try count starts over).
+code; the old one stops working, guests who joined stay, the wrong-try count starts over),
+`pair_code_link(link)` (the owner's one reusable Tailscale share link, "" clears it).
+
+Invite a friend: a share link is `https://login.tailscale.com/<path>`, exactly that scheme and host, at most 300
+characters, path of `A-Z a-z 0-9 / - _ . ~ ? = & % +` (`paircode::invite_link`; checked when saved, loaded, parsed
+and opened). With the switch on and a link saved, "Invite a friend" copies (in the UI's language):
+`Stream my PC with Solinear:\n1. Open {link} and accept\n2. In Solinear: Devices → Connect with a code → {code}`
+plus the line `I'll tell you the password.` in password mode. `pair_invite(text | null)` (null = the clipboard)
+answers `{code, link}` (each may be null) from such a message, a bare code or a bare link: the first valid share
+link, and 9 digits on one line (spaces allowed) outside any URL. `open_link` also opens a valid share link, nothing
+else from a pasted text.
 
 `POST /pair-code {code, password?}` on the host agent: the one call open to an account that is neither owner nor
 guest (the helper's gate lets only this path through). The owner's login and callers without a login get 403.
@@ -331,13 +342,17 @@ Joined = the caller's login is saved as a guest (replacing an entry for the same
 (`perms`, full on a Mac; `expires` = now + `expires_in`) and `ask: false` (password mode), and pushed to the helper
 before the answer. Activity log: `pair_ok`, `pair_fail` (wrong password), `pair_deny`, `pair_lock`; never the password, never wrong codes.
 
-Guest side: `pair_connect(code, password)` asks every online `shared` peer (never the user's own tailnet) through
+Guest side: `pair_connect(code, password, skip)` asks every online `shared` peer (never the user's own tailnet) through
 `/peer/<ip>/agent/pair-code`: first the code alone, then code + password only to the PC that answered `match` (an empty password, waiting up
 to 75 s, if it answered `ask`).
 `{ok: true, ip, name}` (the UI then starts a normal guest `play`), or `{ok: false, error, n}` with `error` =
 `digits`, `none` (some PC said no match, or nothing is shared), `closed` (shared PCs exist but none gave a
 pairing-code answer: older Solinear, nobody signed in, unreachable), `password` (that PC needs one and none was
-typed), `wrong` (n tries left), `denied`, `locked`, `wait` (n minutes).
+typed), `wrong` (n tries left), `denied`, `locked`, `wait` (n minutes). `none` and `closed` carry `no`: the IPs that
+said "no match". With a link from an invite and `none` / `closed`, the dialog opens the link once ("Accept the
+share in your browser, then come back."), then calls again every 3 s for up to 3 minutes with `skip` = that `no`
+(a PC is asked a wrong code once, not 60 times: 20 wrong codes silence its code), and goes on as usual as soon as
+a PC matches; any other answer, or Cancel, stops it. The phone does the same (PairCode.java, DevicesActivity).
 
 Client side: `hosts` marks `shared: true, owner` and sets `ai_control: false` for machines shared in (so MCP and
 the fleet tools skip them) and lists no sleeping shared PCs; the Devices page has a "Shared with you" section

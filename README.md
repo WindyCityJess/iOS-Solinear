@@ -41,6 +41,7 @@ Solinear puts **Moonlight**, **Sunshine/Apollo** and **Tailscale** together into
 - **Mac and Windows, both ways.** Stream a Mac from a PC or a PC from a Mac. Keyboard shortcuts carry across, so on a Mac streaming a Windows PC, Cmd+C copies.
 - **Android client** with a ring mouse, its own keyboard bar, and a **game pad you can edit**: move and resize controls, add buttons for any key or mouse button, hold or toggle, an 8-way stick or a mouse stick, and look around in gaming mode.
 - **Clipboard and file sending** between your devices.
+- **Invite a friend.** Let someone else stream your PC as a guest: **This PC → Guests → Invite a friend** copies one message with your Tailscale share link and the PC's 9-digit code. They paste it into **Devices → Connect with a code** (desktop or Android), accept the share, and you press Allow (or give them the password). You choose what guests may do and for how long.
 - **Wake sleeping PCs from anywhere** with an optional [Solinear Waker](#solinear-waker-optional): a small ESP32 stick that stays on your home network and sends Wake-on-LAN when you press **Wake**.
 - **AI control (opt-in).** A built-in MCP server lets an AI agent such as Claude look at and operate your own machines. It's off by default and switched on per machine, with a separate switch for running commands.
 - **Plays nicely with what you have.** Solinear uses its own ports and its own network node, so it doesn't clash with a Tailscale, Moonlight, Sunshine or Apollo you already run.
@@ -128,7 +129,7 @@ The design notes are in [app/CONTRACT.md](app/CONTRACT.md).
 
 - Solinear runs **no servers**. Nothing about your devices or sessions is sent to us.
 - Your devices connect over your own Tailscale tailnet. Tailscale's coordination service sees which of your devices exist (as with any Tailscale setup); the stream itself is end-to-end encrypted by WireGuard and goes directly between devices whenever possible.
-- Hosts only pair with devices signed in to the same account.
+- Hosts only pair with devices signed in to the same account, or with a guest you invited (your share link, the PC's code, and your Allow or password).
 
 ## Status
 
