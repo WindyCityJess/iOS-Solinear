@@ -1,0 +1,35 @@
+name: gate
+on:
+  pull_request:
+  push:  # lanes are merged locally without pull requests, so pushes are checked too
+    branches: [rust-rewrite, beta, "lane/**"]
+
+jobs:
+  fast:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # the gate needs the base branch history to find the merge-base
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: app/helper/go.mod
+          cache-dependency-path: app/helper/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: fast gate (pull request)
+        if: github.event_name == 'pull_request'
+        run: python -I .agents/pipeline/gate.py fast --base "origin/${{ github.base_ref }}"
+      - name: fast gate (push, every check)
+        if: github.event_name == 'push'
+        run: python -I .agents/pipeline/gate.py fast --all

@@ -1,0 +1,43 @@
+{
+  "rules": [
+    {
+      "id": "read-fail-is-not-empty",
+      "files": [
+        "app/src-tauri/src/**/*.rs"
+      ],
+      "pattern": "read_to_string\\((?:[^()]|\\([^()]*\\))*\\)\\s*\\.(ok\\(\\)|unwrap_or_default\\(\\)|unwrap_or\\()",
+      "message": "a file that fails to read must not turn into empty data that can be saved back over the real file: return the error and use the default only for NotFound (see ini_to_write in moonlight.rs)",
+      "allow": [
+        "app/src-tauri/src/activity.rs: let text = std::fs::read_to_string(path).unwrap_or_default();",
+        "app/src-tauri/src/activity.rs: std::fs::read_to_string(path).unwrap_or_default().lines()",
+        "app/src-tauri/src/net.rs: let v: Value = serde_json::from_str(&std::fs::read_to_string(file).ok()?).ok()?;",
+        "app/src-tauri/src/store.rs: std::fs::read_to_string(data_dir().join(\"config.json\")).ok()"
+      ]
+    },
+    {
+      "id": "ps-native-null-redirect",
+      "files": [
+        "**/*.ps1"
+      ],
+      "pattern": "^\\s*(gh|git)\\b.*(2|\\*)>\\s*\\$null",
+      "message": "under Windows PowerShell 5.1 with ErrorActionPreference Stop, a native command that writes to stderr with its output sent to $null stops the script: put the call on a `try { ... } catch {}` line and read $LASTEXITCODE",
+      "allow": [
+        "android-patches/release.ps1: gh release view $tag --repo $repo *> $null",
+        "app/release-windows.ps1: gh release view $tag --repo $repo *> $null"
+      ]
+    },
+    {
+      "id": "peer-lookup-fails-closed",
+      "files": [
+        "app/src-tauri/src/**/*.rs"
+      ],
+      "pattern": "peers\\(\\)\\.(ok\\(\\)|unwrap_or)",
+      "message": "a failed peer lookup must not pass a 'shared with me' check: return the lookup error (see agent_target in commands.rs)",
+      "allow": [
+        "app/src-tauri/src/commands.rs: let shared = net.peers().ok().and_then(|ps| ps.into_iter().find(|p| p.ip == ip)).is_some_and(|p| p.shared);",
+        "app/src-tauri/src/commands.rs: if self.net.peers().ok().and_then(|ps| ps.into_iter().find(|p| p.ip == ip)).is_some_and(|p| p.shared) {",
+        "app/src-tauri/src/presence.rs: net.peers().unwrap_or_default().into_iter().filter(|p| p.online && p.name.starts_with(WAKER)).map(|p| p.ip).collect()"
+      ]
+    }
+  ]
+}
