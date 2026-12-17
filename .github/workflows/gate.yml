@@ -1,5 +1,8 @@
 name: gate
-on: pull_request
+on:
+  pull_request:
+  push:  # lanes are merged locally without pull requests, so pushes are checked too
+    branches: [rust-rewrite, beta, "lane/**"]
 
 jobs:
   fast:
@@ -24,5 +27,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: fast gate
+      - name: fast gate (pull request)
+        if: github.event_name == 'pull_request'
         run: python -I .agents/pipeline/gate.py fast --base "origin/${{ github.base_ref }}"
+      - name: fast gate (push, every check)
+        if: github.event_name == 'push'
+        run: python -I .agents/pipeline/gate.py fast --all
