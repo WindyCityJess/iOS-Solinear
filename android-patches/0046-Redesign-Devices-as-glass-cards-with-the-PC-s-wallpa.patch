@@ -1,0 +1,1269 @@
+From 3f5c33136f2ba66f92b59865cbf9cc6d096e936d Mon Sep 17 00:00:00 2001
+From: solinear <noreply@example.invalid>
+Date: Thu, 17 Dec 2026 19:54:09 +0800
+Subject: [PATCH 46/52] Redesign: Devices as glass cards with the PC's
+ wallpaper under a Play heading and an invite bar, a glass tab bar, Settings
+ as glass lists with Theme and the pad presets
+
+---
+ .../java/com/solinear/AdvancedActivity.java   |   3 +-
+ .../java/com/solinear/DevicesActivity.java    | 475 ++++++++++++------
+ .../java/com/solinear/SettingsActivity.java   |  22 +-
+ .../main/java/com/solinear/SettingsPage.java  | 113 +++--
+ app/src/main/java/com/solinear/Tabs.java      |  51 ++
+ app/src/main/res/drawable/sol_sliders.xml     |   6 +
+ .../main/res/values-zh-rTW/sol_strings.xml    |  30 +-
+ app/src/main/res/values/sol_strings.xml       |  30 +-
+ 8 files changed, 504 insertions(+), 226 deletions(-)
+ create mode 100644 app/src/main/java/com/solinear/Tabs.java
+ create mode 100644 app/src/main/res/drawable/sol_sliders.xml
+
+diff --git a/app/src/main/java/com/solinear/AdvancedActivity.java b/app/src/main/java/com/solinear/AdvancedActivity.java
+index f83cad29..65b499cf 100644
+--- a/app/src/main/java/com/solinear/AdvancedActivity.java
++++ b/app/src/main/java/com/solinear/AdvancedActivity.java
+@@ -36,8 +36,7 @@ public class AdvancedActivity extends SettingsPage {
+         row(getString(R.string.sol_reset_defaults), "", () -> {
+             PreferenceConfiguration.resetStreamingSettings(this);
+             moon.edit().remove("list_audio_config").remove("checkbox_host_audio").remove("frame_pacing").apply();
+-            page.removeAllViews();
+-            build();
++            rebuild();
+         });
+     }
+ 
+diff --git a/app/src/main/java/com/solinear/DevicesActivity.java b/app/src/main/java/com/solinear/DevicesActivity.java
+index 316d9b4a..5dfa56cc 100644
+--- a/app/src/main/java/com/solinear/DevicesActivity.java
++++ b/app/src/main/java/com/solinear/DevicesActivity.java
+@@ -67,6 +67,7 @@ public class DevicesActivity extends Activity {
+         boolean shared, header; // a PC another account shared with this one (owner = their login); header = the "Shared with you" row
+         String owner = "";
+         boolean asleep, wakeable; // offline but known; a waker is online to wake it
++        String wp = "";          // /info "wallpaper": its wallpaper's id, if the PC says
+         boolean sleepOk, direct; // host can sleep (/info "sleep":1); path from /status
+         String relay = "";       // relay name from /status, only while relayed
+         JSONArray agents;        // /info "agents" (Agent mode on): [{id, label}]
+@@ -96,7 +97,9 @@ public class DevicesActivity extends Activity {
+     private ArrayAdapter<Device> adapter;
+     private TextView header, emptyText, statusLine, statusAct; // statusAct: Cancel while waiting, ✕ on a result
+     private LinearLayout empty, statusBar;
+-    private Button emptyBtn, codeBtn;
++    private Button emptyBtn;
++    private LinearLayout cards, codeBar;
++    private boolean night, demo; // the theme this screen was built in; debug: sample cards
+     private boolean seenHost; // some computer was listed before: "all off", not "never set up"
+     private Button signIn;
+     // update strip: hidden until the updater has a newer build
+@@ -122,52 +125,37 @@ public class DevicesActivity extends Activity {
+ 
+     @Override
+     protected void onCreate(Bundle b) {
++        Sol.apply(this);
+         super.onCreate(b);
+         lang = Lang.get(this);
++        night = Sol.dark;
+         if (ApproveGuard.wanted(this)) ApproveGuard.set(this, true); // Solinear Guard was on: bring it back
+-        getWindow().setStatusBarColor(Sol.BG);
+-        getWindow().setNavigationBarColor(Sol.BG);
+-        getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Sol.BG));
+         LinearLayout root = new LinearLayout(this);
+         root.setOrientation(LinearLayout.VERTICAL);
+-        int p = Sol.dp(this, 20);
+-        root.setPadding(p, p, p, p);
++        int p = Sol.dp(this, 16);
++        root.setPadding(p, p, p, Sol.dp(this, 150)); // the status strip and the tab bar float over the end
++        root.setClipChildren(false);
++        root.setClipToPadding(false);
++        // takes the first focus, so the code field doesn't open the keyboard at launch
++        root.setFocusableInTouchMode(true);
+ 
+         LinearLayout top = new LinearLayout(this);
+         top.setGravity(Gravity.CENTER_VERTICAL);
+-        ImageView logo = new ImageView(this);
+-        logo.setImageResource(R.drawable.ic_solinear_foreground);
+-        top.addView(logo, new LinearLayout.LayoutParams(Sol.dp(this, 44), Sol.dp(this, 44)));
+-        TextView word = Sol.text(this, "SOLINEAR", 20, Sol.TEXT, true);
+-        word.setLetterSpacing(0.16f);
+-        top.addView(word, new LinearLayout.LayoutParams(0, -2, 1f));
++        top.addView(Sol.kicker(this, getString(R.string.sol_kicker_devices)), new LinearLayout.LayoutParams(0, -2, 1f));
+         TextView refresh = Sol.text(this, "↻", 22, Sol.TEXT, false);
+         refresh.setGravity(Gravity.CENTER);
+         refresh.setContentDescription(getString(R.string.sol_refresh));
+-        refresh.setBackground(Sol.pressable(this, 0, Sol.PRESSED, Sol.LINE));
++        refresh.setBackground(Sol.pressable(this, 0, Sol.PRESSED, 0));
+         refresh.setOnClickListener(v -> {
+             if (working) return;
+             header.setText(R.string.sol_refreshing);
+             bg(this::refresh);
+         });
+-        LinearLayout.LayoutParams rfl = new LinearLayout.LayoutParams(Sol.dp(this, 44), Sol.dp(this, 44));
+-        rfl.leftMargin = Sol.dp(this, 8);
+-        top.addView(refresh, rfl);
+-        TextView gear = Sol.text(this, "⚙", 22, Sol.TEXT, false);
+-        gear.setGravity(Gravity.CENTER);
+-        gear.setContentDescription(getString(R.string.sol_settings));
+-        gear.setBackground(Sol.pressable(this, 0, Sol.PRESSED, Sol.LINE));
+-        gear.setOnClickListener(v -> startActivity(new Intent(this, SettingsActivity.class)));
+-        top.addView(gear, new LinearLayout.LayoutParams(rfl));
++        top.addView(refresh, new LinearLayout.LayoutParams(Sol.dp(this, 44), Sol.dp(this, 44)));
+         root.addView(top);
+-        View rule = new View(this);
+-        rule.setBackgroundColor(Sol.LINE);
+-        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, Sol.dp(this, 1));
+-        rlp.setMargins(0, Sol.dp(this, 12), 0, Sol.dp(this, 16));
+-        root.addView(rule, rlp);
+-        root.addView(Sol.kicker(this, getString(R.string.sol_kicker_devices)));
++        root.addView(Sol.heading(this, getString(R.string.sol_play)));
+ 
+-        header = Sol.text(this, getString(R.string.sol_starting), 12, Sol.MUTED, false);
++        header = Sol.text(this, getString(R.string.sol_starting), 13, Sol.MUTED, false);
+         header.setPadding(0, Sol.dp(this, 4), 0, Sol.dp(this, 14));
+         signIn = Sol.primaryButton(this, getString(R.string.sol_sign_in));
+         signIn.setVisibility(View.GONE);
+@@ -178,12 +166,12 @@ public class DevicesActivity extends Activity {
+         }));
+         statusBar = new LinearLayout(this);
+         statusBar.setGravity(Gravity.CENTER_VERTICAL);
+-        statusBar.setBackground(Sol.box(this, Sol.WELL, Sol.LINE));
++        statusBar.setBackground(Sol.box(this, Sol.SURFACE, Sol.LINE, 14));
+         statusBar.setVisibility(View.GONE);
+-        statusLine = Sol.text(this, "", 12, Sol.TEXT, false);
+-        statusLine.setPadding(Sol.dp(this, 12), Sol.dp(this, 10), Sol.dp(this, 12), Sol.dp(this, 10));
++        statusLine = Sol.text(this, "", 13, Sol.TEXT, false);
++        statusLine.setPadding(Sol.dp(this, 14), Sol.dp(this, 10), Sol.dp(this, 12), Sol.dp(this, 10));
+         statusBar.addView(statusLine, new LinearLayout.LayoutParams(0, -2, 1f));
+-        statusAct = Sol.text(this, "", 12, Sol.TEXT, true);
++        statusAct = Sol.text(this, "", 13, Sol.TEXT, true);
+         statusAct.setGravity(Gravity.CENTER);
+         statusAct.setMinWidth(Sol.dp(this, 48));
+         statusAct.setMinHeight(Sol.dp(this, 48));
+@@ -191,8 +179,8 @@ public class DevicesActivity extends Activity {
+         statusBar.addView(statusAct);
+         empty = new LinearLayout(this);
+         empty.setOrientation(LinearLayout.VERTICAL);
+-        emptyText = Sol.text(this, "", 12, Sol.MUTED, false);
+-        emptyText.setPadding(0, 0, 0, Sol.dp(this, 12));
++        emptyText = Sol.text(this, "", 13, Sol.MUTED, false);
++        emptyText.setPadding(0, Sol.dp(this, 14), 0, Sol.dp(this, 12));
+         empty.addView(emptyText);
+         emptyBtn = Sol.outlineButton(this, "");
+         emptyBtn.setMinimumHeight(Sol.dp(this, 48));
+@@ -203,94 +191,106 @@ public class DevicesActivity extends Activity {
+         });
+         empty.addView(emptyBtn, new LinearLayout.LayoutParams(-2, -2));
+         empty.setVisibility(View.GONE);
+-        ListView list = new ListView(this);
+-        list.setDivider(new android.graphics.drawable.ColorDrawable(0));
+-        list.setDividerHeight(Sol.dp(this, 8));
+-        list.setSelector(new android.graphics.drawable.ColorDrawable(0));
+-        list.setVerticalScrollBarEnabled(false);
++        cards = new LinearLayout(this);
++        cards.setOrientation(LinearLayout.VERTICAL);
++        cards.setClipChildren(false);
+         adapter = new ArrayAdapter<Device>(this, 0) {
+             @Override public View getView(int i, View v, ViewGroup parent) {
+                 Context c = DevicesActivity.this;
+                 Device d = getItem(i);
+                 if (d.header) {
+-                    TextView t = Sol.text(c, d.name.toUpperCase(), 12, Sol.MUTED, false);
+-                    t.setPadding(Sol.dp(c, 4), Sol.dp(c, 12), 0, 0);
++                    TextView t = Sol.text(c, d.name, 16, Sol.TEXT, true);
++                    t.setPadding(Sol.dp(c, 4), Sol.dp(c, 24), 0, 0);
+                     return t;
+                 }
++                LinearLayout card = new LinearLayout(c);
++                card.setOrientation(LinearLayout.VERTICAL);
++                int cp = Sol.dp(c, 10);
++                card.setPadding(cp, cp, cp, cp);
++                card.setBackground(Sol.glass(c, 18));
++                Sol.round(card, 18, true);
++                card.addView(screen(d), new LinearLayout.LayoutParams(-1, -2));
+                 LinearLayout row = new LinearLayout(c);
+                 row.setGravity(Gravity.CENTER_VERTICAL);
+-                row.setPadding(Sol.dp(c, 14), Sol.dp(c, 16), Sol.dp(c, 14), Sol.dp(c, 16));
+-                row.setBackground(Sol.pressable(c, Sol.SURFACE, Sol.PRESSED, Sol.BORDER));
+-                row.addView(Sol.dot(c, d.asleep ? Sol.DIM : Sol.TEXT)); // red is for a live stream; the list never knows of one
++                row.setPadding(Sol.dp(c, 4), Sol.dp(c, 8), 0, 0);
+                 LinearLayout col = new LinearLayout(c);
+                 col.setOrientation(LinearLayout.VERTICAL);
+-                TextView name = Sol.text(c, d.name, 14, Sol.TEXT, true);
++                TextView name = Sol.text(c, d.name, 16, Sol.TEXT, true);
+                 name.setSingleLine();
+                 name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                 col.addView(name);
+-                String sub = subtitle(d);
+-                if (sub != null) {
+-                    TextView st = Sol.text(c, sub, 12, Sol.MUTED, false);
+-                    st.setSingleLine();
+-                    st.setEllipsize(android.text.TextUtils.TruncateAt.END);
+-                    col.addView(st);
+-                }
+-                LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(0, -2, 1f);
+-                nlp.setMargins(Sol.dp(c, 12), 0, Sol.dp(c, 12), 0);
+-                row.addView(col, nlp);
++                LinearLayout pills = new LinearLayout(c);
++                pills.setPadding(0, Sol.dp(c, 4), 0, 0);
+                 String os = d.os == null ? "" : d.os.toLowerCase();
+                 String osTag = os.startsWith("win") ? "Windows" : os.startsWith("mac") || os.startsWith("darwin") ? "Mac" : os;
+-                if (!osTag.isEmpty()) row.addView(Sol.tag(c, osTag, false));
+-                if (d.asleep && sub == null) row.addView(Sol.tag(c, getString(R.string.sol_asleep), false));
++                if (!osTag.isEmpty()) pills.addView(Sol.tag(c, osTag, false));
++                String sub = subtitle(d);
++                if (sub != null || d.asleep) {
++                    TextView pill = Sol.tag(c, sub != null ? sub : getString(R.string.sol_asleep), false);
++                    pill.setEllipsize(android.text.TextUtils.TruncateAt.END);
++                    if (!d.asleep) { // the green dot: this PC answers
++                        android.text.SpannableString dot = new android.text.SpannableString("● " + sub);
++                        dot.setSpan(new android.text.style.ForegroundColorSpan(Sol.GREEN), 0, 1, 0);
++                        pill.setText(dot);
++                    }
++                    LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(-2, -2);
++                    pl.leftMargin = pills.getChildCount() > 0 ? Sol.dp(c, 6) : 0;
++                    pills.addView(pill, pl);
++                }
++                col.addView(pills);
++                row.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
+                 { // a shared or sleeping PC's menu only has "Add to home screen"
+                     TextView more = Sol.text(c, "⋮", 20, Sol.MUTED, false);
+                     more.setContentDescription(getString(R.string.sol_more));
+                     more.setGravity(Gravity.CENTER);
+-                    more.setMinWidth(Sol.dp(c, 48));
++                    more.setMinWidth(Sol.dp(c, 44));
+                     more.setMinHeight(Sol.dp(c, 48));
+                     more.setOnClickListener(x -> menu(d));
+                     row.addView(more);
+                 }
+-                TextView chev = d.wakeable ? Sol.text(c, getString(R.string.sol_wake).toUpperCase(), 12, Sol.TEXT, true)
+-                        : Sol.text(c, d.asleep ? "" : "›", 20, Sol.DIM, false);
+-                chev.setPadding(Sol.dp(c, 12), 0, 0, 0);
+-                row.addView(chev);
+-                return row;
++                if (d.wakeable) {
++                    Button wake = Sol.outlineButton(c, getString(R.string.sol_wake));
++                    wake.setOnClickListener(x -> tap(d));
++                    row.addView(wake);
++                } else if (!d.asleep) row.addView(playButton(d), new LinearLayout.LayoutParams(Sol.dp(c, 44), Sol.dp(c, 44)));
++                card.addView(row);
++                card.setOnClickListener(x -> tap(d));
++                card.setOnLongClickListener(x -> {
++                    if (d.asleep || d.shared) return false;
++                    menu(d);
++                    return true;
++                });
++                return card;
+             }
+         };
+-        list.setAdapter(adapter);
+-        list.setOnItemClickListener((a, v, i, id) -> {
+-            Device d = adapter.getItem(i);
+-            if (d.header) return;
+-            if (!d.asleep) connect(d);
+-            else if (d.wakeable) wake(d);
+-            else toast(getString(R.string.sol_asleep_toast, d.name));
+-        });
+-        list.setOnItemLongClickListener((a, v, i, id) -> {
+-            Device d = adapter.getItem(i);
+-            if (d.asleep || d.shared || d.header) return false;
+-            menu(d);
+-            return true;
++        adapter.registerDataSetObserver(new android.database.DataSetObserver() {
++            @Override public void onChanged() { render(); }
+         });
+         root.addView(header);
+         root.addView(signIn);
+-        root.addView(statusBar);
++        root.addView(buildCodeBar());
+         root.addView(empty);
+-        root.addView(list, new LinearLayout.LayoutParams(-1, 0, 1f));
+-        codeBtn = Sol.outlineButton(this, getString(R.string.sol_code_title));
+-        codeBtn.setMinimumHeight(Sol.dp(this, 48));
+-        codeBtn.setVisibility(View.GONE); // until signed in
+-        codeBtn.setOnClickListener(v -> { if (!working) codeDialog(); });
+-        LinearLayout.LayoutParams cbl = new LinearLayout.LayoutParams(-1, -2);
+-        cbl.topMargin = Sol.dp(this, 8);
+-        root.addView(codeBtn, cbl);
++        root.addView(cards);
+         root.addView(buildStrip(), new LinearLayout.LayoutParams(-1, -2));
+         root.addView(buildStar(), new LinearLayout.LayoutParams(-1, -2));
++        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
++        scroll.setVerticalScrollBarEnabled(false);
++        scroll.setClipToPadding(false);
++        scroll.addView(root);
++        // the status strip and the tab bar stay put over the page's end
++        LinearLayout dock = new LinearLayout(this);
++        dock.setOrientation(LinearLayout.VERTICAL);
++        int dm = Sol.dp(this, 14);
++        dock.setPadding(dm, 0, dm, dm);
++        LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-1, -2);
++        sl.bottomMargin = Sol.dp(this, 8);
++        dock.addView(statusBar, sl);
++        dock.addView(Tabs.bar(this, scroll, false));
+         // edge-to-edge (targetSdk 35+): keep the content out from under the status and navigation bars
+         FrameLayout frame = new FrameLayout(this);
+-        frame.setBackgroundColor(Sol.BG);
+         frame.setFitsSystemWindows(true);
+-        frame.addView(root);
++        frame.addView(scroll);
++        frame.addView(dock, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+         setContentView(frame);
+         // debug builds only: `adb shell am start -n <pkg>/com.solinear.DevicesActivity --es demo_stream <ip>` opens the
+         // stream screen (controls, menus) against a fake host, for checking the UI without a PC
+@@ -307,9 +307,142 @@ public class DevicesActivity extends Activity {
+                     .putExtra(Game.EXTRA_PC_NAME, "Demo").putExtra("SolinearIp", demo).putExtra("SolinearOs", getIntent().getStringExtra("demo_os") != null ? getIntent().getStringExtra("demo_os") : "windows").putExtra("SolinearDemo", true));
+         }
+ 
++        // debug builds only: `--ez demo_devices true` shows sample cards, for checking this screen without an account
++        if (com.limelight.BuildConfig.DEBUG && getIntent().getBooleanExtra("demo_devices", false)) demoDevices();
++
+         bg(this::startNet);
+     }
+ 
++    private void demoDevices() {
++        demo = true;
++        String[][] pcs = {{"100.101.42.7", "Gaming-PC", "windows", ""}, {"100.101.42.9", "Office-PC", "windows", "asleep"},
++                {"100.101.42.11", "Studio-Mac", "mac", "plain"}, {"", getString(R.string.sol_shared_with_you), "", "header"}, {"100.90.3.4", "Friend-PC", "windows", "shared"}};
++        for (String[] pc : pcs) {
++            Device d = new Device();
++            d.ip = pc[0]; d.name = pc[1]; d.os = pc[2];
++            d.header = pc[3].equals("header"); d.shared = pc[3].equals("shared"); d.asleep = d.wakeable = pc[3].equals("asleep");
++            d.direct = true; d.owner = "friend@example.com";
++            if (pc[3].isEmpty() || d.asleep) {
++                android.graphics.Bitmap bmp = android.graphics.Bitmap.createBitmap(480, 270, android.graphics.Bitmap.Config.ARGB_8888);
++                android.graphics.Paint paint = new android.graphics.Paint();
++                paint.setShader(new android.graphics.LinearGradient(0, 0, 480, 270, d.asleep ? new int[]{0xFF0A1C4A, 0xFF2F6FE0, 0xFF7FC4FF} : new int[]{0xFF2B1B4A, 0xFFD9566B, 0xFFFFB36B}, null, android.graphics.Shader.TileMode.CLAMP));
++                android.graphics.Canvas cv = new android.graphics.Canvas(bmp);
++                cv.drawPaint(paint);
++                paint.setShader(null);
++                paint.setColor(0xCCFFE2A8); // something sharp, to see the chips blur it
++                for (int i = 0; i < 12; i++) cv.drawCircle(20 + i * 40, 30 + (i % 3) * 100, 14, paint);
++                Wallpapers.put(d.ip, bmp);
++            }
++            if (!d.asleep && !d.header) { Conn c = new Conn(); c.direct = true; c.ms = 12; conns.put(d.ip, c); }
++            adapter.add(d);
++        }
++        header.setText(getString(R.string.sol_signed_in_as, "you@example.com"));
++        codeBar.setVisibility(View.VISIBLE);
++    }
++
++    /** The cards, from the adapter: as many columns as fit (one on a phone held upright). */
++    private void render() {
++        cards.removeAllViews();
++        int cols = Math.max(1, getResources().getConfiguration().screenWidthDp / 340), gap = Sol.dp(this, 12);
++        LinearLayout row = null;
++        for (int i = 0; i < adapter.getCount(); i++) {
++            View v = adapter.getView(i, null, cards);
++            if (adapter.getItem(i).header) { cards.addView(v); row = null; continue; }
++            if (row == null || row.getChildCount() == cols) {
++                row = new LinearLayout(this);
++                row.setWeightSum(cols); // a last row that is not full keeps its cards at column width
++                row.setClipChildren(false);
++                LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(-1, -2);
++                rl.topMargin = gap;
++                cards.addView(row, rl);
++            }
++            LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(0, -2, 1f);
++            if (row.getChildCount() > 0) cl.leftMargin = gap;
++            row.addView(v, cl);
++        }
++    }
++
++    private void tap(Device d) {
++        if (!d.asleep) connect(d);
++        else if (d.wakeable) wake(d);
++        else toast(getString(R.string.sol_asleep_toast, d.name));
++    }
++
++    /** The card's picture: the PC's own wallpaper (never a shared PC's), else plain glass; its address and name on frosted chips. */
++    private View screen(Device d) {
++        FrameLayout s = new FrameLayout(this) {
++            @Override protected void onMeasure(int w, int h) {
++                super.onMeasure(w, MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(w) * 9 / 16, MeasureSpec.EXACTLY));
++            }
++        };
++        Sol.round(s, 11, false);
++        android.graphics.Bitmap wp = Wallpapers.shown(d.shared) ? Wallpapers.get(d.ip) : null;
++        ImageView img = null;
++        if (wp != null) {
++            img = new ImageView(this);
++            img.setImageBitmap(wp);
++            img.setScaleType(ImageView.ScaleType.CENTER_CROP);
++            if (d.asleep) { // grey and dimmed: the last one seen
++                android.graphics.ColorMatrix m = new android.graphics.ColorMatrix(), dim = new android.graphics.ColorMatrix();
++                m.setSaturation(0.15f);
++                dim.setScale(0.75f, 0.75f, 0.75f, 1);
++                m.postConcat(dim);
++                img.setColorFilter(new android.graphics.ColorMatrixColorFilter(m));
++            }
++            s.addView(img, new FrameLayout.LayoutParams(-1, -1));
++        } else s.setBackground(Sol.box(this, Sol.PRESSED, Sol.LINE, 11));
++        int m = Sol.dp(this, 8);
++        FrameLayout.LayoutParams il = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START), nl = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END);
++        il.setMargins(m, m, m, m);
++        nl.setMargins(m, m, m, m);
++        s.addView(chip(d.ip, 12, img), il);
++        s.addView(chip(d.name, 13, img), nl);
++        return s;
++    }
++
++    private View chip(String text, float sp, View wallpaper) {
++        TextView t = Sol.text(this, text, sp, wallpaper != null ? 0xFFFFFFFF : Sol.MUTED, false);
++        t.setTypeface(Sol.dots(this));
++        t.setSingleLine();
++        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
++        t.setPadding(Sol.dp(this, 8), Sol.dp(this, 1), Sol.dp(this, 8), Sol.dp(this, 2));
++        if (wallpaper == null) return t;
++        Sol.Frost f = new Sol.Frost(this, wallpaper, 6, Sol.box(this, 0x4D0B0B0D, 0x33FFFFFF, 6));
++        f.addView(t);
++        return f;
++    }
++
++    private View playButton(Device d) {
++        View v = new View(this) {
++            private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
++            private final android.graphics.Path tri = new android.graphics.Path();
++            @Override protected void onDraw(android.graphics.Canvas cv) {
++                float u = getWidth() / 44f;
++                p.setColor(0xFFFFFFFF);
++                tri.rewind();
++                tri.moveTo(18 * u, 14 * u);
++                tri.lineTo(31 * u, 22 * u);
++                tri.lineTo(18 * u, 30 * u);
++                tri.close();
++                cv.drawPath(tri, p);
++            }
++        };
++        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
++        bg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
++        bg.setColor(Sol.RED);
++        v.setBackground(bg);
++        v.setContentDescription(getString(R.string.sol_play_pc, d.name));
++        v.setOnClickListener(x -> tap(d));
++        return v;
++    }
++
++    @Override
++    public void onConfigurationChanged(android.content.res.Configuration cfg) {
++        super.onConfigurationChanged(cfg);
++        if (Sol.dark(this) != night) recreate(); // the phone switched between light and dark
++        else render(); // turned: the columns may change
++    }
++
+     // Solinear: poll() tries again while the node is not up
+     private void startNet() {
+         try {
+@@ -323,7 +456,8 @@ public class DevicesActivity extends Activity {
+     @Override
+     protected void onResume() {
+         super.onResume();
+-        if (!Lang.get(this).equals(lang)) { recreate(); return; } // language changed in Settings
++        if (!Lang.get(this).equals(lang) || Sol.dark(this) != night) { recreate(); return; } // language or theme changed in Settings
++        if (Sol.dark != night) { Sol.palette(night); render(); } // back from the stream, which is always dark
+         visible = true;
+         if (whenVisible != null) { Runnable r = whenVisible; whenVisible = null; r.run(); }
+         if (!updBusy) Updater.check(this, (build, url, beta) -> {
+@@ -365,7 +499,7 @@ public class DevicesActivity extends Activity {
+     private View buildStrip() {
+         strip = new LinearLayout(this);
+         strip.setOrientation(LinearLayout.VERTICAL);
+-        strip.setPadding(Sol.dp(this, 10), Sol.dp(this, 10), Sol.dp(this, 10), Sol.dp(this, 10));
++        strip.setPadding(Sol.dp(this, 14), Sol.dp(this, 10), Sol.dp(this, 6), Sol.dp(this, 10));
+         strip.setVisibility(View.GONE);
+         LinearLayout l1 = new LinearLayout(this);
+         l1.setGravity(Gravity.CENTER_VERTICAL);
+@@ -388,13 +522,13 @@ public class DevicesActivity extends Activity {
+         strip.addView(l1);
+         stripProgress = new android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+         stripProgress.setMax(100);
+-        stripProgress.setProgressTintList(android.content.res.ColorStateList.valueOf(Sol.TEXT));
++        stripProgress.setProgressTintList(android.content.res.ColorStateList.valueOf(Sol.RED));
+         stripProgress.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(Sol.BORDER_HI));
+         LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-1, Sol.dp(this, 4));
+         plp.topMargin = Sol.dp(this, 8);
+         strip.addView(stripProgress, plp);
+         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+-        lp.topMargin = Sol.dp(this, 8);
++        lp.topMargin = Sol.dp(this, 12);
+         strip.setLayoutParams(lp);
+         return strip;
+     }
+@@ -404,7 +538,7 @@ public class DevicesActivity extends Activity {
+         star.setOrientation(LinearLayout.VERTICAL);
+         int p = Sol.dp(this, 14);
+         star.setPadding(p, p, p, p);
+-        star.setBackground(Sol.box(this, Sol.SURFACE, Sol.LINE));
++        star.setBackground(Sol.glass(this, 14));
+         star.setVisibility(View.GONE);
+         star.addView(Sol.text(this, getString(R.string.sol_star_title), 14, Sol.TEXT, true));
+         star.addView(Sol.text(this, getString(R.string.sol_star_text), 12, Sol.MUTED, false));
+@@ -423,17 +557,17 @@ public class DevicesActivity extends Activity {
+         row.addView(no, nl);
+         star.addView(row);
+         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+-        lp.topMargin = Sol.dp(this, 8);
++        lp.topMargin = Sol.dp(this, 12);
+         star.setLayoutParams(lp);
+         return star;
+     }
+ 
+     private void stripState(String title, String sub, String btn, boolean err, boolean showBar) {
+-        strip.setBackground(Sol.box(this, Sol.SURFACE, err ? Sol.RED : Sol.LINE));
++        strip.setBackground(err ? Sol.box(this, Sol.SURFACE, Sol.RED, 14) : Sol.glass(this, 14));
+         stripTitle.setText(title);
+         stripSub.setText(sub);
+         stripSub.setOnClickListener(null);
+-        stripBtn.setText(btn.toUpperCase());
++        stripBtn.setText(btn);
+         stripBtn.setVisibility(btn.isEmpty() ? View.GONE : View.VISIBLE);
+         stripProgress.setVisibility(showBar ? View.VISIBLE : View.GONE);
+         strip.setVisibility(View.VISIBLE);
+@@ -483,6 +617,7 @@ public class DevicesActivity extends Activity {
+     }
+ 
+     private void refresh() {
++        if (demo) return;
+         SolinearNet.Result r = net.call("GET", "/status", null, 5000);
+         String state = r.json.optString("state", "");
+         if (state.isEmpty()) return; // node not up yet
+@@ -522,6 +657,7 @@ public class DevicesActivity extends Activity {
+                     d.name = ir.json.optString("name", pr.optString("name", ip));
+                     d.os = ir.json.optString("os", pr.optString("os", ""));
+                     d.agents = ir.json.optJSONArray("agents");
++                    d.wp = ir.json.optString("wallpaper", "");
+                     d.sleepOk = ir.json.optInt("sleep", 0) == 1 || ir.json.optBoolean("sleep");
+                     d.direct = pr.optBoolean("direct");
+                     d.relay = pr.isNull("relay_name") ? "" : pr.optString("relay_name", "");
+@@ -565,6 +701,10 @@ public class DevicesActivity extends Activity {
+                 found.add(d);
+             }
+             for (Device f : found) if (!f.asleep) ping(f.ip);
++            for (Device f : found) {
++                if (f.shared) Wallpapers.forget(this, f.ip); // was this account's once: its picture is not ours to keep
++                else Wallpapers.sync(this, net, f.ip, !f.asleep, f.wp, () -> ui.post(adapter::notifyDataSetChanged));
++            }
+             if (wakerIp != null) pollWaker(wakerIp);
+             trackPending(found);
+         }
+@@ -587,13 +727,15 @@ public class DevicesActivity extends Activity {
+         ui.post(() -> {
+             seenHost = known;
+             emptyText.setText(known ? R.string.sol_empty_off : R.string.sol_empty_new);
+-            emptyBtn.setText(getString(known ? R.string.sol_refresh : R.string.sol_send_link).toUpperCase());
++            emptyBtn.setText(known ? R.string.sol_refresh : R.string.sol_send_link);
+             signIn.setVisibility(state.equals("NeedsLogin") ? View.VISIBLE : View.GONE);
+-            codeBtn.setVisibility(state.equals("Running") ? View.VISIBLE : View.GONE);
++            codeBar.setVisibility(state.equals("Running") ? View.VISIBLE : View.GONE);
+             header.setText(state.equals("Running") ? getString(R.string.sol_signed_in_as, login)
+                     : state.equals("NeedsLogin") ? getString(R.string.sol_sign_in_to_see) : getString(R.string.sol_starting));
++            adapter.setNotifyOnChange(false); // one redraw, not one for clear and one for add
+             adapter.clear();
+             adapter.addAll(shown);
++            adapter.notifyDataSetChanged();
+             runAuto(shown, state);
+             empty.setVisibility(state.equals("Running") && found.isEmpty() ? View.VISIBLE : View.GONE);
+         });
+@@ -853,35 +995,30 @@ public class DevicesActivity extends Activity {
+ 
+     // ---- connect with a code (guest side of the pairing code; the desktop's pair_connect and its dialog) ----
+ 
+-    private EditText field(int inputType) {
++    private EditText field(int inputType, int hint) {
+         EditText e = new EditText(this);
+-        e.setId(View.generateViewId());
+         e.setInputType(inputType); // no setSingleLine(): it would unmask a password field
++        e.setHint(hint);
+         e.setTextColor(Sol.TEXT);
+-        e.setHintTextColor(Sol.DIM);
+-        e.setTextSize(16);
+-        e.setTypeface(Sol.mono(this));
++        e.setHintTextColor(Sol.MUTED);
++        e.setTextSize(15);
++        e.setTypeface(Sol.sans(this));
+         e.setMinHeight(Sol.dp(this, 48));
+-        e.setBackground(Sol.box(this, Sol.WELL, Sol.LINE));
+-        e.setPadding(Sol.dp(this, 12), 0, Sol.dp(this, 12), 0);
++        e.setBackground(null);
++        e.setPadding(Sol.dp(this, 14), 0, Sol.dp(this, 8), 0);
+         return e;
+     }
+ 
+-    private void codeDialog() {
+-        LinearLayout box = new LinearLayout(this);
+-        box.setOrientation(LinearLayout.VERTICAL);
+-        int p = Sol.dp(this, 20);
+-        box.setPadding(p, p, p, p);
+-        box.setBackground(Sol.box(this, Sol.SURFACE, Sol.LINE));
+-        box.addView(Sol.text(this, getString(R.string.sol_code_title), 15, Sol.TEXT, true));
+-        TextView intro = Sol.text(this, getString(R.string.sol_code_intro), 12, Sol.MUTED, false);
+-        intro.setPadding(0, Sol.dp(this, 8), 0, Sol.dp(this, 4));
+-        box.addView(intro);
+-        EditText code = field(android.text.InputType.TYPE_CLASS_TEXT);
++    /** Under the heading: a guest types the owner's code (or pastes their invite) and the password, then Connect. */
++    private View buildCodeBar() {
++        codeBar = new LinearLayout(this);
++        codeBar.setOrientation(LinearLayout.VERTICAL);
++        codeBar.setBackground(Sol.glass(this, 14));
++        Sol.round(codeBar, 14, true);
++        codeBar.setVisibility(View.GONE); // until signed in
++        EditText code = field(android.text.InputType.TYPE_CLASS_TEXT, R.string.sol_code_hint);
+         // the number keyboard without the number field's filter: a pasted invite must arrive whole to be read
+         code.setRawInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+-        code.setHint("000 000 000");
+-        code.setLetterSpacing(0.1f);
+         String[] link = {null}; // the share link of a pasted invite, opened if no shared PC has the code yet
+         code.addTextChangedListener(new android.text.TextWatcher() {
+             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+@@ -898,44 +1035,46 @@ public class DevicesActivity extends Activity {
+                 if (!f.equals(typed)) s.replace(0, s.length(), f); // comes back here once, equal
+             }
+         });
+-        EditText pw = field(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+-        int[] labels = {R.string.sol_code_label, R.string.sol_code_pw};
+-        EditText[] fields = {code, pw};
+-        for (int i = 0; i < 2; i++) {
+-            TextView l = Sol.text(this, getString(labels[i]), 12, Sol.MUTED, false);
+-            l.setLabelFor(fields[i].getId());
+-            l.setPadding(0, Sol.dp(this, 12), 0, Sol.dp(this, 6));
+-            box.addView(l);
+-            box.addView(fields[i], new LinearLayout.LayoutParams(-1, -2));
+-        }
+-        TextView msg = Sol.text(this, "", 12, Sol.TEXT, false);
+-        msg.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+-        msg.setPadding(0, Sol.dp(this, 12), 0, Sol.dp(this, 12));
+-        box.addView(msg);
+-        LinearLayout row = new LinearLayout(this);
+-        row.setGravity(Gravity.END);
+-        Button cancel = Sol.outlineButton(this, getString(R.string.sol_cancel));
++        EditText pw = field(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD, R.string.sol_code_pw_hint);
++        TextView paste = Sol.text(this, getString(R.string.sol_code_paste), 13, Sol.TEXT, true);
++        paste.setGravity(Gravity.CENTER);
++        paste.setMinHeight(Sol.dp(this, 48));
++        paste.setPadding(Sol.dp(this, 14), 0, Sol.dp(this, 14), 0);
+         Button go = Sol.primaryButton(this, getString(R.string.sol_code_connect));
+-        Button paste = Sol.outlineButton(this, getString(R.string.sol_code_paste));
+-        cancel.setMinimumHeight(Sol.dp(this, 48));
+-        go.setMinimumHeight(Sol.dp(this, 48));
+-        paste.setMinimumHeight(Sol.dp(this, 48));
+-        row.addView(cancel);
++        TextView msg = Sol.text(this, "", 13, Sol.TEXT, false);
++        msg.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
++        msg.setPadding(Sol.dp(this, 14), Sol.dp(this, 8), Sol.dp(this, 8), Sol.dp(this, 12));
++        TextView cancel = Sol.text(this, getString(R.string.sol_cancel), 13, Sol.TEXT, true);
++        cancel.setGravity(Gravity.CENTER);
++        cancel.setMinHeight(Sol.dp(this, 48));
++        cancel.setPadding(Sol.dp(this, 14), 0, Sol.dp(this, 14), 0);
++        cancel.setVisibility(View.GONE);
++        LinearLayout r1 = new LinearLayout(this), r2 = new LinearLayout(this), r3 = new LinearLayout(this);
++        r1.setGravity(Gravity.CENTER_VERTICAL);
++        r1.addView(code, new LinearLayout.LayoutParams(0, -2, 1f));
++        r1.addView(paste);
++        r2.setGravity(Gravity.CENTER_VERTICAL);
++        r2.addView(pw, new LinearLayout.LayoutParams(0, -2, 1f));
+         LinearLayout.LayoutParams gl = new LinearLayout.LayoutParams(-2, -2);
+-        gl.leftMargin = Sol.dp(this, 8);
+-        row.addView(go, gl);
+-        LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(-2, -2);
+-        pl.gravity = Gravity.END;
+-        pl.bottomMargin = Sol.dp(this, 8);
+-        box.addView(paste, pl);
+-        box.addView(row);
+-        android.widget.ScrollView scroll = new android.widget.ScrollView(this); // short screens, keyboard up
+-        scroll.addView(box);
+-        AlertDialog dlg = new AlertDialog.Builder(this).setView(scroll).create();
+-        if (dlg.getWindow() != null) dlg.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0));
++        gl.rightMargin = Sol.dp(this, 6);
++        r2.addView(go, gl);
++        r3.setGravity(Gravity.CENTER_VERTICAL);
++        r3.addView(msg, new LinearLayout.LayoutParams(0, -2, 1f));
++        r3.addView(cancel);
++        r3.setVisibility(View.GONE);
++        View rule = new View(this);
++        rule.setBackgroundColor(Sol.LINE);
++        codeBar.addView(r1);
++        codeBar.addView(rule, new LinearLayout.LayoutParams(-1, Math.max(1, Sol.dp(this, 1))));
++        codeBar.addView(r2);
++        codeBar.addView(r3);
+ 
+         AtomicBoolean[] waiting = {null}; // the try in flight; set = the user left it
+         String[] waitText = {null};
++        java.util.function.Consumer<String> say = text -> { // "" hides the line
++            msg.setText(text);
++            r3.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE);
++        };
+         Runnable spinMsg = new Runnable() {
+             int frame;
+             @Override public void run() {
+@@ -952,25 +1091,30 @@ public class DevicesActivity extends Activity {
+             code.setEnabled(text == null);
+             pw.setEnabled(text == null);
+             paste.setEnabled(text == null);
++            cancel.setVisibility(text == null ? View.GONE : View.VISIBLE);
++            if (text != null) r3.setVisibility(View.VISIBLE);
+             if (text != null && !was) { ui.removeCallbacks(spinMsg); spinMsg.run(); }
+         };
+         // shortcut: Cancel only stops waiting here; an owner already asked can still press Allow, and then this
+         // account is a guest of that PC anyway (its card shows up). Until the host gets a call to withdraw the prompt.
+-        cancel.setOnClickListener(v -> dlg.dismiss());
++        cancel.setOnClickListener(v -> {
++            if (waiting[0] != null) waiting[0].set(true);
++            setWaiting.accept(null);
++            say.accept("");
++        });
+         paste.setOnClickListener(v -> {
+             android.content.ClipData clip = ((android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).getPrimaryClip();
+             String[] inv = PairCode.invite(clip == null || clip.getItemCount() == 0 ? "" : String.valueOf(clip.getItemAt(0).coerceToText(this)));
+             if (inv[0] != null) code.setText(inv[0]);
+             if (inv[1] != null) link[0] = inv[1];
+-            msg.setText(inv[0] == null && inv[1] == null ? getString(R.string.sol_code_no_invite) : "");
+-        });
+-        dlg.setOnDismissListener(d -> {
+-            waitText[0] = null;
+-            if (waiting[0] != null) waiting[0].set(true);
++            say.accept(inv[0] == null && inv[1] == null ? getString(R.string.sol_code_no_invite) : "");
+         });
++        // what to type and where it comes from, while the line has nothing else to say
++        code.setOnFocusChangeListener((v, has) -> { if (has && r3.getVisibility() != View.VISIBLE) say.accept(getString(R.string.sol_code_intro)); });
+         go.setOnClickListener(v -> {
++            if (working) return; // another connection is being made
+             String digits = PairCode.digits(code.getText().toString()), password = pw.getText().toString();
+-            if (digits.length() != PairCode.LEN) { msg.setText(R.string.sol_code_digits); return; }
++            if (digits.length() != PairCode.LEN) { say.accept(getString(R.string.sol_code_digits)); return; }
+             AtomicBoolean gone = new AtomicBoolean();
+             waiting[0] = gone;
+             setWaiting.accept(getString(R.string.sol_code_looking));
+@@ -1002,12 +1146,17 @@ public class DevicesActivity extends Activity {
+                     if (gone.get() || isFinishing() || isDestroyed()) return;
+                     setWaiting.accept(null);
+                     if (res[0].equals(PairCode.OK)) {
+-                        dlg.dismiss();
++                        say.accept("");
++                        code.setText("");
++                        pw.setText("");
++                        link[0] = null;
++                        ((View) codeBar.getParent()).requestFocus(); // out of the fields: the keyboard goes
++                        ((android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(codeBar.getWindowToken(), 0);
+                         joined(res[2], res[3], 2);
+                         return;
+                     }
+                     int n = Integer.parseInt(res[1]);
+-                    msg.setText(res[0].equals(PairCode.WRONG) ? getString(R.string.sol_code_wrong, n)
++                    say.accept(res[0].equals(PairCode.WRONG) ? getString(R.string.sol_code_wrong, n)
+                             : res[0].equals(PairCode.WAIT) ? getString(R.string.sol_code_wait, n)
+                             : getString(res[0].equals(PairCode.LOCKED) ? R.string.sol_code_locked
+                             : res[0].equals(PairCode.DENIED) ? R.string.sol_code_denied
+@@ -1017,9 +1166,7 @@ public class DevicesActivity extends Activity {
+             });
+         });
+         pw.setOnEditorActionListener((v, a, e) -> { if (go.isEnabled()) go.performClick(); return true; });
+-        if (dlg.getWindow() != null) dlg.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE | android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+-        dlg.show();
+-        code.requestFocus();
++        return codeBar;
+     }
+ 
+     /**
+@@ -1153,7 +1300,7 @@ public class DevicesActivity extends Activity {
+ 
+     /** Cancel on the strip: unlocks the list at once; the worker finds settled taken and drops its result. */
+     private void showCancel(AtomicBoolean settled, Runnable also) {
+-        statusAct.setText(getString(R.string.sol_cancel).toUpperCase());
++        statusAct.setText(R.string.sol_cancel);
+         statusAct.setVisibility(View.VISIBLE);
+         statusAct.setOnClickListener(v -> {
+             if (!settled.compareAndSet(false, true)) return;
+diff --git a/app/src/main/java/com/solinear/SettingsActivity.java b/app/src/main/java/com/solinear/SettingsActivity.java
+index 6f83abdc..0f5cd1c9 100644
+--- a/app/src/main/java/com/solinear/SettingsActivity.java
++++ b/app/src/main/java/com/solinear/SettingsActivity.java
+@@ -6,6 +6,7 @@ import android.content.SharedPreferences;
+ 
+ import com.limelight.BuildConfig;
+ import com.limelight.R;
++import com.solinear.stream.GamePadView;
+ import com.solinear.ui.Sliders;
+ 
+ import org.json.JSONArray;
+@@ -18,6 +19,8 @@ import java.util.List;
+ public class SettingsActivity extends SettingsPage {
+     @Override String title() { return getString(R.string.sol_settings); }
+ 
++    @Override boolean tab() { return true; }
++
+     private void askNotifications() {
+         if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED)
+             requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
+@@ -69,7 +72,7 @@ public class SettingsActivity extends SettingsPage {
+                 dlg.dismiss();
+                 if (stop[0]) return;
+                 android.widget.Toast.makeText(this, done ? getString(R.string.sol_ap_enrolled, name) : getString(R.string.sol_ap_enrol_timeout, name), android.widget.Toast.LENGTH_LONG).show();
+-                if (done) { ApproveGuard.set(this, true); page.removeAllViews(); build(); }
++                if (done) { ApproveGuard.set(this, true); rebuild(); }
+             });
+         }).start();
+     }
+@@ -77,9 +80,22 @@ public class SettingsActivity extends SettingsPage {
+     @Override
+     void build() {
+         SharedPreferences sp = getSharedPreferences("solinear", MODE_PRIVATE);
++        segmented(getString(R.string.sol_theme), new String[]{getString(R.string.sol_lang_system), getString(R.string.sol_theme_light), getString(R.string.sol_theme_dark)},
++                new String[]{"", "light", "dark"}, sp.getString("theme", ""), v -> {
++                    sp.edit().putString("theme", v).apply();
++                    recreate();
++                });
+         kicker(getString(R.string.sol_kicker_stream));
+-        page.addView(Sliders.bitrate(this, getString(R.string.sol_bitrate)));
+-        page.addView(Sliders.dragSpeed(this));
++        add(Sliders.bitrate(this, getString(R.string.sol_bitrate)));
++        add(Sliders.dragSpeed(this));
++        // the on-screen pads' saved layouts; a PC that remembers its own still opens with that one
++        int[] kinds = {GamePadView.PAD, GamePadView.CONTROLLER};
++        int[] labels = {R.string.sol_sc_game_pad, R.string.sol_sc_controller};
++        for (int k = 0; k < kinds.length; k++) {
++            int kind = kinds[k];
++            String[] names = GamePadView.presetNames(this, kind);
++            if (names.length > 0) choice(getString(R.string.sol_pad_preset_of, getString(labels[k])), names, names, GamePadView.presetName(this, kind), v -> GamePadView.usePreset(this, kind, v));
++        }
+         kicker(getString(R.string.sol_kicker_privacy));
+         // sent with the next connect; the PC applies them when the stream starts
+         toggle(getString(R.string.sol_blackout), sp.getBoolean("privacy_blackout", false), on -> sp.edit().putBoolean("privacy_blackout", on).apply());
+diff --git a/app/src/main/java/com/solinear/SettingsPage.java b/app/src/main/java/com/solinear/SettingsPage.java
+index e81f8930..07cef937 100644
+--- a/app/src/main/java/com/solinear/SettingsPage.java
++++ b/app/src/main/java/com/solinear/SettingsPage.java
+@@ -2,7 +2,6 @@ package com.solinear;
+ 
+ import android.app.Activity;
+ import android.app.AlertDialog;
+-import android.content.res.ColorStateList;
+ import android.os.Bundle;
+ import android.view.Gravity;
+ import android.view.View;
+@@ -16,9 +15,10 @@ import com.solinear.ui.Sol;
+ 
+ import java.util.function.Consumer;
+ 
+-/** Base for the Settings and Advanced pages: a back arrow, a title and scrolling rows in Solinear's look. */
++/** Base for the Settings and Advanced pages: a heading and scrolling glass lists of rows in Solinear's look. */
+ abstract class SettingsPage extends Activity {
+     protected LinearLayout page;
++    private LinearLayout group; // the glass list the next row goes into; a kicker starts a new one
+ 
+     @Override
+     protected void attachBaseContext(android.content.Context base) { super.attachBaseContext(Lang.wrap(base)); }
+@@ -28,52 +28,86 @@ abstract class SettingsPage extends Activity {
+     /** Adds the page's rows; called again after a reset. */
+     abstract void build();
+ 
++    /** Settings is a tab beside Devices; the pages under it have a back arrow instead. */
++    boolean tab() { return false; }
++
+     @Override
+     protected void onCreate(Bundle b) {
++        Sol.apply(this);
+         super.onCreate(b);
+-        getWindow().setStatusBarColor(Sol.BG);
+-        getWindow().setNavigationBarColor(Sol.BG);
+-        getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Sol.BG));
+         LinearLayout root = new LinearLayout(this);
+         root.setOrientation(LinearLayout.VERTICAL);
+-        int p = Sol.dp(this, 20);
+-        root.setPadding(p, p, p, p);
++        int p = Sol.dp(this, 16);
++        root.setPadding(p, p, p, tab() ? Sol.dp(this, 96) : p); // the tab bar floats over the end
+         LinearLayout top = new LinearLayout(this);
+         top.setGravity(Gravity.CENTER_VERTICAL);
+-        TextView back = Sol.text(this, "‹", 24, Sol.TEXT, false);
+-        back.setGravity(Gravity.CENTER);
+-        back.setContentDescription(getString(com.limelight.R.string.sol_back));
+-        back.setBackground(Sol.pressable(this, 0, Sol.PRESSED, Sol.LINE));
+-        back.setOnClickListener(v -> finish());
+-        top.addView(back, new LinearLayout.LayoutParams(Sol.dp(this, 44), Sol.dp(this, 44)));
+-        TextView word = Sol.text(this, title().toUpperCase(), 20, Sol.TEXT, true);
+-        word.setLetterSpacing(0.16f);
+-        word.setPadding(Sol.dp(this, 14), 0, 0, 0);
+-        top.addView(word);
++        if (!tab()) {
++            TextView back = Sol.text(this, "‹", 26, Sol.TEXT, false);
++            back.setGravity(Gravity.CENTER);
++            back.setContentDescription(getString(com.limelight.R.string.sol_back));
++            back.setBackground(Sol.pressable(this, 0, Sol.PRESSED, 0));
++            back.setOnClickListener(v -> finish());
++            LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(Sol.dp(this, 44), Sol.dp(this, 44));
++            bl.rightMargin = Sol.dp(this, 6);
++            top.addView(back, bl);
++        }
++        top.addView(Sol.heading(this, title()));
+         root.addView(top);
+-        View rule = new View(this);
+-        rule.setBackgroundColor(Sol.LINE);
+-        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, Sol.dp(this, 1));
+-        rlp.setMargins(0, Sol.dp(this, 12), 0, Sol.dp(this, 4));
+-        root.addView(rule, rlp);
+         page = new LinearLayout(this);
+         page.setOrientation(LinearLayout.VERTICAL);
++        page.setClipChildren(false);
++        root.addView(page);
++        root.setClipChildren(false);
++        root.setClipToPadding(false);
+         ScrollView sv = new ScrollView(this);
+         sv.setVerticalScrollBarEnabled(false);
+-        sv.addView(page);
+-        root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
++        sv.setClipToPadding(false);
++        sv.addView(root);
+         FrameLayout frame = new FrameLayout(this);
+-        frame.setBackgroundColor(Sol.BG);
+         frame.setFitsSystemWindows(true);
+-        frame.addView(root);
++        frame.addView(sv);
++        if (tab()) {
++            FrameLayout.LayoutParams tl = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
++            int m = Sol.dp(this, 14);
++            tl.setMargins(m, 0, m, m);
++            frame.addView(Tabs.bar(this, sv, true), tl);
++        }
+         setContentView(frame);
+         build();
+     }
+ 
++    /** Clears the page for build() to run again. */
++    void rebuild() {
++        page.removeAllViews();
++        group = null;
++        build();
++    }
++
+     void kicker(String s) {
+         TextView t = Sol.kicker(this, s);
+-        t.setPadding(0, Sol.dp(this, 18), 0, Sol.dp(this, 4));
++        t.setPadding(Sol.dp(this, 4), Sol.dp(this, 22), 0, Sol.dp(this, 8));
+         page.addView(t);
++        group = null;
++    }
++
++    /** Puts a row into the current glass list, under a hairline if it is not the first. */
++    void add(View row) {
++        if (group == null) {
++            group = new LinearLayout(this);
++            group.setOrientation(LinearLayout.VERTICAL);
++            group.setBackground(Sol.glass(this, 16));
++            Sol.round(group, 16, true);
++            LinearLayout.LayoutParams gl = new LinearLayout.LayoutParams(-1, -2);
++            if (page.getChildCount() == 0) gl.topMargin = Sol.dp(this, 14);
++            page.addView(group, gl);
++        } else {
++            View rule = new View(this);
++            rule.setBackgroundColor(Sol.LINE);
++            group.addView(rule, new LinearLayout.LayoutParams(-1, Math.max(1, Sol.dp(this, 1))));
++        }
++        row.setPadding(Sol.dp(this, 16), row.getPaddingTop(), Sol.dp(this, 14), row.getPaddingBottom());
++        row.setMinimumHeight(Sol.dp(this, 52));
++        group.addView(row);
+     }
+ 
+     /** Label on the left, a grey value on the right; a null click makes it a plain line. */
+@@ -81,14 +115,14 @@ abstract class SettingsPage extends Activity {
+         LinearLayout r = new LinearLayout(this);
+         r.setGravity(Gravity.CENTER_VERTICAL);
+         r.setPadding(0, Sol.dp(this, 12), 0, Sol.dp(this, 12));
+-        r.addView(Sol.text(this, label, 13, Sol.TEXT, false), new LinearLayout.LayoutParams(0, -2, 1));
+-        TextView v = Sol.text(this, value, 12, Sol.MUTED, false);
++        r.addView(Sol.text(this, label, 14, Sol.TEXT, false), new LinearLayout.LayoutParams(0, -2, 1));
++        TextView v = Sol.text(this, value, 13, Sol.MUTED, false);
+         r.addView(v);
+         if (click != null) {
+             r.setBackground(Sol.pressable(this, 0, Sol.PRESSED, 0));
+             r.setOnClickListener(x -> click.run());
+         }
+-        page.addView(r);
++        add(r);
+         return v;
+     }
+ 
+@@ -96,20 +130,29 @@ abstract class SettingsPage extends Activity {
+         LinearLayout r = new LinearLayout(this);
+         r.setGravity(Gravity.CENTER_VERTICAL);
+         r.setPadding(0, Sol.dp(this, 8), 0, Sol.dp(this, 8));
+-        r.addView(Sol.text(this, label, 13, Sol.TEXT, false), new LinearLayout.LayoutParams(0, -2, 1));
++        r.addView(Sol.text(this, label, 14, Sol.TEXT, false), new LinearLayout.LayoutParams(0, -2, 1));
+         Switch s = new Switch(this);
+         s.setChecked(on);
+         s.setContentDescription(label);
+-        int[][] st = {{android.R.attr.state_checked}, {}};
+-        s.setThumbTintList(new ColorStateList(st, new int[]{0xFF000000, 0xFF666666}));
+-        s.setTrackTintList(new ColorStateList(st, new int[]{0xFFECECEC, 0xFF222222}));
++        Sol.tint(s);
+         s.setOnCheckedChangeListener((b, c) -> changed.accept(c));
+         r.addView(s);
+         r.setOnClickListener(v -> s.toggle());
+-        page.addView(r);
++        add(r);
+         return s;
+     }
+ 
++    /** A row with its few choices side by side. */
++    void segmented(String label, String[] names, String[] values, String current, Consumer<String> save) {
++        LinearLayout r = new LinearLayout(this);
++        r.setGravity(Gravity.CENTER_VERTICAL);
++        r.setPadding(0, Sol.dp(this, 8), 0, Sol.dp(this, 8));
++        r.addView(Sol.text(this, label, 14, Sol.TEXT, false), new LinearLayout.LayoutParams(0, -2, 1));
++        r.addView(Sol.segmented(this, names, java.util.Arrays.asList(values).indexOf(current), i -> save.accept(values[i])),
++                new LinearLayout.LayoutParams(Sol.dp(this, 210), -2));
++        add(r);
++    }
++
+     /** A row that opens a single-choice list and shows the chosen label. */
+     void choice(String label, String[] names, String[] values, String current, Consumer<String> save) {
+         int[] sel = {java.util.Arrays.asList(values).indexOf(current)};
+diff --git a/app/src/main/java/com/solinear/Tabs.java b/app/src/main/java/com/solinear/Tabs.java
+new file mode 100644
+index 00000000..ff20cdac
+--- /dev/null
++++ b/app/src/main/java/com/solinear/Tabs.java
+@@ -0,0 +1,51 @@
++package com.solinear;
++
++import android.app.Activity;
++import android.content.Intent;
++import android.view.Gravity;
++import android.view.View;
++import android.widget.LinearLayout;
++import android.widget.TextView;
++
++import com.limelight.R;
++import com.solinear.ui.Sol;
++
++/** The glass tab bar under Devices and Settings. */
++final class Tabs {
++    private Tabs() { }
++
++    /** behind: the page scrolling under the bar, which the bar frosts. */
++    static View bar(Activity a, View behind, boolean settings) {
++        Sol.Frost bar = new Sol.Frost(a, behind, 20, Sol.glass(a, 20));
++        LinearLayout row = new LinearLayout(a);
++        int p = Sol.dp(a, 6);
++        row.setPadding(p, p, p, p);
++        row.addView(tab(a, R.drawable.sol_screen, R.string.sol_tab_devices, !settings, () -> {
++            a.finish();
++            a.overridePendingTransition(0, 0);
++        }), new LinearLayout.LayoutParams(0, -2, 1));
++        row.addView(tab(a, R.drawable.sol_sliders, R.string.sol_settings, settings, () -> {
++            a.startActivity(new Intent(a, SettingsActivity.class));
++            a.overridePendingTransition(0, 0); // a tab, not a new page: no slide
++        }), new LinearLayout.LayoutParams(0, -2, 1));
++        bar.addView(row);
++        return bar;
++    }
++
++    private static View tab(Activity a, int icon, int label, boolean on, Runnable go) {
++        LinearLayout t = new LinearLayout(a);
++        t.setOrientation(LinearLayout.VERTICAL);
++        t.setGravity(Gravity.CENTER);
++        t.setMinimumHeight(Sol.dp(a, 48));
++        t.setPadding(0, Sol.dp(a, 6), 0, Sol.dp(a, 6));
++        if (on) t.setBackground(Sol.glass(a, 14));
++        t.addView(Sol.icon(a, icon, on ? Sol.TEXT : Sol.MUTED), new LinearLayout.LayoutParams(Sol.dp(a, 20), Sol.dp(a, 20)));
++        TextView l = Sol.text(a, a.getString(label), 11, on ? Sol.TEXT : Sol.MUTED, on);
++        l.setGravity(Gravity.CENTER);
++        t.addView(l);
++        t.setContentDescription(a.getString(label));
++        t.setSelected(on);
++        if (!on) t.setOnClickListener(v -> go.run());
++        return t;
++    }
++}
+diff --git a/app/src/main/res/drawable/sol_sliders.xml b/app/src/main/res/drawable/sol_sliders.xml
+new file mode 100644
+index 00000000..ea9e0ade
+--- /dev/null
++++ b/app/src/main/res/drawable/sol_sliders.xml
+@@ -0,0 +1,6 @@
++<?xml version="1.0" encoding="utf-8"?>
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
++    <path android:pathData="M4,7h10 M18,7h2 M4,17h4 M12,17h8 M14,7a2,2 0 1,0 4,0a2,2 0 1,0 -4,0 M8,17a2,2 0 1,0 4,0a2,2 0 1,0 -4,0" android:strokeColor="#F2F2F2" android:strokeWidth="1.7"
++        android:strokeLineCap="round" android:strokeLineJoin="round" />
++</vector>
+diff --git a/app/src/main/res/values-zh-rTW/sol_strings.xml b/app/src/main/res/values-zh-rTW/sol_strings.xml
+index dbe355ca..dc9ab577 100644
+--- a/app/src/main/res/values-zh-rTW/sol_strings.xml
++++ b/app/src/main/res/values-zh-rTW/sol_strings.xml
+@@ -3,7 +3,7 @@
+     <string name="sol_refresh">重新整理</string>
+     <string name="sol_settings">設定</string>
+     <string name="sol_refreshing">正在重新整理…</string>
+-    <string name="sol_kicker_devices">01 // 你的裝置</string>
++    <string name="sol_kicker_devices">01 / 你的裝置</string>
+     <string name="sol_starting">啟動中…</string>
+     <string name="sol_sign_in">登入</string>
+     <string name="sol_sign_out">登出</string>
+@@ -73,17 +73,17 @@
+     <string name="sol_age_min">%1$d 分鐘</string>
+     <string name="sol_age_h">%1$d 小時</string>
+     <string name="sol_age_d">%1$d 天</string>
+-    <string name="sol_kicker_stream">01 // 串流</string>
++    <string name="sol_kicker_stream">01 / 串流</string>
+     <string name="sol_bitrate">位元率</string>
+     <string name="sol_drag_speed">拖曳速度</string>
+     <string name="sol_speed_slow">慢</string>
+     <string name="sol_speed_normal">普通</string>
+     <string name="sol_speed_fast">快</string>
+     <string name="sol_speed_very_fast">很快</string>
+-    <string name="sol_kicker_privacy">02 // 那台電腦上的隱私</string>
++    <string name="sol_kicker_privacy">02 / 那台電腦上的隱私</string>
+     <string name="sol_blackout">在我連線的電腦上：讓它們的螢幕變黑</string>
+     <string name="sol_lock_leave">在我連線的電腦上：我離開時自動鎖定</string>
+-    <string name="sol_kicker_app">03 // 應用程式</string>
++    <string name="sol_kicker_app">03 / 應用程式</string>
+     <string name="sol_language">語言</string>
+     <string name="sol_lang_system">跟隨系統</string>
+     <string name="sol_advanced">進階</string>
+@@ -91,16 +91,16 @@
+     <string name="sol_build_line">版本 %1$s</string>
+     <string name="sol_ok">確定</string>
+     <string name="sol_back">返回</string>
+-    <string name="sol_adv_video">01 // 影像</string>
++    <string name="sol_adv_video">01 / 影像</string>
+     <string name="sol_resolution">解析度</string>
+     <string name="sol_frame_rate">幀率</string>
+     <string name="sol_codec">編碼格式</string>
+     <string name="sol_hdr">HDR</string>
+-    <string name="sol_adv_audio">02 // 音訊與輸入</string>
++    <string name="sol_adv_audio">02 / 音訊與輸入</string>
+     <string name="sol_audio">音訊</string>
+     <string name="sol_host_audio">在那台電腦上播放音訊</string>
+     <string name="sol_frame_pacing">畫面節奏</string>
+-    <string name="sol_adv_other">03 // 其他</string>
++    <string name="sol_adv_other">03 / 其他</string>
+     <string name="sol_moonlight_pcs">Moonlight 電腦</string>
+     <string name="sol_reset_defaults">還原預設值</string>
+     <!-- stream screens and the desk controller -->
+@@ -309,7 +309,7 @@
+     <string name="sol_session_fail">無法向 %1$s 要求存取。請檢查網路連線後再試一次。</string>
+     <string name="sol_sc_pc_settings">電腦設定</string>
+     <string name="sol_sc_cad">Ctrl+Alt+Del</string>
+-    <string name="sol_kicker_account">04 // 帳號</string>
++    <string name="sol_kicker_account">04 / 帳號</string>
+     <string name="sol_confirm_sign_out">要在這支手機上登出 Solinear 嗎？之後需要重新登入才能看到你的電腦。</string>
+     <string name="sol_sc_dropped">連線中斷了</string>
+     <string name="sol_sc_hint_drag">拖曳</string>
+@@ -318,10 +318,7 @@
+     <string name="sol_star_text">到 GitHub 給我們一顆星，讓更多人找到它。</string>
+     <string name="sol_star_yes">到 GitHub 加星</string>
+     <string name="sol_star_no">稍後再說</string>
+-    <string name="sol_code_title">用配對碼連線</string>
+     <string name="sol_code_intro">輸入對方給你的 9 位數配對碼和密碼，或直接貼上對方的邀請訊息。對方必須先把電腦共用給你的 Tailscale 帳號：邀請裡的連結就是用來做這件事。</string>
+-    <string name="sol_code_label">配對碼</string>
+-    <string name="sol_code_pw">密碼（如果對方會親自放行，可以留空）</string>
+     <string name="sol_code_connect">連線</string>
+     <string name="sol_code_looking">正在尋找那台電腦…如果需要對方放行，可能要等一分鐘。</string>
+     <string name="sol_code_digits">請輸入完整的 9 位數。</string>
+@@ -337,4 +334,15 @@
+     <string name="sol_code_wait">錯誤次數過多，請在 %1$d 分鐘後再試。</string>
+     <string name="sol_code_joined">已加入，正在連線到 %1$s…</string>
+     <string name="sol_code_joined_later">已加入。%1$s 會出現在「與你共用」下方，請在那裡點一下它。</string>
++    <!-- Redesign: glass look, theme, tab bar -->
++    <string name="sol_play">遊玩</string>
++    <string name="sol_play_pc">連線到 %1$s</string>
++    <string name="sol_tab_devices">裝置</string>
++    <string name="sol_code_hint">貼上邀請，或輸入配對碼</string>
++    <string name="sol_code_pw_hint">密碼</string>
++    <string name="sol_theme">主題</string>
++    <string name="sol_theme_light">淺色</string>
++    <string name="sol_theme_dark">深色</string>
++    <string name="sol_pad_preset_of">%1$s配置檔</string>
++    <string name="sol_pad_hide">隱藏面板</string>
+ </resources>
+diff --git a/app/src/main/res/values/sol_strings.xml b/app/src/main/res/values/sol_strings.xml
+index e010ba62..6360170c 100644
+--- a/app/src/main/res/values/sol_strings.xml
++++ b/app/src/main/res/values/sol_strings.xml
+@@ -4,7 +4,7 @@
+     <string name="sol_refresh">Refresh</string>
+     <string name="sol_settings">Settings</string>
+     <string name="sol_refreshing">Refreshing...</string>
+-    <string name="sol_kicker_devices">01 // Your devices</string>
++    <string name="sol_kicker_devices">01 / Your devices</string>
+     <string name="sol_starting">Starting...</string>
+     <string name="sol_sign_in">Sign in</string>
+     <string name="sol_sign_out">Sign out</string>
+@@ -77,17 +77,17 @@
+     <string name="sol_age_h">%1$d h</string>
+     <string name="sol_age_d">%1$d d</string>
+     <!-- Settings -->
+-    <string name="sol_kicker_stream">01 // Stream</string>
++    <string name="sol_kicker_stream">01 / Stream</string>
+     <string name="sol_bitrate">Bitrate</string>
+     <string name="sol_drag_speed">Drag speed</string>
+     <string name="sol_speed_slow">Slow</string>
+     <string name="sol_speed_normal">Normal</string>
+     <string name="sol_speed_fast">Fast</string>
+     <string name="sol_speed_very_fast">Very fast</string>
+-    <string name="sol_kicker_privacy">02 // Privacy on that PC</string>
++    <string name="sol_kicker_privacy">02 / Privacy on that PC</string>
+     <string name="sol_blackout">On computers I connect to: black out their screens</string>
+     <string name="sol_lock_leave">On computers I connect to: lock them when I leave</string>
+-    <string name="sol_kicker_app">03 // App</string>
++    <string name="sol_kicker_app">03 / App</string>
+     <string name="sol_language">Language</string>
+     <string name="sol_lang_system">System</string>
+     <string name="sol_advanced">Advanced</string>
+@@ -96,16 +96,16 @@
+     <string name="sol_ok">OK</string>
+     <string name="sol_back">Back</string>
+     <!-- Advanced -->
+-    <string name="sol_adv_video">01 // Video</string>
++    <string name="sol_adv_video">01 / Video</string>
+     <string name="sol_resolution">Resolution</string>
+     <string name="sol_frame_rate">Frame rate</string>
+     <string name="sol_codec">Codec</string>
+     <string name="sol_hdr">HDR</string>
+-    <string name="sol_adv_audio">02 // Audio &amp; input</string>
++    <string name="sol_adv_audio">02 / Audio &amp; input</string>
+     <string name="sol_audio">Audio</string>
+     <string name="sol_host_audio">Play audio on that PC</string>
+     <string name="sol_frame_pacing">Frame pacing</string>
+-    <string name="sol_adv_other">03 // Other</string>
++    <string name="sol_adv_other">03 / Other</string>
+     <string name="sol_moonlight_pcs">Moonlight PCs</string>
+     <string name="sol_reset_defaults">Reset to defaults</string>
+     <!-- stream screens and the desk controller -->
+@@ -314,7 +314,7 @@
+     <string name="sol_session_fail">Couldn\'t ask %1$s for access. Check your connection and try again.</string>
+     <string name="sol_sc_pc_settings">PC settings</string>
+     <string name="sol_sc_cad">Ctrl+Alt+Del</string>
+-    <string name="sol_kicker_account">04 // Account</string>
++    <string name="sol_kicker_account">04 / Account</string>
+     <string name="sol_confirm_sign_out">Sign out of Solinear on this phone? You\'ll need to sign in again to see your computers.</string>
+     <string name="sol_sc_dropped">the connection dropped</string>
+     <string name="sol_sc_hint_drag">Drag</string>
+@@ -323,10 +323,7 @@
+     <string name="sol_star_text">Give us a star on GitHub. It helps other people find it.</string>
+     <string name="sol_star_yes">Star on GitHub</string>
+     <string name="sol_star_no">Not now</string>
+-    <string name="sol_code_title">Connect with a code</string>
+     <string name="sol_code_intro">Type the 9-digit code and the password the owner gave you, or paste their invite. They must have shared their PC with your Tailscale account first: the invite\'s link does that.</string>
+-    <string name="sol_code_label">Code</string>
+-    <string name="sol_code_pw">Password (leave empty if the owner lets you in themselves)</string>
+     <string name="sol_code_connect">Connect</string>
+     <string name="sol_code_looking">Looking for that PC… If its owner has to let you in, this can take a minute.</string>
+     <string name="sol_code_digits">Type all 9 digits.</string>
+@@ -342,4 +339,15 @@
+     <string name="sol_code_wait">Too many wrong tries. Try again in %1$d min.</string>
+     <string name="sol_code_joined">You\'re in. Connecting to %1$s…</string>
+     <string name="sol_code_joined_later">You\'re in. %1$s will show under Shared with you: tap it there.</string>
++    <!-- Redesign: glass look, theme, tab bar -->
++    <string name="sol_play">Play</string>
++    <string name="sol_play_pc">Play on %1$s</string>
++    <string name="sol_tab_devices">Devices</string>
++    <string name="sol_code_hint">Paste an invite, or type a code</string>
++    <string name="sol_code_pw_hint">Password</string>
++    <string name="sol_theme">Theme</string>
++    <string name="sol_theme_light">Light</string>
++    <string name="sol_theme_dark">Dark</string>
++    <string name="sol_pad_preset_of">%1$s preset</string>
++    <string name="sol_pad_hide">Hide the pad</string>
+ </resources>
+-- 
+2.51.1.windows.1
+

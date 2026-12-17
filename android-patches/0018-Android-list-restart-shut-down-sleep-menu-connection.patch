@@ -1,7 +1,7 @@
 From e8341d80db4c82508af9da9a3791488b592d20de Mon Sep 17 00:00:00 2001
 From: solinear <noreply@example.invalid>
 Date: Wed, 2 Dec 2026 03:32:54 +0800
-Subject: [PATCH 18/46] Android list: restart/shut down/sleep menu, connection
+Subject: [PATCH 18/52] Android list: restart/shut down/sleep menu, connection
  and waker state lines, app language (System, English, zh-TW)
 
 ---

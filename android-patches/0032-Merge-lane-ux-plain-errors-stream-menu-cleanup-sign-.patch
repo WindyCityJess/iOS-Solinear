@@ -1,7 +1,7 @@
 From b4f6338699805af32eb03f93d67ac59c2af71afd Mon Sep 17 00:00:00 2001
 From: solinear <noreply@example.invalid>
 Date: Tue, 8 Dec 2026 12:18:59 +0800
-Subject: [PATCH 32/46] Merge lane/ux: plain errors, stream menu cleanup,
+Subject: [PATCH 32/52] Merge lane/ux: plain errors, stream menu cleanup,
  sign-out in Settings, contrast, 48 dp targets
 
 ---

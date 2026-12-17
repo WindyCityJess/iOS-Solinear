@@ -1,0 +1,233 @@
+From 13f6de8da7adb2499eec9ed1508be962a38cc923 Mon Sep 17 00:00:00 2001
+From: solinear <noreply@example.invalid>
+Date: Thu, 17 Dec 2026 20:02:34 +0800
+Subject: [PATCH 48/52] Redesign: no shadows under the glass (they showed
+ through it), the tab bar hides what scrolls under it and stays phone-wide,
+ off switches and the Chinese Theme row read on light glass
+
+---
+ .../java/com/solinear/DevicesActivity.java    | 14 ++++------
+ .../main/java/com/solinear/SettingsPage.java  |  8 ++----
+ app/src/main/java/com/solinear/Tabs.java      |  6 +++-
+ app/src/main/java/com/solinear/ui/Sol.java    | 28 +++++++++----------
+ 4 files changed, 26 insertions(+), 30 deletions(-)
+
+diff --git a/app/src/main/java/com/solinear/DevicesActivity.java b/app/src/main/java/com/solinear/DevicesActivity.java
+index 5dfa56cc..eaa774a0 100644
+--- a/app/src/main/java/com/solinear/DevicesActivity.java
++++ b/app/src/main/java/com/solinear/DevicesActivity.java
+@@ -134,8 +134,6 @@ public class DevicesActivity extends Activity {
+         root.setOrientation(LinearLayout.VERTICAL);
+         int p = Sol.dp(this, 16);
+         root.setPadding(p, p, p, Sol.dp(this, 150)); // the status strip and the tab bar float over the end
+-        root.setClipChildren(false);
+-        root.setClipToPadding(false);
+         // takes the first focus, so the code field doesn't open the keyboard at launch
+         root.setFocusableInTouchMode(true);
+ 
+@@ -193,7 +191,6 @@ public class DevicesActivity extends Activity {
+         empty.setVisibility(View.GONE);
+         cards = new LinearLayout(this);
+         cards.setOrientation(LinearLayout.VERTICAL);
+-        cards.setClipChildren(false);
+         adapter = new ArrayAdapter<Device>(this, 0) {
+             @Override public View getView(int i, View v, ViewGroup parent) {
+                 Context c = DevicesActivity.this;
+@@ -208,7 +205,7 @@ public class DevicesActivity extends Activity {
+                 int cp = Sol.dp(c, 10);
+                 card.setPadding(cp, cp, cp, cp);
+                 card.setBackground(Sol.glass(c, 18));
+-                Sol.round(card, 18, true);
++                Sol.round(card, 18);
+                 card.addView(screen(d), new LinearLayout.LayoutParams(-1, -2));
+                 LinearLayout row = new LinearLayout(c);
+                 row.setGravity(Gravity.CENTER_VERTICAL);
+@@ -275,7 +272,6 @@ public class DevicesActivity extends Activity {
+         root.addView(buildStar(), new LinearLayout.LayoutParams(-1, -2));
+         android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+         scroll.setVerticalScrollBarEnabled(false);
+-        scroll.setClipToPadding(false);
+         scroll.addView(root);
+         // the status strip and the tab bar stay put over the page's end
+         LinearLayout dock = new LinearLayout(this);
+@@ -285,6 +281,7 @@ public class DevicesActivity extends Activity {
+         LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-1, -2);
+         sl.bottomMargin = Sol.dp(this, 8);
+         dock.addView(statusBar, sl);
++        dock.setGravity(Gravity.CENTER_HORIZONTAL);
+         dock.addView(Tabs.bar(this, scroll, false));
+         // edge-to-edge (targetSdk 35+): keep the content out from under the status and navigation bars
+         FrameLayout frame = new FrameLayout(this);
+@@ -351,7 +348,6 @@ public class DevicesActivity extends Activity {
+             if (row == null || row.getChildCount() == cols) {
+                 row = new LinearLayout(this);
+                 row.setWeightSum(cols); // a last row that is not full keeps its cards at column width
+-                row.setClipChildren(false);
+                 LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(-1, -2);
+                 rl.topMargin = gap;
+                 cards.addView(row, rl);
+@@ -375,7 +371,7 @@ public class DevicesActivity extends Activity {
+                 super.onMeasure(w, MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(w) * 9 / 16, MeasureSpec.EXACTLY));
+             }
+         };
+-        Sol.round(s, 11, false);
++        Sol.round(s, 11);
+         android.graphics.Bitmap wp = Wallpapers.shown(d.shared) ? Wallpapers.get(d.ip) : null;
+         ImageView img = null;
+         if (wp != null) {
+@@ -407,7 +403,7 @@ public class DevicesActivity extends Activity {
+         t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+         t.setPadding(Sol.dp(this, 8), Sol.dp(this, 1), Sol.dp(this, 8), Sol.dp(this, 2));
+         if (wallpaper == null) return t;
+-        Sol.Frost f = new Sol.Frost(this, wallpaper, 6, Sol.box(this, 0x4D0B0B0D, 0x33FFFFFF, 6));
++        Sol.Frost f = new Sol.Frost(this, wallpaper, 6, Sol.box(this, 0x4D0B0B0D, 0x33FFFFFF, 6), 0);
+         f.addView(t);
+         return f;
+     }
+@@ -1014,7 +1010,7 @@ public class DevicesActivity extends Activity {
+         codeBar = new LinearLayout(this);
+         codeBar.setOrientation(LinearLayout.VERTICAL);
+         codeBar.setBackground(Sol.glass(this, 14));
+-        Sol.round(codeBar, 14, true);
++        Sol.round(codeBar, 14);
+         codeBar.setVisibility(View.GONE); // until signed in
+         EditText code = field(android.text.InputType.TYPE_CLASS_TEXT, R.string.sol_code_hint);
+         // the number keyboard without the number field's filter: a pasted invite must arrive whole to be read
+diff --git a/app/src/main/java/com/solinear/SettingsPage.java b/app/src/main/java/com/solinear/SettingsPage.java
+index 07cef937..35b4d177 100644
+--- a/app/src/main/java/com/solinear/SettingsPage.java
++++ b/app/src/main/java/com/solinear/SettingsPage.java
+@@ -55,19 +55,15 @@ abstract class SettingsPage extends Activity {
+         root.addView(top);
+         page = new LinearLayout(this);
+         page.setOrientation(LinearLayout.VERTICAL);
+-        page.setClipChildren(false);
+         root.addView(page);
+-        root.setClipChildren(false);
+-        root.setClipToPadding(false);
+         ScrollView sv = new ScrollView(this);
+         sv.setVerticalScrollBarEnabled(false);
+-        sv.setClipToPadding(false);
+         sv.addView(root);
+         FrameLayout frame = new FrameLayout(this);
+         frame.setFitsSystemWindows(true);
+         frame.addView(sv);
+         if (tab()) {
+-            FrameLayout.LayoutParams tl = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
++            FrameLayout.LayoutParams tl = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+             int m = Sol.dp(this, 14);
+             tl.setMargins(m, 0, m, m);
+             frame.addView(Tabs.bar(this, sv, true), tl);
+@@ -96,7 +92,7 @@ abstract class SettingsPage extends Activity {
+             group = new LinearLayout(this);
+             group.setOrientation(LinearLayout.VERTICAL);
+             group.setBackground(Sol.glass(this, 16));
+-            Sol.round(group, 16, true);
++            Sol.round(group, 16);
+             LinearLayout.LayoutParams gl = new LinearLayout.LayoutParams(-1, -2);
+             if (page.getChildCount() == 0) gl.topMargin = Sol.dp(this, 14);
+             page.addView(group, gl);
+diff --git a/app/src/main/java/com/solinear/Tabs.java b/app/src/main/java/com/solinear/Tabs.java
+index ff20cdac..538068d7 100644
+--- a/app/src/main/java/com/solinear/Tabs.java
++++ b/app/src/main/java/com/solinear/Tabs.java
+@@ -16,7 +16,11 @@ final class Tabs {
+ 
+     /** behind: the page scrolling under the bar, which the bar frosts. */
+     static View bar(Activity a, View behind, boolean settings) {
+-        Sol.Frost bar = new Sol.Frost(a, behind, 20, Sol.glass(a, 20));
++        Sol.Frost bar = new Sol.Frost(a, behind, 20, Sol.glass(a, 20), Sol.BG) {
++            @Override protected void onMeasure(int w, int h) { // phone-wide at most, also on a tablet or sideways
++                super.onMeasure(MeasureSpec.makeMeasureSpec(Math.min(MeasureSpec.getSize(w), Sol.dp(a, 420)), MeasureSpec.EXACTLY), h);
++            }
++        };
+         LinearLayout row = new LinearLayout(a);
+         int p = Sol.dp(a, 6);
+         row.setPadding(p, p, p, p);
+diff --git a/app/src/main/java/com/solinear/ui/Sol.java b/app/src/main/java/com/solinear/ui/Sol.java
+index caf08f93..8e06a395 100644
+--- a/app/src/main/java/com/solinear/ui/Sol.java
++++ b/app/src/main/java/com/solinear/ui/Sol.java
+@@ -69,8 +69,8 @@ public final class Sol {
+         BORDER_HI = night ? 0x38FFFFFF : 0x330B0B0D;
+         TEXT = night ? 0xFFF2F2F2 : 0xFF0B0B0D;
+         MUTED = DIM = night ? 0xFF8A8A8E : 0xFF6F6F72;
+-        glassTop = night ? 0x1AFFFFFF : 0xE0FFFFFF;
+-        glassBottom = night ? 0x08FFFFFF : 0x8CFFFFFF;
++        glassTop = night ? 0x1AFFFFFF : 0xF5FFFFFF;
++        glassBottom = night ? 0x08FFFFFF : 0xB8FFFFFF;
+         glassEdge = night ? 0x24FFFFFF : 0x1F0B0B0D;
+         shine = night ? 0x24FFFFFF : 0xFFFFFFFF;
+         glow1 = night ? 0x47FF3B24 : 0x38FF3B24;
+@@ -124,33 +124,32 @@ public final class Sol {
+         return d;
+     }
+ 
+-    /** Rounds a view's corners (its children are cut to them); with a shadow on the light theme, where the glass needs one to stand out. */
+-    public static void round(View v, float radiusDp, boolean shadow) {
++    /** Rounds a view's corners: its children are cut to them. */
++    public static void round(View v, float radiusDp) {
+         float r = dp(v.getContext(), radiusDp);
+         v.setOutlineProvider(new ViewOutlineProvider() {
+-            @Override public void getOutline(View view, Outline o) {
+-                o.setRoundRect(0, 0, view.getWidth(), view.getHeight(), r);
+-                o.setAlpha(1f); // solid, so the shadow is not drawn under the see-through fill
+-            }
++            @Override public void getOutline(View view, Outline o) { o.setRoundRect(0, 0, view.getWidth(), view.getHeight(), r); }
+         });
+         v.setClipToOutline(true);
+-        if (shadow && !dark) v.setElevation(dp(v.getContext(), 5));
+     }
+ 
+     /**
+      * A glass panel that also blurs the part of `behind` it covers: real blur needs RenderEffect (Android 12+);
+-     * older versions show the see-through panel alone. `behind` must not contain this view.
++     * older versions show the see-through panel alone. `behind` must not contain this view. under: the colour behind
++     * `behind` where it is see-through (0 if it is solid), so the blurred copy hides the sharp one.
+      */
+     public static class Frost extends FrameLayout {
+         private final View behind;
++        private final int under;
+         private final Object node; // a RenderNode; Object so the class loads before Android 10
+         private final int[] me = new int[2], it = new int[2];
+ 
+-        public Frost(Context c, View behind, float radiusDp, Drawable glass) {
++        public Frost(Context c, View behind, float radiusDp, Drawable glass, int under) {
+             super(c);
+             this.behind = behind;
++            this.under = under;
+             setBackground(glass);
+-            round(this, radiusDp, false);
++            round(this, radiusDp);
+             if (Build.VERSION.SDK_INT >= 31 && behind != null) {
+                 RenderNode n = new RenderNode("frost");
+                 float px = dp(c, 14);
+@@ -180,6 +179,7 @@ public final class Sol {
+                 RenderNode n = (RenderNode) node;
+                 n.setPosition(0, 0, getWidth(), getHeight());
+                 Canvas rc = n.beginRecording();
++                if (under != 0) rc.drawColor(under);
+                 getLocationInWindow(me);
+                 behind.getLocationInWindow(it);
+                 // draw(Canvas) leaves the scroll offset to the parent, so it is applied here
+@@ -336,7 +336,7 @@ public final class Sol {
+     /** The switch: red when on. */
+     public static void tint(Switch s) {
+         int[][] st = {{android.R.attr.state_checked}, {}};
+-        s.setThumbTintList(ColorStateList.valueOf(0xFFFFFFFF));
++        s.setThumbTintList(new ColorStateList(st, new int[]{0xFFFFFFFF, 0xFF9A9AA0})); // off: grey, to show on white glass
+         s.setTrackTintList(new ColorStateList(st, new int[]{RED, 0xFF8E8E93}));
+     }
+ 
+@@ -351,7 +351,7 @@ public final class Sol {
+             cells[i] = t;
+             t.setGravity(Gravity.CENTER);
+             t.setSingleLine();
+-            t.setPadding(dp(c, 10), dp(c, 8), dp(c, 10), dp(c, 8));
++            t.setPadding(dp(c, 6), dp(c, 8), dp(c, 6), dp(c, 8)); // narrow sides: four Chinese characters fit a third of the Theme row
+             row.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
+             final int idx = i;
+             t.setOnClickListener(v -> {
+-- 
+2.51.1.windows.1
+

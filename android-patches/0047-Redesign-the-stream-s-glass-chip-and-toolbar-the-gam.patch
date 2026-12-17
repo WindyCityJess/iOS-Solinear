@@ -1,0 +1,598 @@
+From fb24b0f030fe05ec874af4e079542e8d352ec91a Mon Sep 17 00:00:00 2001
+From: solinear <noreply@example.invalid>
+Date: Thu, 17 Dec 2026 19:54:09 +0800
+Subject: [PATCH 47/52] Redesign: the stream's glass chip and toolbar, the game
+ pad as see-through glass with a small top bar
+
+---
+ .../java/com/solinear/stream/GamePadView.java | 205 ++++++++++++------
+ .../java/com/solinear/stream/KeyBarView.java  |   8 +-
+ .../com/solinear/stream/StreamControls.java   |  93 +++++---
+ 3 files changed, 199 insertions(+), 107 deletions(-)
+
+diff --git a/app/src/main/java/com/solinear/stream/GamePadView.java b/app/src/main/java/com/solinear/stream/GamePadView.java
+index bdaafca6..13200989 100644
+--- a/app/src/main/java/com/solinear/stream/GamePadView.java
++++ b/app/src/main/java/com/solinear/stream/GamePadView.java
+@@ -63,6 +63,11 @@ public class GamePadView extends FrameLayout {
+         default void gpStick(boolean right, float x, float y) { } // -1..1, y up positive
+         default void gpTouch(int phase, float x, float y) { } // pad: 0 down, 1 move, 2 up; x, y 0..1
+         default void gyro(float x, float y, float z) { } // rad/s, in screen axes
++        /** Over a stream: the bar also has keyboard and hide, and its red ✕ leaves through exit(). */
++        default boolean inStream() { return false; }
++        default void exit() { close(); }
++        default void keyboard() { }
++        default int delay() { return -1; } // ms to the PC; under 1 = not known
+     }
+ 
+     public static final int PAD = 0, CONTROLLER = 1, CONTROLLER_KEYS = 2;
+@@ -113,7 +118,7 @@ public class GamePadView extends FrameLayout {
+     private final Listener listener;
+     private final int kind;
+     private final String pref, presetsKey, pcKey;
+-    private final TextView presetChip;
++    private final TextView presetChip, delayChip;
+     private final ScrollView sheet;
+     private final LinearLayout sheetBox;
+     private String pc; // the PC this pad drives, for its remembered preset
+@@ -141,60 +146,67 @@ public class GamePadView extends FrameLayout {
+         sp = c.getSharedPreferences("solinear", Context.MODE_PRIVATE);
+         gyroOn = kind != PAD && sp.getBoolean("pad_gyro", false);
+ 
+-        // top right: edit and close
++        // top centre: a tiny glass bar (delay, ≡, red ✕); ≡ unfolds a second row with the presets, gyro, language and
++        // edit, and over a stream the keyboard and hide
+         LinearLayout corner = new LinearLayout(c);
+-        corner.setGravity(Gravity.CENTER_VERTICAL);
+-        // presets, gyro, language and edit fold behind an arrow; ✕ stays out
++        corner.setOrientation(LinearLayout.VERTICAL);
++        corner.setGravity(Gravity.CENTER_HORIZONTAL);
++        LinearLayout bar = new LinearLayout(c);
++        bar.setGravity(Gravity.CENTER_VERTICAL);
++        bar.setBackground(Sol.glassDark(c, 12));
++        bar.setPadding(Sol.dp(c, 5), Sol.dp(c, 4), Sol.dp(c, 5), Sol.dp(c, 4));
++        delayChip = Sol.text(c, "", 11, 0xFFFFFFFF, false);
++        delayChip.setTypeface(Sol.mono(c));
++        delayChip.setPadding(Sol.dp(c, 6), 0, Sol.dp(c, 4), 0);
++        delayChip.setVisibility(GONE);
++        bar.addView(delayChip);
+         LinearLayout tools = new LinearLayout(c);
+         tools.setGravity(Gravity.CENTER_VERTICAL);
++        tools.setBackground(Sol.glassDark(c, 12));
++        tools.setPadding(Sol.dp(c, 5), Sol.dp(c, 4), Sol.dp(c, 5), Sol.dp(c, 4));
+         tools.setVisibility(GONE);
+-        corner.addView(tools);
+-        presetChip = Sol.text(c, "", 12, 0xFFEEEEEE, true);
++        presetChip = Sol.text(c, "", 12, 0xFFFFFFFF, true);
+         presetChip.setGravity(Gravity.CENTER);
+         presetChip.setSingleLine();
+         presetChip.setEllipsize(TextUtils.TruncateAt.END);
+-        presetChip.setMaxWidth(Sol.dp(c, 170));
+-        presetChip.setPadding(Sol.dp(c, 14), 0, Sol.dp(c, 14), 0);
+-        GradientDrawable pbg = new GradientDrawable();
+-        pbg.setCornerRadius(Sol.dp(c, 17));
+-        pbg.setColor(0x99000000);
+-        pbg.setStroke(Math.max(1, Sol.dp(c, 1)), 0xFF555555);
+-        presetChip.setBackground(pbg);
++        presetChip.setMaxWidth(Sol.dp(c, 130));
++        presetChip.setPadding(Sol.dp(c, 12), 0, Sol.dp(c, 12), 0);
++        presetChip.setBackground(Sol.box(c, 0x1AFFFFFF, 0, 8));
+         presetChip.setContentDescription(c.getString(R.string.sol_pad_presets));
+         presetChip.setOnClickListener(v -> toggleSheet());
+-        LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(-2, Sol.dp(c, 34));
+-        pl.rightMargin = Sol.dp(c, 10);
+-        tools.addView(presetChip, pl);
++        tools.addView(presetChip, tool(c, -2));
+         gyroChip = round(c, "⟲", c.getString(R.string.sol_pad_gyro), v -> setGyro(!gyroOn));
+         if (kind != PAD) {
+-            LinearLayout.LayoutParams gl = new LinearLayout.LayoutParams(Sol.dp(c, 34), Sol.dp(c, 34));
+-            gl.rightMargin = Sol.dp(c, 10);
+-            tools.addView(gyroChip, gl);
++            tools.addView(gyroChip, tool(c, 34));
+             paintGyro();
+         }
+         TextView lang = round(c, "A/中", c.getString(R.string.sol_pad_lang), v -> listener.language());
+         lang.setTextSize(10);
+-        LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(Sol.dp(c, 34), Sol.dp(c, 34));
+-        ll.rightMargin = Sol.dp(c, 10);
+-        tools.addView(lang, ll);
+-        tools.addView(round(c, "✎", c.getString(R.string.sol_pad_edit), v -> setEditing(!editing)));
+-        TextView more = round(c, "◀", c.getString(R.string.sol_pad_more_buttons), null);
+-        more.setOnClickListener(v -> {
++        tools.addView(lang, tool(c, 34));
++        TextView more = round(c, "≡", c.getString(R.string.sol_pad_more_buttons), null);
++        Runnable fold = () -> {
+             boolean open = tools.getVisibility() != VISIBLE;
+             tools.setVisibility(open ? VISIBLE : GONE);
+-            more.setText(open ? "▶" : "◀");
+             more.setContentDescription(c.getString(open ? R.string.sol_pad_fewer_buttons : R.string.sol_pad_more_buttons));
+             if (!open) closeSheet(); // a method: the field is not set yet here
+-        });
+-        LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(Sol.dp(c, 34), Sol.dp(c, 34));
+-        ml.leftMargin = Sol.dp(c, 10);
+-        corner.addView(more, ml);
+-        View x = round(c, "✕", c.getString(R.string.sol_pad_close), v -> { setEditing(false); releaseAll(); listener.close(); });
+-        LinearLayout.LayoutParams xl = new LinearLayout.LayoutParams(Sol.dp(c, 34), Sol.dp(c, 34));
+-        xl.leftMargin = Sol.dp(c, 10);
+-        corner.addView(x, xl);
+-        FrameLayout.LayoutParams cl = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
+-        cl.setMargins(0, Sol.dp(c, 12), Sol.dp(c, 70), 0);
++        };
++        more.setOnClickListener(v -> fold.run());
++        // the edit bar takes the row's place
++        tools.addView(round(c, "✎", c.getString(R.string.sol_pad_edit), v -> { if (!editing) fold.run(); setEditing(!editing); }), tool(c, 34));
++        if (listener.inStream()) {
++            tools.addView(round(c, "⌨", c.getString(R.string.sol_sc_keyboard), v -> { fold.run(); listener.keyboard(); }), tool(c, 34));
++            tools.addView(round(c, "⌄", c.getString(R.string.sol_pad_hide), v -> { fold.run(); setEditing(false); releaseAll(); listener.close(); }), tool(c, 34));
++        }
++        bar.addView(more, tool(c, 34));
++        TextView x = round(c, "✕", c.getString(listener.inStream() ? R.string.sol_sc_quit : R.string.sol_pad_close), v -> { setEditing(false); releaseAll(); listener.exit(); });
++        ((GradientDrawable) x.getBackground()).setColor(Sol.RED);
++        bar.addView(x, tool(c, 34));
++        corner.addView(bar, new LinearLayout.LayoutParams(-2, -2));
++        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-2, -2);
++        tl.topMargin = Sol.dp(c, 6);
++        corner.addView(tools, tl);
++        FrameLayout.LayoutParams cl = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
++        cl.topMargin = Sol.dp(c, 10);
+         addView(corner, cl);
+ 
+         // edit mode: what to add, look speed, reset, done; and the selected control's settings
+@@ -202,7 +214,7 @@ public class GamePadView extends FrameLayout {
+         editBar.setOrientation(LinearLayout.VERTICAL);
+         editBar.setGravity(Gravity.CENTER_HORIZONTAL);
+         editBar.setPadding(Sol.dp(c, 8), Sol.dp(c, 6), Sol.dp(c, 8), Sol.dp(c, 6));
+-        editBar.setBackground(Sol.box(c, 0xE60A0A0A, 0xFF333333));
++        editBar.setBackground(Sol.box(c, 0xD90B0B0D, 0x2EFFFFFF));
+         LinearLayout row = new LinearLayout(c);
+         row.addView(chip(c, c.getString(R.string.sol_pad_add_button), v -> add("btn")));
+         row.addView(chip(c, c.getString(R.string.sol_pad_add_stick), v -> add("stick")));
+@@ -235,16 +247,16 @@ public class GamePadView extends FrameLayout {
+         el.topMargin = Sol.dp(c, 54);
+         addView(editBar, el);
+ 
+-        // the presets list, under the corner row
++        // the presets list, under the two bars
+         sheet = new ScrollView(c);
+         sheetBox = new LinearLayout(c);
+         sheetBox.setOrientation(LinearLayout.VERTICAL);
+         sheetBox.setPadding(Sol.dp(c, 8), Sol.dp(c, 8), Sol.dp(c, 8), Sol.dp(c, 8));
+-        sheetBox.setBackground(Sol.box(c, 0xF20A0A0A, 0xFF333333));
++        sheetBox.setBackground(Sol.box(c, 0xE60B0B0D, 0x2EFFFFFF));
+         sheet.addView(sheetBox);
+         sheet.setVisibility(GONE);
+-        FrameLayout.LayoutParams sl = new FrameLayout.LayoutParams(Sol.dp(c, 300), -2, Gravity.TOP | Gravity.END);
+-        sl.setMargins(0, Sol.dp(c, 54), Sol.dp(c, 70), Sol.dp(c, 12));
++        FrameLayout.LayoutParams sl = new FrameLayout.LayoutParams(Sol.dp(c, 300), -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
++        sl.setMargins(0, Sol.dp(c, 104), 0, Sol.dp(c, 12));
+         addView(sheet, sl);
+         setOnClickListener(v -> select(null)); // only clickable while editing: a tap on empty space deselects
+ 
+@@ -375,8 +387,25 @@ public class GamePadView extends FrameLayout {
+         super.onAttachedToWindow();
+         requestApplyInsets();
+         listenGyro();
++        removeCallbacks(tick);
++        tick.run();
+     }
+ 
++    /** "● 12 ms" on the bar, every two seconds while the pad shows. */
++    private final Runnable tick = new Runnable() {
++        @Override public void run() {
++            if (!isAttachedToWindow()) return;
++            int ms = getVisibility() == VISIBLE ? listener.delay() : 0;
++            delayChip.setVisibility(ms > 0 ? VISIBLE : GONE);
++            if (ms > 0) {
++                android.text.SpannableString t = new android.text.SpannableString("● " + getContext().getString(R.string.sol_ms, ms));
++                t.setSpan(new android.text.style.ForegroundColorSpan(0xFF9BE3B4), 0, 1, 0);
++                delayChip.setText(t);
++            }
++            postDelayed(this, 2000);
++        }
++    };
++
+     // ---------- editing ----------
+ 
+     private void setEditing(boolean on) {
+@@ -508,6 +537,35 @@ public class GamePadView extends FrameLayout {
+         return p;
+     }
+ 
++    // ---------- for Settings: a kind's saved presets, without a pad on screen ----------
++
++    private static JSONObject stored(Context c, int kind) {
++        try { return new JSONObject(c.getSharedPreferences("solinear", Context.MODE_PRIVATE).getString(PREFS[kind].replace("pad_layout", "pad_presets"), "")); }
++        catch (Exception e) { return new JSONObject(); }
++    }
++
++    /** Empty until that pad was opened once. */
++    public static String[] presetNames(Context c, int kind) {
++        JSONArray l = stored(c, kind).optJSONArray("list");
++        String[] n = new String[l == null ? 0 : l.length()];
++        for (int i = 0; i < n.length; i++) n[i] = l.optJSONObject(i).optString("n");
++        return n;
++    }
++
++    public static String presetName(Context c, int kind) { return curName(stored(c, kind)); }
++
++    /** What switchTo does, for a pad that is not open: the preset becomes the current one and the live layout. */
++    public static void usePreset(Context c, int kind, String name) {
++        JSONObject p = stored(c, kind);
++        JSONArray l = p.optJSONArray("list");
++        int i = l == null ? -1 : find(l, name);
++        JSONArray ctl = i < 0 ? null : l.optJSONObject(i).optJSONArray("c");
++        if (ctl == null) return;
++        try { p.put("cur", name); } catch (Exception ignored) { }
++        c.getSharedPreferences("solinear", Context.MODE_PRIVATE).edit().putString(PREFS[kind].replace("pad_layout", "pad_presets"), p.toString())
++                .putString(PREFS[kind], ctl.toString()).apply();
++    }
++
+     private void putPresets(JSONObject p) { sp.edit().putString(presetsKey, p.toString()).apply(); }
+ 
+     /** Index of a name in the list, ignoring case; -1 if none. */
+@@ -586,7 +644,7 @@ public class GamePadView extends FrameLayout {
+             String n = l.optJSONObject(i).optString("n");
+             LinearLayout row = new LinearLayout(c);
+             row.setGravity(Gravity.CENTER_VERTICAL);
+-            if (i == cur) row.setBackground(Sol.box(c, 0xFF1A1A1A, 0xFF1A1A1A));
++            if (i == cur) row.setBackground(Sol.box(c, 0x1AFFFFFF, 0, 8));
+             TextView name = Sol.text(c, (i == cur ? "●  " : "○  ") + n, 13, Sol.TEXT, i == cur);
+             name.setSingleLine();
+             name.setEllipsize(TextUtils.TruncateAt.END);
+@@ -608,7 +666,7 @@ public class GamePadView extends FrameLayout {
+                 m.addView(chip(c, c.getString(R.string.sol_pad_preset_copy), v -> copy(at)));
+                 if (l.length() > 1) {
+                     TextView d = chip(c, c.getString(R.string.sol_pad_delete), v -> deletePreset(at));
+-                    d.setTextColor(0xFFFF6B70);
++                    d.setTextColor(Sol.RED);
+                     m.addView(d);
+                 }
+                 sheetBox.addView(m);
+@@ -769,8 +827,8 @@ public class GamePadView extends FrameLayout {
+     }
+ 
+     private void paintGyro() {
+-        ((GradientDrawable) gyroChip.getBackground()).setColor(gyroOn ? 0xCCFFD54F : 0x99000000);
+-        gyroChip.setTextColor(gyroOn ? 0xFF000000 : 0xFFDDDDDD);
++        ((GradientDrawable) gyroChip.getBackground()).setColor(gyroOn ? 0xCCFFD54F : 0x1AFFFFFF);
++        gyroChip.setTextColor(gyroOn ? 0xFF000000 : 0xFFFFFFFF);
+     }
+ 
+     private final SensorEventListener gyroListener = new SensorEventListener() {
+@@ -903,6 +961,8 @@ public class GamePadView extends FrameLayout {
+      * 8 equal 45° directions around a round dead zone (so diagonals are as easy to hold as straight lines), or in
+      * mouse mode a smooth pointer speed that grows with the push. A small tick on every direction change.
+      */
++    private static final int GLASS = 0x29FFFFFF, GLASS_EDGE = 0x59FFFFFF;
++
+     private class Stick extends View {
+         private static final float DEAD = 0.28f;
+         private final Ctl k;
+@@ -932,19 +992,24 @@ public class GamePadView extends FrameLayout {
+ 
+         @Override
+         protected void onDraw(Canvas cv) {
+-            float r = getWidth() / 2f, ring = Sol.dp(getContext(), 2);
++            float r = getWidth() / 2f, ring = Sol.dp(getContext(), 1.5f);
+             p.setStyle(Paint.Style.FILL);
+-            p.setColor(0x40000000);
++            p.setColor(GLASS);
+             cv.drawCircle(r, r, r - ring / 2, p);
+             p.setStyle(Paint.Style.STROKE);
+             p.setStrokeWidth(ring);
+-            p.setColor(editing ? 0x99FFD54F : 0x59FFFFFF);
++            p.setColor(editing ? 0x99FFD54F : GLASS_EDGE);
+             cv.drawCircle(r, r, r - ring / 2, p);
+-            p.setColor(0x26FFFFFF); // the dead zone
++            p.setColor(0x1AFFFFFF); // the dead zone
+             cv.drawCircle(r, r, r * DEAD, p);
++            float kx = r + nx * r * 0.58f, ky = r + ny * r * 0.58f, kr = r * 0.42f;
++            p.setStyle(Paint.Style.FILL);
++            p.setColor(id >= 0 ? 0x80FFFFFF : 0x4DFFFFFF);
++            cv.drawCircle(kx, ky, kr, p);
++            p.setStyle(Paint.Style.STROKE);
++            p.setColor(0x80FFFFFF);
++            cv.drawCircle(kx, ky, kr - ring / 2, p);
+             p.setStyle(Paint.Style.FILL);
+-            p.setColor(0x8CFFFFFF);
+-            cv.drawCircle(r + nx * r * 0.64f, r + ny * r * 0.64f, r * 0.36f, p);
+             if (editing) {
+                 p.setColor(0xCCFFFFFF);
+                 p.setTextAlign(Paint.Align.CENTER);
+@@ -1035,11 +1100,11 @@ public class GamePadView extends FrameLayout {
+         protected void onDraw(Canvas cv) {
+             float r = Sol.dp(getContext(), 12), s = Sol.dp(getContext(), 1);
+             p.setStyle(Paint.Style.FILL);
+-            p.setColor(id >= 0 ? 0x40FFFFFF : 0x40000000);
++            p.setColor(id >= 0 ? 0x40FFFFFF : 0x14FFFFFF);
+             cv.drawRoundRect(s, s, getWidth() - s, getHeight() - s, r, r, p);
+             p.setStyle(Paint.Style.STROKE);
+-            p.setStrokeWidth(s * 2);
+-            p.setColor(editing ? 0x99FFD54F : 0x59FFFFFF);
++            p.setStrokeWidth(s * 1.5f);
++            p.setColor(editing ? 0x99FFD54F : GLASS_EDGE);
+             cv.drawRoundRect(s, s, getWidth() - s, getHeight() - s, r, r, p);
+             if (editing) {
+                 p.setStyle(Paint.Style.FILL);
+@@ -1118,18 +1183,23 @@ public class GamePadView extends FrameLayout {
+             super(c);
+             this.k = k;
+             setTextColor(0xFFFFFFFF);
+-            setTypeface(Sol.monoBold(c));
++            setTypeface(Sol.bold(c));
+             setGravity(Gravity.CENTER);
+             setMaxLines(2);
+-            bg.setShape(GradientDrawable.OVAL);
+-            bg.setStroke(Sol.dp(c, 2), 0x66FFFFFF);
+-            bg.setColor(0x59000000);
+             setBackground(bg);
+             relabel();
+         }
+ 
++        /** Glass; A is the one red button. */
++        private int idle() { return k.label.equals("A") ? 0xB3FF3B24 : GLASS; }
++
+         void relabel() {
+             String t = k.label.isEmpty() ? actionName(k) : k.label;
++            // shoulder buttons and the D-pad are rounded squares, the rest round
++            float corner = "LB LT RB RT L4 R4".contains(t) && t.length() == 2 ? 10 : "↑↓←→".contains(t) && t.length() == 1 ? 7 : 999;
++            bg.setCornerRadius(Sol.dp(getContext(), corner));
++            bg.setStroke(Math.max(1, Sol.dp(getContext(), 1.5f)), k.label.equals("A") ? 0x66FFFFFF : GLASS_EDGE);
++            if (downAction == null) bg.setColor(idle());
+             setText(t);
+             setTextSize(t.length() <= 2 ? 14 : t.length() <= 5 ? 11 : 9);
+         }
+@@ -1138,7 +1208,7 @@ public class GamePadView extends FrameLayout {
+             if (downAction == null) return;
+             press(downAction, false);
+             downAction = null;
+-            bg.setColor(0x59000000);
++            bg.setColor(idle());
+         }
+ 
+         @Override
+@@ -1171,25 +1241,28 @@ public class GamePadView extends FrameLayout {
+     // ---------- small views ----------
+ 
+     private static TextView round(Context c, String s, String desc, View.OnClickListener l) {
+-        TextView t = Sol.text(c, s, 13, 0xFFDDDDDD, false);
++        TextView t = Sol.text(c, s, 13, 0xFFFFFFFF, false);
+         t.setGravity(Gravity.CENTER);
+         t.setContentDescription(desc);
+-        GradientDrawable bg = new GradientDrawable();
+-        bg.setShape(GradientDrawable.OVAL);
+-        bg.setColor(0x99000000);
+-        bg.setStroke(Math.max(1, Sol.dp(c, 1)), 0xFF555555);
+-        t.setBackground(bg);
++        t.setBackground(Sol.box(c, 0x1AFFFFFF, 0, 8));
+         t.setOnClickListener(l);
+         t.setLayoutParams(new LinearLayout.LayoutParams(Sol.dp(c, 34), Sol.dp(c, 34)));
+         return t;
+     }
+ 
++    /** A place on a bar: 34dp tall, 3dp apart; w -2 wraps. */
++    private static LinearLayout.LayoutParams tool(Context c, int w) {
++        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(w < 0 ? w : Sol.dp(c, w), Sol.dp(c, 34));
++        lp.setMargins(Sol.dp(c, 3), 0, Sol.dp(c, 3), 0);
++        return lp;
++    }
++
+     private static TextView chip(Context c, String s, View.OnClickListener l) {
+         TextView t = Sol.text(c, s, 11, 0xFFEEEEEE, false);
+         t.setGravity(Gravity.CENTER);
+         t.setPadding(Sol.dp(c, 10), Sol.dp(c, 7), Sol.dp(c, 10), Sol.dp(c, 7));
+         if (l != null) {
+-            t.setBackground(Sol.box(c, 0xFF1A1A1A, 0xFF444444));
++            t.setBackground(Sol.box(c, 0x1AFFFFFF, 0, 8));
+             t.setOnClickListener(l);
+         }
+         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+diff --git a/app/src/main/java/com/solinear/stream/KeyBarView.java b/app/src/main/java/com/solinear/stream/KeyBarView.java
+index d33d8695..ba3ddb5c 100644
+--- a/app/src/main/java/com/solinear/stream/KeyBarView.java
++++ b/app/src/main/java/com/solinear/stream/KeyBarView.java
+@@ -196,7 +196,7 @@ public class KeyBarView extends LinearLayout {
+         togglePage(CUSTOM);
+     }
+ 
+-    /** The one floating keyboard button: a 50dp dark circle with the keyboard glyph. */
++    /** The keyboard button of the stream's toolbar: the keyboard glyph on a glass tile. */
+     public static View fab(Context c, Runnable onClick) {
+         View v = new View(c) {
+             private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+@@ -210,11 +210,7 @@ public class KeyBarView extends LinearLayout {
+                 cv.drawRoundRect(ox + 7 * u, oy + 16 * u, ox + 17 * u, oy + 18 * u, u, u, p);
+             }
+         };
+-        GradientDrawable bg = new GradientDrawable();
+-        bg.setShape(GradientDrawable.OVAL);
+-        bg.setColor(0xE60F0F0F); // rgba(15,15,15,.9)
+-        bg.setStroke(Math.max(1, Sol.dp(c, 1)), 0xFF333333);
+-        v.setBackground(bg);
++        v.setBackground(Sol.box(c, 0x14FFFFFF, 0, 11));
+         v.setContentDescription(c.getString(R.string.sol_sc_keyboard));
+         v.setOnClickListener(x -> onClick.run());
+         v.setLayoutParams(new FrameLayout.LayoutParams(Sol.dp(c, 50), Sol.dp(c, 50)));
+diff --git a/app/src/main/java/com/solinear/stream/StreamControls.java b/app/src/main/java/com/solinear/stream/StreamControls.java
+index e9de593a..a5887b7a 100644
+--- a/app/src/main/java/com/solinear/stream/StreamControls.java
++++ b/app/src/main/java/com/solinear/stream/StreamControls.java
+@@ -66,7 +66,7 @@ public class StreamControls {
+     private final Handler ui = new Handler(Looper.getMainLooper());
+     private final Viewport vp;
+     private final KeyBarView keyBar;
+-    private final View kbFab, menuFab;
++    private final LinearLayout bar; // the floating toolbar: keyboard, game pad, screen, menu, disconnect
+     private final GamePadView pad, ctl; // ctl: the Deck-style controller, sent as a real (DualShock) controller
+     private int gpFlags, gpLt, gpRt;
+     private short lsx, lsy, rsx, rsy;
+@@ -87,6 +87,7 @@ public class StreamControls {
+     private final boolean mac; // Mac host: Mac shortcuts on the menu (Win = Command, Alt = Option there)
+ 
+     public StreamControls(Game game, FrameLayout root, NvConnection conn, String hostIp, String hostOs, boolean shared) {
++        Sol.palette(true); // on the picture: dark in either theme
+         this.shared = shared;
+         this.game = game;
+         this.root = root;
+@@ -111,8 +112,12 @@ public class StreamControls {
+             public void scroll(int notches) { conn.sendMouseHighResScroll((short) (notches * 120)); }
+             public void mouseMove(short dx, short dy) { conn.sendMouseMove(dx, dy); }
+             public void freeFinger(int phase, float x, float y, long time) { vp.padFinger(phase, x, y, time); }
+-            public void close() { pad.setVisibility(View.GONE); }
++            public void close() { pad.setVisibility(View.GONE); syncBar(); }
+             public void language() { switchLanguage(); }
++            public boolean inStream() { return true; }
++            public void exit() { game.finish(); }
++            public void keyboard() { openKeyboard(); }
++            public int delay() { return (int) (rtt() >> 32); }
+         };
+         pad = new GamePadView(game, base);
+         pad.setVisibility(View.GONE);
+@@ -126,8 +131,12 @@ public class StreamControls {
+             public void scroll(int notches) { base.scroll(notches); }
+             public void mouseMove(short dx, short dy) { base.mouseMove(dx, dy); }
+             public void freeFinger(int phase, float x, float y, long time) { base.freeFinger(phase, x, y, time); }
+-            public void close() { ctl.setVisibility(View.GONE); }
++            public void close() { ctl.setVisibility(View.GONE); syncBar(); }
+             public void language() { base.language(); }
++            public boolean inStream() { return true; }
++            public void exit() { base.exit(); }
++            public void keyboard() { base.keyboard(); }
++            public int delay() { return base.delay(); }
+             public void gpButton(int flag, boolean down) { gpFlags = down ? gpFlags | flag : gpFlags & ~flag; sendPad(); }
+             public void gpTrigger(boolean right, boolean down) { if (right) gpRt = down ? 255 : 0; else gpLt = down ? 255 : 0; sendPad(); }
+             public void gpStick(boolean right, float x, float y) {
+@@ -151,42 +160,38 @@ public class StreamControls {
+         keyBar = new KeyBarView(game, new KeyBarView.Listener() {
+             public void key(short vk, boolean down) { sendKey(vk, down); }
+             public void text(String s) { conn.sendUtf8Text(s); }
+-            public void close() { kbFab.setVisibility(View.VISIBLE); menuFab.setVisibility(View.VISIBLE); }
++            public void close() { syncBar(); }
+         });
+         keyBar.setVisibility(View.GONE);
+         keyBar.setMac(mac);
+         root.addView(keyBar, new FrameLayout.LayoutParams(
+                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
+ 
+-        // the one floating button
+-        kbFab = KeyBarView.fab(game, this::openKeyboard);
+-        FrameLayout.LayoutParams fl = new FrameLayout.LayoutParams(dp(50), dp(50), Gravity.BOTTOM | Gravity.END);
+-        fl.setMargins(0, 0, dp(12), dp(14));
+-        root.addView(kbFab, fl);
+-
+-        // Menu button just above it, so the menu stays reachable with the ring mouse shrunk or off.
+-        TextView m = new TextView(game);
+-        m.setText("•••");
+-        m.setTextColor(0xFFFFFFFF);
+-        m.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+-        m.setGravity(Gravity.CENTER);
+-        GradientDrawable mbg = new GradientDrawable();
+-        mbg.setShape(GradientDrawable.OVAL);
+-        mbg.setColor(0xE60F0F0F);
+-        mbg.setStroke(Math.max(1, dp(1)), 0xFF333333);
+-        m.setBackground(mbg);
+-        m.setContentDescription(s(R.string.sol_sc_menu));
+-        m.setOnClickListener(v -> openSheet());
+-        menuFab = m;
+-        FrameLayout.LayoutParams ml = new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.BOTTOM | Gravity.END);
+-        ml.setMargins(0, 0, dp(13), dp(14 + 50 + 10));
+-        root.addView(menuFab, ml);
++        // one floating glass toolbar, bottom centre (a pad's controls sit left and right)
++        bar = new LinearLayout(game);
++        bar.setBackground(Sol.glassDark(game, 16));
++        bar.setPadding(dp(3), dp(6), dp(3), dp(6));
++        List<View> tools = new ArrayList<>();
++        tools.add(KeyBarView.fab(game, this::openKeyboard));
++        tools.add(tool("✚", s(R.string.sol_sc_game_pad), false, this::openPad));
++        if (!shared) tools.add(tool("⇄", s(R.string.sol_sc_screen), false, this::pickScreen));
++        // the menu stays here, so it is reachable with the ring mouse shrunk or off
++        tools.add(tool("•••", s(R.string.sol_sc_menu), false, this::openSheet));
++        tools.add(tool("✕", s(R.string.sol_sc_quit), true, () -> game.finish()));
++        for (View t : tools) {
++            LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(dp(44), dp(40));
++            tl.setMargins(dp(3), 0, dp(3), 0);
++            bar.addView(t, tl);
++        }
++        FrameLayout.LayoutParams bl = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
++        bl.bottomMargin = dp(16);
++        root.addView(bar, bl);
+ 
+         chip = Sol.text(game, "", 12, Sol.TEXT, false);
+         chip.setGravity(Gravity.CENTER);
+         chip.setMinHeight(dp(48));
+         chip.setPadding(dp(14), dp(8), dp(14), dp(8));
+-        chip.setBackground(Sol.box(game, 0xF2080808, Sol.LINE));
++        chip.setBackground(Sol.glassDark(game, 24));
+         chip.setVisibility(View.GONE);
+         hideChip = () -> chip.setVisibility(View.GONE);
+         FrameLayout.LayoutParams cl = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+@@ -289,6 +294,26 @@ public class StreamControls {
+                     (short) (MoonBridge.LI_CCAP_ANALOG_TRIGGERS | MoonBridge.LI_CCAP_TOUCHPAD | MoonBridge.LI_CCAP_GYRO));
+         }
+         ctl.setVisibility(View.VISIBLE);
++        syncBar();
++    }
++
++    private void openPad() {
++        pad.setVisibility(View.VISIBLE);
++        syncBar();
++    }
++
++    /** The toolbar makes way for the keyboard and for a pad, which has its own small bar. */
++    private void syncBar() {
++        bar.setVisibility(keyBar.isOpen() || pad.getVisibility() == View.VISIBLE || ctl.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
++    }
++
++    private View tool(String glyph, String desc, boolean red, Runnable click) {
++        TextView t = Sol.text(game, glyph, 15, 0xFFFFFFFF, false);
++        t.setGravity(Gravity.CENTER);
++        t.setBackground(Sol.box(game, red ? Sol.RED : 0x14FFFFFF, 0, 11));
++        t.setContentDescription(desc);
++        t.setOnClickListener(v -> click.run());
++        return t;
+     }
+ 
+     private void switchLanguage() {
+@@ -302,8 +327,8 @@ public class StreamControls {
+         if (gestures.getVisibility() == View.VISIBLE) { closeGestures(); return true; }
+         if (scrim.getVisibility() == View.VISIBLE) { closeSheet(); return true; }
+         if (keyBar.isOpen()) { keyBar.close(); return true; }
+-        if (pad.getVisibility() == View.VISIBLE) { pad.releaseAll(); pad.setVisibility(View.GONE); return true; }
+-        if (ctl.getVisibility() == View.VISIBLE) { ctl.releaseAll(); ctl.setVisibility(View.GONE); return true; }
++        if (pad.getVisibility() == View.VISIBLE) { pad.releaseAll(); pad.setVisibility(View.GONE); syncBar(); return true; }
++        if (ctl.getVisibility() == View.VISIBLE) { ctl.releaseAll(); ctl.setVisibility(View.GONE); syncBar(); return true; }
+         openSheet(); // nothing open: Back opens the menu (Disconnect lives there)
+         return true;
+     }
+@@ -358,8 +383,7 @@ public class StreamControls {
+ 
+     private void openKeyboard() {
+         closeSheet();
+-        kbFab.setVisibility(View.GONE);
+-        menuFab.setVisibility(View.GONE);
++        bar.setVisibility(View.GONE);
+         keyBar.open();
+     }
+ 
+@@ -483,7 +507,7 @@ public class StreamControls {
+         panel.addView(section(s(R.string.sol_sc_keyboard)));
+         panel.addView(grid(Arrays.asList(
+                 tile("✎", s(R.string.sol_sc_custom), false, () -> { openKeyboard(); keyBar.openCustom(); }),
+-                tile("✚", s(R.string.sol_sc_game_pad), false, closing(() -> pad.setVisibility(View.VISIBLE))),
++                tile("✚", s(R.string.sol_sc_game_pad), false, closing(this::openPad)),
+                 tile("◎", s(R.string.sol_sc_controller), false, closing(this::openController)))));
+         panel.addView(toggle(s(R.string.sol_sc_autocorrect), s(R.string.sol_sc_autocorrect_hint), sp.getBoolean("autocorrect", true), on -> {
+             sp.edit().putBoolean("autocorrect", on).apply();
+@@ -764,8 +788,7 @@ public class StreamControls {
+         s.setChecked(on);
+         s.setContentDescription(label);
+         int[][] st = {{android.R.attr.state_checked}, {}};
+-        s.setThumbTintList(new ColorStateList(st, new int[]{0xFF000000, 0xFF666666}));
+-        s.setTrackTintList(new ColorStateList(st, new int[]{0xFFECECEC, 0xFF222222}));
++        Sol.tint(s);
+         if (changed != null) s.setOnCheckedChangeListener((b, c) -> changed.accept(c));
+         row.addView(s);
+         row.setOnClickListener(v -> s.toggle());
+-- 
+2.51.1.windows.1
+

@@ -1,8 +1,7 @@
-From 3664c217d1f93b103581d2ba4597103c0da0e955 Mon Sep 17 00:00:00 2001
+From 605b6dd1c8fccc3dd331f85dcb5e83159e3a84fe Mon Sep 17 00:00:00 2001
 From: solinear <noreply@example.invalid>
-Date: Thu, 17 Dec 2026 21:08:34 +0800
-Subject: [PATCH 45/46] Add to home screen: no permission hint while the
- launcher's own prompt is open
+Date: Thu, 17 Dec 2026 21:08:35 +0800
+Subject: [PATCH 51/52] Merge branch 'solinear' into lane/redesign
 
 ---
  app/src/main/java/com/solinear/PcShortcuts.java | 2 +-

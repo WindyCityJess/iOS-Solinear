@@ -1,0 +1,27 @@
+From 87f69585bd7398a48de6875651bc3bc1bfa7d282 Mon Sep 17 00:00:00 2001
+From: solinear <noreply@example.invalid>
+Date: Thu, 17 Dec 2026 20:05:33 +0800
+Subject: [PATCH 49/52] Devices: the columns follow the phone turning when a
+ language is chosen
+
+---
+ app/src/main/java/com/solinear/DevicesActivity.java | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/app/src/main/java/com/solinear/DevicesActivity.java b/app/src/main/java/com/solinear/DevicesActivity.java
+index eaa774a0..c21aeb07 100644
+--- a/app/src/main/java/com/solinear/DevicesActivity.java
++++ b/app/src/main/java/com/solinear/DevicesActivity.java
+@@ -340,7 +340,8 @@ public class DevicesActivity extends Activity {
+     /** The cards, from the adapter: as many columns as fit (one on a phone held upright). */
+     private void render() {
+         cards.removeAllViews();
+-        int cols = Math.max(1, getResources().getConfiguration().screenWidthDp / 340), gap = Sol.dp(this, 12);
++        // the app's own configuration: with a language chosen, this screen's is a copy that does not follow turning
++        int cols = Math.max(1, getApplicationContext().getResources().getConfiguration().screenWidthDp / 340), gap = Sol.dp(this, 12);
+         LinearLayout row = null;
+         for (int i = 0; i < adapter.getCount(); i++) {
+             View v = adapter.getView(i, null, cards);
+-- 
+2.51.1.windows.1
+

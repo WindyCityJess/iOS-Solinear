@@ -1,7 +1,7 @@
 From 61d9f67a544e22550f42a6abf7220c4bd0006b9c Mon Sep 17 00:00:00 2001
 From: solinear <noreply@example.invalid>
 Date: Tue, 1 Dec 2026 06:59:18 +0800
-Subject: [PATCH 16/46] Solinear: Touch mode (and no ring mouse): a drag only
+Subject: [PATCH 16/52] Solinear: Touch mode (and no ring mouse): a drag only
  moves the pointer, a tap clicks there; two fingers scroll or pinch,
  two-finger tap right-clicks
 

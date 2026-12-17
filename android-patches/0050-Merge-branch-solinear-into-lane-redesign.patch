@@ -1,9 +1,7 @@
-From 824e6d9d881c7dc325f262527aa8789991454277 Mon Sep 17 00:00:00 2001
+From 8a3e2bc513a11e8929987c1787bf9aa4a2b8757f Mon Sep 17 00:00:00 2001
 From: solinear <noreply@example.invalid>
 Date: Thu, 17 Dec 2026 21:08:03 +0800
-Subject: [PATCH 44/46] Add to home screen: the list asks what the shortcut
- should do, the app says when it's added, and on phones that block it silently
- (ColorOS, MIUI, vivo) it shows where to allow home screen shortcuts
+Subject: [PATCH 50/52] Merge branch 'solinear' into lane/redesign
 
 ---
  app/src/main/AndroidManifest.xml              |  3 ++

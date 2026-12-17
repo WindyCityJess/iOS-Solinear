@@ -1,9 +1,7 @@
-From 4bb7689eaaf06f79a4264d1ed868b986128767b7 Mon Sep 17 00:00:00 2001
+From 14842454a499090c3ec9456a835f2fabb8295c6e Mon Sep 17 00:00:00 2001
 From: solinear <noreply@example.invalid>
 Date: Thu, 17 Dec 2026 21:21:00 +0800
-Subject: [PATCH 46/46] Settings: Check for updates; says when you have the
- newest build, or when GitHub can't be reached, and goes back to the update
- strip when a build is ready
+Subject: [PATCH 52/52] Merge branch 'solinear' into lane/redesign
 
 ---
  .../main/java/com/solinear/SettingsActivity.java   |  8 ++++++++
@@ -13,10 +11,10 @@ Subject: [PATCH 46/46] Settings: Check for updates; says when you have the
  4 files changed, 25 insertions(+), 5 deletions(-)
 
 diff --git a/app/src/main/java/com/solinear/SettingsActivity.java b/app/src/main/java/com/solinear/SettingsActivity.java
-index 6f83abdc..4f9f2592 100644
+index 0f5cd1c9..ad8d2ea2 100644
 --- a/app/src/main/java/com/solinear/SettingsActivity.java
 +++ b/app/src/main/java/com/solinear/SettingsActivity.java
-@@ -99,6 +99,14 @@ public class SettingsActivity extends SettingsPage {
+@@ -115,6 +115,14 @@ public class SettingsActivity extends SettingsPage {
              sp.edit().putBoolean("beta_updates", on).apply();
              if (!on) android.widget.Toast.makeText(this, R.string.sol_beta_off, android.widget.Toast.LENGTH_LONG).show();
          });
@@ -67,7 +65,7 @@ index 65f179bd..38d300a9 100644
      }
  
 diff --git a/app/src/main/res/values-zh-rTW/sol_strings.xml b/app/src/main/res/values-zh-rTW/sol_strings.xml
-index dbe355ca..b82c44a0 100644
+index dc9ab577..78fc44d0 100644
 --- a/app/src/main/res/values-zh-rTW/sol_strings.xml
 +++ b/app/src/main/res/values-zh-rTW/sol_strings.xml
 @@ -23,6 +23,10 @@
@@ -82,7 +80,7 @@ index dbe355ca..b82c44a0 100644
      <string name="sol_beta">測試版更新：搶先試用新功能。測試版可能比較不穩定。</string>
      <string name="sol_beta_off">在有更新的正式版之前，你會留在目前這個版本。</string>
 diff --git a/app/src/main/res/values/sol_strings.xml b/app/src/main/res/values/sol_strings.xml
-index e010ba62..e292922d 100644
+index 6360170c..795dc189 100644
 --- a/app/src/main/res/values/sol_strings.xml
 +++ b/app/src/main/res/values/sol_strings.xml
 @@ -24,6 +24,10 @@

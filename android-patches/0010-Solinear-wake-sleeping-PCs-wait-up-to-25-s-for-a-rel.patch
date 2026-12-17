@@ -1,7 +1,7 @@
 From f24c953f9d8ae1d37b3710d4eb0372b8cde37075 Mon Sep 17 00:00:00 2001
 From: solinear <noreply@example.invalid>
 Date: Tue, 1 Dec 2026 05:45:15 +0800
-Subject: [PATCH 10/46] Solinear: wake sleeping PCs (wait up to 25 s for a
+Subject: [PATCH 10/52] Solinear: wake sleeping PCs (wait up to 25 s for a
  relayed waker)
 
 ---

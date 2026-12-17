@@ -1,7 +1,7 @@
 From ce8a66bf9f192809f0615a2dec84d95b3b02519e Mon Sep 17 00:00:00 2001
 From: solinear <noreply@example.invalid>
 Date: Tue, 1 Dec 2026 06:26:15 +0800
-Subject: [PATCH 13/46] Solinear: look around with one finger while another
+Subject: [PATCH 13/52] Solinear: look around with one finger while another
  holds a stick or button; drag speed in the menu; game pad buttons can toggle
  (tap on, tap off) instead of hold
 
