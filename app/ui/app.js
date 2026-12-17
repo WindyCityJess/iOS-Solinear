@@ -902,14 +902,24 @@ function paintStrip() {
 }
 async function checkUpdate() {
   let u;
-  try { u = await invoke("update_check"); } catch (e) { return; }
+  try { u = await invoke("update_check"); } catch (e) { return null; }
   if (u.current != null && !$("version").dataset.b) { $("version").dataset.b = 1; $("version").textContent += t("buildSuffix", u.current); }
-  if (upd.state === "dl") return;
+  if (upd.state === "dl") return u;
   const changed = latestBuild();
   Object.assign(upd, { current: u.current, build: u.available, beta: !!u.beta, notes: u.notes || "" });
   paintStrip();
   if (latestBuild() !== changed) { hostSig = ""; loadHosts(); }  // device badges compare with it
+  return u;
 }
+$("checkUpd").onclick = async () => {
+  const b = $("checkUpd"); b.disabled = true; b.textContent = t("checking");
+  updAt = Date.now();
+  const u = await checkUpdate();
+  b.disabled = false; b.textContent = t("checkUpd");
+  if (!u || !u.reached) toast(t("updCantCheck"), true);
+  else if (u.available) { upd.dismissed = 0; paintStrip(); toast(t(u.beta ? "updReadyBeta" : "updReady", u.available)); }
+  else toast(t("updLatest", u.current ?? "?"));
+};
 $("sNew").onclick = () => { $("sNotes").hidden = !$("sNotes").hidden; };
 $("sX").onclick = () => { upd.dismissed = upd.build; paintStrip(); };
 $("sBtn").onclick = async () => {

@@ -65,20 +65,23 @@ fn agent(timeout: Duration) -> ureq::Agent {
     ureq::Agent::config_builder().timeout_global(Some(timeout)).build().into()
 }
 
-fn latest() -> Option<Found> {
-    let cur = current()?;
+/// The newer build, if any, and whether GitHub answered (false = couldn't check, not "up to date").
+fn latest() -> (Option<Found>, bool) {
+    let Some(cur) = current() else { return (None, true) }; // a dev build: nothing to update
     // None when the release is missing (no beta published yet) or GitHub can't be reached
     let get = |tag: &str| -> Option<Value> {
         agent(Duration::from_secs(10)).get(&format!("{REPO}{tag}")).header("Accept", "application/vnd.github+json").call().ok()?.body_mut().read_json().ok()
     };
     let beta_on = crate::store::load().get("beta_updates").and_then(Value::as_bool).unwrap_or(false);
-    pick(get(TAG).as_ref(), beta_on.then(|| get(BETA_TAG)).flatten().as_ref(), beta_on, ASSET, cur)
+    let regular = get(TAG);
+    let reached = regular.is_some();
+    (pick(regular.as_ref(), beta_on.then(|| get(BETA_TAG)).flatten().as_ref(), beta_on, ASSET, cur), reached)
 }
 
-/// {"current": n|null, "available": n|null, "beta": bool (the available build is a beta), "notes": text}
+/// {"current": n|null, "available": n|null, "beta": bool (the available build is a beta), "notes": text, "reached": GitHub answered}
 pub fn check() -> Value {
-    let f = latest();
-    json!({"current": current(), "available": f.as_ref().map(|f| f.build), "beta": f.as_ref().is_some_and(|f| f.beta), "notes": f.map(|f| f.notes)})
+    let (f, reached) = latest();
+    json!({"current": current(), "reached": reached, "available": f.as_ref().map(|f| f.build), "beta": f.as_ref().is_some_and(|f| f.beta), "notes": f.map(|f| f.notes)})
 }
 
 /// {"stage": "downloading"|"installing"|null, "done": bytes, "total": bytes}
@@ -181,7 +184,7 @@ pub fn install(before: impl FnOnce() -> Result<(), String>) -> Result<(), String
     }
     let dir = work_dir();
     let r = (|| {
-        let f = latest().ok_or("No newer version.")?;
+        let f = latest().0.ok_or("No newer version.")?;
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let file = fetch(&f, &dir)?;

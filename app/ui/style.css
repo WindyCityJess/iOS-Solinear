@@ -349,3 +349,5 @@ label.opt { display: flex; align-items: center; gap: 8px; margin: 6px 0; font-we
   .big { font-size: 28px; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+.row-end { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
