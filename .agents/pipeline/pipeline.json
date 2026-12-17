@@ -1,5 +1,6 @@
 {
   "base": "origin/rust-rewrite",
+  "build_dir": "E:/solinear-build",
   "tiers": {
     "small_max_files": 1,
     "normal_max_files": 5
@@ -110,7 +111,7 @@
       },
       {
         "name": "ui smoke (mock)",
-        "run": "node -e \"const p=require('path'),c=require('child_process'),u=require('url');const page=u.pathToFileURL(p.resolve('ui/index.html')).href+'?signedin';const out=c.execFileSync('C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',['--headless=new','--disable-gpu','--no-first-run','--user-data-dir='+p.resolve('src-tauri/target/ui-smoke'),'--virtual-time-budget=5000','--dump-dom',page],{stdio:['ignore','pipe','ignore']}).toString();for(const n of ['Gaming-PC','Office PC','Studio Mac'])if(!out.includes(n)){console.error('UI did not render '+n);process.exit(1)}console.log('UI renders the device list against mock.js')\"",
+        "run": "node -e \"const p=require('path'),c=require('child_process'),u=require('url');const page=u.pathToFileURL(p.resolve('ui/index.html')).href+'?signedin';const out=c.execFileSync('C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',['--headless=new','--disable-gpu','--no-first-run','--user-data-dir='+p.join(process.env.CARGO_TARGET_DIR||p.resolve('src-tauri/target'),'ui-smoke'),'--virtual-time-budget=5000','--dump-dom',page],{stdio:['ignore','pipe','ignore']}).toString();for(const n of ['Gaming-PC','Office PC','Studio Mac'])if(!out.includes(n)){console.error('UI did not render '+n);process.exit(1)}console.log('UI renders the device list against mock.js')\"",
         "cwd": "app",
         "timeout_sec": 120,
         "paths": [

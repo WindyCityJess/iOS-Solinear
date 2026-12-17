@@ -51,7 +51,7 @@ truly needs judgment, and cannot be checked by a tool, gets a line in this file.
 ## Project notes
 
 - Base branch is `rust-rewrite`. Each agent works in its own git worktree.
-- A new worktree has no `app/src-tauri/target`, so its first Rust check is a cold build (a few minutes).
+- Local gate builds go to `build_dir` in `pipeline.json`: cargo to `E:\solinear-build\target-<worktree folder>`, Go's cache to `E:\solinear-build\gocache` (CI keeps the defaults). A new worktree's first Rust check is a cold build (a few minutes). Only `app/src-tauri/target/win-stage`, the helper Tauri bundles, is built inside the tree.
 - Go is found on PATH, else in `~/go-sdk/go/bin`.
 - Rust formatting is not checked: the code was never run through rustfmt. Do not reformat files you touch.
 - `rules.json` `allow` lists and the clippy `-A` flags in `pipeline.json` are existing debt. Remove an entry when you fix it; never add one.

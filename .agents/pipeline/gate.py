@@ -117,7 +117,20 @@ def kill_tree(p):
             pass
 
 
-def run_check(root, check, log_path):
+def build_env(root, cfg):
+    # The system drive is small: local builds go to build_dir. CI keeps the defaults its caches expect.
+    env = dict(os.environ)
+    d = cfg.get("build_dir")
+    if d and not env.get("CI"):
+        if not Path(d).is_dir():
+            raise GateError(f"build_dir {d} does not exist: create it or change build_dir in {CONFIG}")
+        env.setdefault("CARGO_TARGET_DIR", str(Path(d) / f"target-{root.name}"))
+        env.setdefault("GOCACHE", str(Path(d) / "gocache"))
+        env.setdefault("GOTMPDIR", d)  # go test links its binaries here, not in %TEMP%
+    return env
+
+
+def run_check(root, check, log_path, env):
     timeout = check.get("timeout_sec", 600)
     start = time.monotonic()
     group = ({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt"
@@ -127,7 +140,7 @@ def run_check(root, check, log_path):
         log.flush()
         try:
             p = subprocess.Popen(check["run"], shell=True, cwd=root / check.get("cwd", "."),
-                                 stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                                 stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, env=env,
                                  **group)
         except OSError as e:
             log.write(f"could not start: {e}\n")
@@ -147,6 +160,7 @@ def run_check(root, check, log_path):
 def run_gate(root, cfg, gate, run_all, base):
     gates = cfg.get("gates", {})
     info = tier_info(root, cfg, base)
+    env = build_env(root, cfg)
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     out = root / OUT_DIR / "gate" / stamp
     out.mkdir(parents=True)
@@ -166,7 +180,7 @@ def run_gate(root, cfg, gate, run_all, base):
                 status, detail, secs, log = "N/A", "not applicable", 0.0, None
             else:
                 log = f"{n:02d}-{re.sub(r'[^A-Za-z0-9._-]+', '_', name)}.log"
-                status, detail, secs = run_check(root, check, out / log)
+                status, detail, secs = run_check(root, check, out / log, env)
             results.append({"name": name, "status": status, "detail": detail,
                             "seconds": round(secs, 1), "log": log})
             print(f"{status:<5} {name}: {detail}" + (f" ({secs:.1f}s)" if log else ""))
