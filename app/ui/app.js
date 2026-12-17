@@ -814,7 +814,7 @@ loadActivity();
 // ---------- updates (builds from GitHub): the strip at the bottom of the sidebar ----------
 // state: ready (Build N is ready) | dl (downloading, installing) | err (failed, Retry)
 const upd = { current: null, build: null, beta: false, notes: "", state: "ready", err: "", p: null, dismissed: null };
-const latestBuild = () => Math.max(upd.current || 0, upd.build || 0);  // what the devices should be running
+const latestBuild = () => settings?.beta_updates ? 0 : Math.max(upd.current || 0, upd.build || 0);  // what the devices should be running (none on beta: other PCs update on their own channel)
 function paintStrip() {
   const strip = $("strip"), installing = upd.state === "dl" && upd.p?.stage === "installing";
   strip.hidden = !upd.build || upd.dismissed === upd.build;
