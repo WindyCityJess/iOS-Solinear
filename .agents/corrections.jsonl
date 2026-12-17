@@ -1,0 +1,7 @@
+{"date": "2026-12-17", "source": "reviewer", "text": "A config or log file that failed to read was treated as empty and saved back over the real one (fixed for Moonlight.ini in 9a398ba; still in store.rs and activity.rs)", "rule": "read-fail-is-not-empty"}
+{"date": "2026-12-17", "source": "reviewer", "text": "Release scripts sent a failing gh call to $null outside try, which stops the script on PowerShell 5.1 (fixed in 68e43d0; still in both release scripts)", "rule": "ps-native-null-redirect"}
+{"date": "2026-12-17", "source": "reviewer", "text": "The 'shared with me' check passed when the peer lookup failed (fixed for agent_call in 1631a33; still in host_action and play_inner)", "rule": "peer-lookup-fails-closed"}
+{"date": "2026-12-17", "source": "reviewer", "text": "A mutex was held across a network or process call (fixed in bc16355)", "rule": null}
+{"date": "2026-12-17", "source": "reviewer", "text": "A local variable named t hid the translation function t() (fixed in caec45e)", "rule": null}
+{"date": "2026-12-17", "source": "reviewer", "text": "An endpoint was added without an entry in app/CONTRACT.md (0294ef1; POST /udp is missing now)", "rule": null}
+{"date": "2026-12-17", "source": "reviewer", "text": "Patch sets stopped applying to their upstream (798e893, 5caa73b)", "rule": null}

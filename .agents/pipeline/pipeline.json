@@ -1,0 +1,462 @@
+{
+  "base": "origin/rust-rewrite",
+  "tiers": {
+    "small_max_files": 1,
+    "normal_max_files": 5
+  },
+  "risky_paths": [
+    "app/src-tauri/src/updater.rs",
+    "app/src-tauri/update-key.pub",
+    "app/src-tauri/src/paircode.rs",
+    "app/src-tauri/src/guests.rs",
+    "app/src-tauri/src/agent.rs",
+    "app/src-tauri/src/approve.rs",
+    "app/src-tauri/src/control.rs",
+    "app/src-tauri/src/mcp.rs",
+    "app/src-tauri/src/acp/**",
+    "app/src-tauri/src/input.rs",
+    "app/src-tauri/src/files.rs",
+    "app/src-tauri/src/apollo.rs",
+    "app/src-tauri/src/admin.rs",
+    "app/src-tauri/src/always.rs",
+    "app/src-tauri/src/autostart.rs",
+    "app/src-tauri/capabilities/**",
+    "app/src-tauri/tauri.conf.json",
+    "app/src-tauri/tauri.windows.conf.json",
+    "app/src-tauri/windows/**",
+    "app/src-tauri/Cargo.toml",
+    "app/helper/**",
+    "app/release-windows.ps1",
+    "app/stage-windows.ps1",
+    ".github/workflows/**",
+    "moonlight-patches/**",
+    "apollo-patches/**",
+    "android-patches/**",
+    "waker/**",
+    "solinear/**",
+    ".agents/pipeline/**"
+  ],
+  "auto_merge": {
+    "small": false,
+    "normal": false
+  },
+  "gates": {
+    "fast": [
+      {
+        "name": "rules",
+        "run": "python -I .agents/pipeline/gate.py rules",
+        "cwd": ".",
+        "timeout_sec": 120,
+        "paths": [
+          "**"
+        ]
+      },
+      {
+        "name": "ui js syntax",
+        "run": "node -e \"const fs=require('fs'),vm=require('vm');for(const f of fs.readdirSync('.').filter(f=>f.endsWith('.js')))new vm.Script(fs.readFileSync(f,'utf8'),{filename:f});console.log('ui js parses')\"",
+        "cwd": "app/ui",
+        "timeout_sec": 60,
+        "paths": [
+          "app/ui/**"
+        ]
+      },
+      {
+        "name": "rust lint",
+        "run": "python -I ../../.agents/pipeline/prep.py && cargo clippy --all-targets -- -D warnings -A dead_code -A clippy::too_many_arguments -A clippy::nonminimal_bool -A clippy::type_complexity -A clippy::comparison_to_empty -A clippy::field_reassign_with_default -A clippy::unnecessary_lazy_evaluations -A clippy::unnecessary_map_or -A clippy::join_absolute_paths",
+        "cwd": "app/src-tauri",
+        "timeout_sec": 600,
+        "paths": [
+          "app/src-tauri/**"
+        ]
+      },
+      {
+        "name": "rust tests",
+        "run": "python -I ../../.agents/pipeline/prep.py && cargo test",
+        "cwd": "app/src-tauri",
+        "timeout_sec": 900,
+        "paths": [
+          "app/src-tauri/**"
+        ]
+      },
+      {
+        "name": "go vet",
+        "run": "python -I -c \"import os,shutil,subprocess,sys;g=shutil.which('go') or os.path.expanduser('~/go-sdk/go/bin/go');sys.exit(subprocess.call([g,'vet','./...']))\"",
+        "cwd": "app/helper",
+        "timeout_sec": 300,
+        "paths": [
+          "app/helper/**"
+        ]
+      },
+      {
+        "name": "go test",
+        "run": "python -I -c \"import os,shutil,subprocess,sys;g=shutil.which('go') or os.path.expanduser('~/go-sdk/go/bin/go');sys.exit(subprocess.call([g,'test','./...']))\"",
+        "cwd": "app/helper",
+        "timeout_sec": 600,
+        "paths": [
+          "app/helper/**"
+        ]
+      }
+    ],
+    "full": [
+      {
+        "name": "rust release build",
+        "run": "python -I ../../.agents/pipeline/prep.py && cargo build --release",
+        "cwd": "app/src-tauri",
+        "timeout_sec": 1800,
+        "paths": [
+          "app/src-tauri/**",
+          "app/ui/**"
+        ]
+      },
+      {
+        "name": "ui smoke (mock)",
+        "run": "node -e \"const p=require('path'),c=require('child_process'),u=require('url');const page=u.pathToFileURL(p.resolve('ui/index.html')).href+'?signedin';const out=c.execFileSync('C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',['--headless=new','--disable-gpu','--no-first-run','--user-data-dir='+p.resolve('src-tauri/target/ui-smoke'),'--virtual-time-budget=5000','--dump-dom',page],{stdio:['ignore','pipe','ignore']}).toString();for(const n of ['Gaming-PC','Office PC','Studio Mac'])if(!out.includes(n)){console.error('UI did not render '+n);process.exit(1)}console.log('UI renders the device list against mock.js')\"",
+        "cwd": "app",
+        "timeout_sec": 120,
+        "paths": [
+          "app/ui/**"
+        ]
+      }
+    ]
+  },
+  "features": [
+    {
+      "id": "SIGN-01",
+      "name": "Sign in with Tailscale / switch account",
+      "paths": [
+        "app/src-tauri/src/net.rs",
+        "app/src-tauri/src/commands.rs",
+        "app/helper/node/node.go",
+        "app/ui/app.js",
+        "app/ui/index.html"
+      ],
+      "proof": "manual"
+    },
+    {
+      "id": "DEV-01",
+      "name": "Device list (online, direct or relayed, ping, Shared with you)",
+      "paths": [
+        "app/src-tauri/src/commands.rs",
+        "app/src-tauri/src/moonlight.rs",
+        "app/helper/node/node.go"
+      ],
+      "proof": "manual"
+    },
+    {
+      "id": "DEV-02",
+      "name": "Device list screen renders (UI only, against mock.js)",
+      "paths": [
+        "app/ui/index.html",
+        "app/ui/app.js",
+        "app/ui/i18n.js",
+        "app/ui/style.css",
+        "app/ui/mock.js"
+      ],
+      "proof": "ui smoke (mock)"
+    },
+    {
+      "id": "UPD-02",
+      "name": "Publishing builds for the updater (Windows release script, Mac CI)",
+      "paths": [
+        "app/release-windows.ps1",
+        "app/stage-windows.ps1",
+        ".github/workflows/mac.yml"
+      ],
+      "proof": "manual"
+    },
+    {
+      "id": "PLAY-01",
+      "name": "One-click Play (start a stream)",
+      "paths": [
+        "app/src-tauri/src/commands.rs",
+        "app/src-tauri/src/moonlight.rs",
+        "app/src-tauri/src/net.rs",
+        "app/ui/app.js",
+        "moonlight-patches/**"
+      ],
+      "proof": "manual"
+    },
+    {
+      "id": "PAIR-AUTO",
+      "name": "Automatic pairing, owner's account only",
+      "paths": [
+        "app/src-tauri/src/agent.rs",
+        "app/src-tauri/src/apollo.rs",
+        "app/src-tauri/src/moonlight.rs"
+      ],
+      "proof": "rust tests"
+    },
+    {
+      "id": "HOST-01",
+      "name": "Let my other devices stream this PC (hosting)",
+      "paths": [
+        "app/src-tauri/src/apollo.rs",
+        "app/src-tauri/src/admin.rs",
+        "app/src-tauri/src/commands.rs",
+        "app/src-tauri/src/perms.rs",
+        "app/ui/app.js",
+        "apollo-patches/**"
+      ],
+      "proof": "manual"
+    },
+    {
+      "id": "NET-01",
+      "name": "Private network gate: only the owner and admitted guests reach this PC",
+      "paths": [
+        "app/helper/node/**",
+        "app/helper/main.go"
+      ],
+      "proof": "go test"
+    },
+    {
+      "id": "ALWAYS-01",
+      "name": "Always reachable (Windows network service, standby agent)",
+      "paths": [
+        "app/src-tauri/src/always.rs",
+        "app/helper/service.go",
+        "app/helper/service_windows.go",
+        "app/helper/node/standby.go",
+        "app/src-tauri/windows/**"
+      ],
+      "proof": "manual"
+    },
+    {
+      "id": "QUAL-01",
+      "name": "Automatic stream quality and advanced overrides",
+      "paths": [
+        "app/src-tauri/src/quality.rs"
+      ],
+      "proof": "rust tests"
+    },
+    {
+      "id": "TOOL-01",
+      "name": "In-stream toolbar (fullscreen, gaming mode, quality, end)",
+      "paths": [
+        "app/ui/toolbar.html",
+        "app/ui/toolbar.js",
+        "app/src-tauri/src/overlay.rs",
+        "app/src-tauri/src/commands.rs"
+      ],
+      "proof": "manual"
+    },
+    {
+      "id": "SCREEN-01",
+      "name": "Switch between the host's screens",
+      "paths": [
+        "app/src-tauri/src/screens.rs",
+        "app/src-tauri/src/apollo.rs",
+        "app/src-tauri/src/agent.rs"
+      ],
+      "proof": "rust tests"
+    },
+    {
+      "id": "KEYS-01",
+      "name": "Keyboard shortcuts carry across Mac and Windows",
+      "paths": [
+        "app/src-tauri/src/keys.rs",
+        "app/src-tauri/src/moonlight.rs"
+      ],
+      "proof": "rust tests"
+    },
+    {
+      "id": "HOSTACT-01",
+      "name": "Host actions: lock, sign out, restart, shut down, sleep, Task Manager",
+      "paths": [
+        "app/src-tauri/src/agent.rs",
+        "app/src-tauri/src/commands.rs",
+        "app/ui/toolbar.js",
+        "app/ui/app.js"
+      ],
+      "proof": "manual"
+    },
+    {
+      "id": "CLIP-01",
+      "name": "Clipboard sync while streaming",
+      "paths": [
+        "app/src-tauri/src/clipboard.rs",
+        "app/src-tauri/src/commands.rs",
+        "app/src-tauri/src/agent.rs"
+      ],
+      "proof": "manual"
+    },
+    {
+      "id": "FILE-01",
+      "name": "Send files and folders between devices",
+      "paths": [
+        "app/src-tauri/src/files.rs",
+        "app/src-tauri/src/commands.rs",
+        "app/src-tauri/src/agent.rs"
+      ],
+      "proof": "rust tests"
+    },
+    {
+      "id": "GUEST-01",
+      "name": "Guests: share with a friend, permissions, expiry, Allow/Deny on connect",
+      "paths": [
+        "app/src-tauri/src/guests.rs",
+        "app/src-tauri/src/agent.rs",
+        "app/src-tauri/src/apollo.rs"
+      ],
+      "proof": "rust tests"
+    },
+    {
+      "id": "PAIR-01",
+      "name": "Pairing code and Invite a friend (host side)",
+      "paths": [
+        "app/src-tauri/src/paircode.rs",
+        "app/src-tauri/src/agent.rs"
+      ],
+      "proof": "rust tests"
+    },
+    {
+      "id": "PAIR-02",
+      "name": "Connect with a code (guest side)",
+      "paths": [
+        "app/src-tauri/src/commands.rs",
+        "app/ui/app.js",
+        "app/ui/index.html"
+      ],
+      "proof": "manual"
+    },
+    {
+      "id": "PRES-01",
+      "name": "Now-streaming notification and stream presence",
+      "paths": [
+        "app/src-tauri/src/presence.rs",
+        "app/src-tauri/src/tray.rs"
+      ],
+      "proof": "rust tests"
+    },
+    {
+      "id": "PRIV-01",
+      "name": "Privacy: black out screens and lock after a stream",
+      "paths": [
+        "app/src-tauri/src/privacy.rs",
+        "app/src-tauri/src/presence.rs",
+        "app/ui/blackout.html"
+      ],
+      "proof": "manual"
+    },
+    {
+      "id": "WAKE-01",
+      "name": "Wake sleeping PCs with Solinear Waker",
+      "paths": [
+        "app/src-tauri/src/presence.rs",
+        "app/src-tauri/src/commands.rs",
+        "waker/**"
+      ],
+      "proof": "manual"
+    },
+    {
+      "id": "AI-01",
+      "name": "AI control: MCP server, screenshot, act, run, UI tree on own hosts",
+      "paths": [
+        "app/src-tauri/src/mcp.rs",
+        "app/src-tauri/src/control.rs",
+        "app/src-tauri/src/agent.rs"
+      ],
+      "proof": "rust tests"
+    },
+    {
+      "id": "AI-02",
+      "name": "Connect an AI (add to Claude Code / copy setup)",
+      "paths": [
+        "app/src-tauri/src/mcp.rs",
+        "app/src-tauri/src/commands.rs",
+        "app/ui/app.js"
+      ],
+      "proof": "manual"
+    },
+    {
+      "id": "APPROVE-01",
+      "name": "Ask my phone first (approve AI commands)",
+      "paths": [
+        "app/src-tauri/src/approve.rs",
+        "app/src-tauri/src/agent.rs",
+        "app/src-tauri/src/mcp.rs"
+      ],
+      "proof": "rust tests"
+    },
+    {
+      "id": "AGENT-01",
+      "name": "Agent mode (run Claude/Codex/Gemini on the host from the phone)",
+      "paths": [
+        "app/src-tauri/src/acp/**",
+        "app/src-tauri/src/agent.rs"
+      ],
+      "proof": "rust tests"
+    },
+    {
+      "id": "INPUT-01",
+      "name": "Phone as controller (remote input without a stream)",
+      "paths": [
+        "app/src-tauri/src/input.rs",
+        "app/src-tauri/src/agent.rs"
+      ],
+      "proof": "rust tests"
+    },
+    {
+      "id": "PEEK-01",
+      "name": "Peek (one still picture of the host)",
+      "paths": [
+        "app/src-tauri/src/agent.rs",
+        "app/src-tauri/src/control.rs"
+      ],
+      "proof": "manual"
+    },
+    {
+      "id": "ACT-01",
+      "name": "Activity log",
+      "paths": [
+        "app/src-tauri/src/activity.rs",
+        "app/src-tauri/src/agent.rs"
+      ],
+      "proof": "rust tests"
+    },
+    {
+      "id": "UPD-01",
+      "name": "Signed self-update and Beta updates",
+      "paths": [
+        "app/src-tauri/src/updater.rs",
+        "app/src-tauri/update-key.pub"
+      ],
+      "proof": "rust tests"
+    },
+    {
+      "id": "DIAG-01",
+      "name": "Connection pre-check and Copy diagnostics",
+      "paths": [
+        "app/src-tauri/src/diag.rs"
+      ],
+      "proof": "rust tests"
+    },
+    {
+      "id": "AUTO-01",
+      "name": "Start at login",
+      "paths": [
+        "app/src-tauri/src/autostart.rs"
+      ],
+      "proof": "manual"
+    },
+    {
+      "id": "SET-01",
+      "name": "Settings and language",
+      "paths": [
+        "app/ui/app.js",
+        "app/ui/i18n.js",
+        "app/ui/index.html",
+        "app/src-tauri/src/store.rs",
+        "app/src-tauri/src/commands.rs"
+      ],
+      "proof": "manual"
+    },
+    {
+      "id": "ANDROID-01",
+      "name": "Android client (ring mouse, game pad, keyboard bar)",
+      "paths": [
+        "android-patches/**"
+      ],
+      "proof": "manual"
+    }
+  ]
+}
