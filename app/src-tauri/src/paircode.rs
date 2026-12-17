@@ -1,7 +1,8 @@
 //! Pairing code: a friend the owner shared this PC with (Tailscale's device sharing) types this PC's 6-digit code and
 //! the owner's password in their own Solinear and becomes a guest with the owner's defaults, so the owner never
 //! types their login. Everything is checked here, on the host. The password is never stored: only a salt and an
-//! iterated hash. The code only finds the PC; the password is the secret.
+//! iterated hash. The code only finds the PC; the password is the secret. Or no password at all ("Ask me each
+//! time", the default): the owner gets the same Allow / Deny prompt as for any guest (guests.rs `Gate`).
 use crate::guests::Perms;
 use rand::Rng;
 use serde_json::{json, Value};
@@ -21,6 +22,8 @@ const MAX_MISSES: u32 = 20;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     pub on: bool,
+    /// "Ask me each time": no password, the owner answers a prompt. Otherwise the password decides.
+    pub ask: bool,
     /// 6 digits, "" until first shown
     pub code: String,
     salt: String,
@@ -60,6 +63,7 @@ impl Settings {
         let b = |k: &str, d: bool| v["perms"][k].as_bool().unwrap_or(d);
         Settings {
             on: v["on"].as_bool().unwrap_or(false),
+            ask: v["mode"] != "password", // never chosen: asking, safer than a weak password
             code: s("code"),
             salt: s("salt"),
             hash: s("hash"),
@@ -73,12 +77,17 @@ impl Settings {
     }
 
     pub fn to_json(&self) -> Value {
-        json!({"on": self.on, "code": self.code, "salt": self.salt, "hash": self.hash, "rounds": self.rounds, "expires_in": self.expires_in,
+        json!({"on": self.on, "mode": if self.ask { "ask" } else { "password" }, "code": self.code, "salt": self.salt, "hash": self.hash, "rounds": self.rounds, "expires_in": self.expires_in,
                "perms": {"input": self.perms.input, "clipboard": self.perms.clipboard, "files": self.perms.files}})
     }
 
     pub fn has_password(&self) -> bool {
         !self.hash.is_empty()
+    }
+
+    /// Codes are taken: switched on, and there is a way to decide (a prompt, or a saved password).
+    pub fn armed(&self) -> bool {
+        self.on && self.code.len() == 6 && (self.ask || self.has_password())
     }
 
     pub fn set_password(&mut self, password: &str) -> Result<(), String> {
@@ -111,9 +120,14 @@ pub struct Tries {
 pub enum Outcome {
     /// Switch off, no password, wrong code: one answer, so a caller learns nothing about this PC.
     NoMatch,
-    /// The code is this PC's (asked without a password, so the password goes to no other PC).
-    Match,
+    /// The code is this PC's (asked without a password, so the password goes to no other PC). `ask`: no password
+    /// is needed, the owner answers a prompt.
+    Match { ask: bool },
+    /// The owner is to be asked now (the caller of `attempt` does that, then `failed` if the answer is no).
+    Ask,
     Joined,
+    /// The owner said no, or didn't answer.
+    Denied,
     Wrong { left: u32 },
     /// `fresh`: this try caused the lock.
     Locked { minutes: u64, fresh: bool },
@@ -124,7 +138,7 @@ pub fn attempt(s: &Settings, t: &mut Tries, code: &str, password: Option<&str>, 
     if t.misses_until <= now {
         t.misses = 0;
     }
-    let armed = s.on && s.has_password() && s.code.len() == 6;
+    let armed = s.armed();
     if !armed || t.misses >= MAX_MISSES || !same(code, &s.code) {
         if armed && t.misses < MAX_MISSES {
             if t.misses == 0 {
@@ -141,12 +155,20 @@ pub fn attempt(s: &Settings, t: &mut Tries, code: &str, password: Option<&str>, 
         *t = Tries { misses: t.misses, misses_until: t.misses_until, ..Default::default() }; // the lock ran out
     }
     let Some(password) = password else {
-        return Outcome::Match;
+        return Outcome::Match { ask: s.ask };
     };
+    if s.ask {
+        return Outcome::Ask;
+    }
     if password.len() <= MAX_PASSWORD && same(&hash(&s.salt, password, s.rounds), &s.hash) {
         t.fails = 0;
         return Outcome::Joined;
     }
+    failed(t, now)
+}
+
+/// A wrong password, or the owner's Deny / no answer: both count, so nobody can keep the prompts coming.
+pub fn failed(t: &mut Tries, now: u64) -> Outcome {
     t.fails += 1;
     if t.fails >= MAX_FAILS {
         t.locked_until = now + LOCK_SECS;
@@ -161,7 +183,7 @@ mod tests {
 
     /// On, code 482913, password "hunter22" (few rounds: the tests run unoptimised).
     fn armed() -> Settings {
-        let mut s = Settings::from_json(&json!({"on": true, "code": "482913"}));
+        let mut s = Settings::from_json(&json!({"on": true, "code": "482913", "mode": "password"}));
         s.set_password_rounds("hunter22", 50).unwrap();
         s
     }
@@ -189,7 +211,7 @@ mod tests {
     #[test]
     fn defaults_and_codes() {
         let s = Settings::from_json(&Value::Null);
-        assert!(!s.on && !s.has_password() && s.code.is_empty());
+        assert!(!s.on && s.ask && !s.has_password() && s.code.is_empty());
         assert_eq!((s.perms.clone(), s.expires_in), (Perms { input: true, clipboard: false, files: false }, Some(86400)));
         assert_eq!(Settings::from_json(&json!({"expires_in": null})).expires_in, None); // "No limit" was chosen
         for _ in 0..50 {
@@ -225,16 +247,21 @@ mod tests {
         s.code = "111111".into();
         t = Tries::default(); // what pair_code_new does
         assert_eq!(attempt(&s, &mut t, "482913", Some("hunter22"), 100), Outcome::NoMatch); // the old code is dead
-        assert_eq!(attempt(&s, &mut t, "111111", None, 100), Outcome::Match);
+        assert_eq!(attempt(&s, &mut t, "111111", None, 100), Outcome::Match { ask: false });
         assert_eq!(attempt(&s, &mut t, "111111", Some("hunter22"), 100), Outcome::Joined);
     }
 
     #[test]
     fn off_no_password_and_wrong_code_all_look_the_same() {
         let mut t = Tries::default();
-        let (mut off, mut bare) = (armed(), Settings::from_json(&json!({"on": true, "code": "482913"})));
+        let (mut off, bare) = (armed(), Settings::from_json(&json!({"on": true, "code": "482913", "mode": "password"})));
         off.on = false;
-        bare.on = true;
+        assert!(!bare.armed()); // password mode, none saved
+        let mut asking = Settings::from_json(&json!({"code": "482913"})); // ask mode, but switched off
+        assert!(asking.ask && !asking.armed());
+        assert_eq!(attempt(&asking, &mut t, "482913", Some(""), 0), Outcome::NoMatch);
+        asking.on = true;
+        assert_eq!(attempt(&asking, &mut t, "482914", Some(""), 0), Outcome::NoMatch);
         for (s, code) in [(&off, "482913"), (&bare, "482913"), (&armed(), "482914"), (&armed(), ""), (&armed(), "48291"), (&Settings::from_json(&Value::Null), "")] {
             for pw in [None, Some("hunter22"), Some("")] {
                 assert_eq!(attempt(s, &mut t, code, pw, 0), Outcome::NoMatch, "{code}");
@@ -251,6 +278,24 @@ mod tests {
             assert_eq!(attempt(&s, &mut t, "000000", None, 50), Outcome::NoMatch);
         }
         assert_eq!(attempt(&s, &mut t, "482913", None, 60), Outcome::NoMatch); // even the right one
-        assert_eq!(attempt(&s, &mut t, "482913", None, 50 + LOCK_SECS), Outcome::Match);
+        assert_eq!(attempt(&s, &mut t, "482913", None, 50 + LOCK_SECS), Outcome::Match { ask: false });
+    }
+
+    #[test]
+    fn ask_mode_needs_no_password_and_every_no_counts() {
+        let s = Settings::from_json(&json!({"on": true, "code": "482913"})); // the default mode
+        let mut t = Tries::default();
+        assert_eq!(attempt(&s, &mut t, "482913", None, 100), Outcome::Match { ask: true });
+        for left in [4, 3, 2, 1] {
+            assert_eq!(attempt(&s, &mut t, "482913", Some("anything"), 100), Outcome::Ask); // the password is ignored
+            assert_eq!(failed(&mut t, 100), Outcome::Wrong { left }); // Deny, or no answer
+        }
+        assert_eq!(attempt(&s, &mut t, "482913", Some(""), 100), Outcome::Ask);
+        assert_eq!(failed(&mut t, 100), Outcome::Locked { minutes: 15, fresh: true });
+        // locked: no more prompts for the owner
+        assert_eq!(attempt(&s, &mut t, "482913", Some(""), 101), Outcome::Locked { minutes: 15, fresh: false });
+        assert_eq!(attempt(&s, &mut t, "482913", None, 101), Outcome::Locked { minutes: 15, fresh: false });
+        assert_eq!(attempt(&s, &mut t, "482913", Some(""), 100 + LOCK_SECS), Outcome::Ask);
+        assert_eq!(Settings::from_json(&s.to_json()), s);
     }
 }

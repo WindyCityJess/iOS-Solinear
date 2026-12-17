@@ -232,7 +232,20 @@ impl Hooks for HostHooks {
     }
     fn pair_code(&self, login: &str, device: &str, code: &str, password: Option<&str>) -> Outcome {
         let s = self.app.pair_settings();
-        let out = paircode::attempt(&s, &mut self.app.pair_tries.lock().unwrap(), code, password, guests::now());
+        let mut out = paircode::attempt(&s, &mut self.app.pair_tries.lock().unwrap(), code, password, guests::now());
+        if out == Outcome::Ask {
+            // the same prompt as a guest's connect (Gate); the tries are not locked while the owner thinks
+            let (app, who, dev) = (self.app.clone(), login.to_lowercase(), device.to_string());
+            let ok = self.app.gate.ask(login, device, guests::ASK_WAIT, guests::now(), move |id| app.guest_request(id, &who, &dev));
+            self.app.emit("guests-changed", ());
+            out = if ok { Outcome::Joined } else { Outcome::Denied };
+            if !ok {
+                crate::activity::log("pair_deny", login, device);
+                if let Outcome::Locked { .. } = paircode::failed(&mut self.app.pair_tries.lock().unwrap(), guests::now()) {
+                    crate::activity::log("pair_lock", login, device);
+                }
+            }
+        }
         match out {
             Outcome::Joined => {
                 let login = login.to_lowercase();
@@ -240,7 +253,8 @@ impl Hooks for HostHooks {
                 let name = list.iter().find(|g| g.login == login).map_or(login.clone(), |g| g.name.clone());
                 list.retain(|g| g.login != login);
                 list.push(Guest { name, login: login.clone(), perms: if MAC { Perms::FULL } else { s.perms.clone() },
-                                  expires: s.expires_in.map(|e| guests::now() + e), ask: false });
+                                  // asked: the Allow admitted them for this connection, later ones ask again
+                                  expires: s.expires_in.map(|e| guests::now() + e), ask: s.ask });
                 self.app.save_guests(&list); // the helper has them before they get the answer: their next call must pass its gate
                 crate::activity::log("pair_ok", &login, device);
             }
@@ -471,7 +485,7 @@ impl App {
             "pending": self.gate.pending().into_iter().map(|(id, login, device)| json!({"id": id, "login": login, "device": device})).collect::<Vec<_>>(),
             "streaming": streaming.map(|(login, client)| json!({"login": login, "client": client})),
             // never the salt or the hash
-            "pair": {"on": pair.on, "code": pair.code, "has_password": pair.has_password(), "expires_in": pair.expires_in,
+            "pair": {"on": pair.on, "ask": pair.ask, "code": pair.code, "has_password": pair.has_password(), "expires_in": pair.expires_in,
                      "perms": {"input": pair.perms.input, "clipboard": pair.perms.clipboard, "files": pair.perms.files}},
         }))
     }
@@ -487,13 +501,11 @@ impl App {
         });
     }
 
-    /// The switch, and what someone who joins with the code gets. No password yet: it stays off.
-    pub fn pair_code_set(self: &Arc<Self>, on: bool, input: bool, clipboard: bool, files: bool, expires_in: Option<u64>) -> R {
+    /// The switch, the mode (`ask`: "Ask me each time", else the password) and what someone who joins with the code
+    /// gets. Password mode with no password yet: it stays off.
+    pub fn pair_code_set(self: &Arc<Self>, on: bool, ask: bool, input: bool, clipboard: bool, files: bool, expires_in: Option<u64>) -> R {
         let mut s = self.pair_settings();
-        if on && !s.has_password() {
-            return Err("Set a password first.".into());
-        }
-        (s.on, s.perms, s.expires_in) = (on, Perms { input, clipboard, files }, expires_in.filter(|e| *e > 0));
+        (s.on, s.ask, s.perms, s.expires_in) = (on && (ask || s.has_password()), ask, Perms { input, clipboard, files }, expires_in.filter(|e| *e > 0));
         self.save_pair(&s);
         self.guests()
     }
@@ -515,7 +527,8 @@ impl App {
     }
 
     /// Guest side: find the PC shared with this account that has `code` and join it with `password`.
-    /// `{ok: true, ip, name}`, or `{ok: false, error: digits | none | closed | wrong | locked | wait, n}` (the UI words it).
+    /// `{ok: true, ip, name}`, or `{ok: false, error: digits | none | closed | password | wrong | denied | locked | wait, n}`
+    /// (the UI words it). A PC in "Ask me each time" mode needs no password: its owner answers, up to a minute.
     pub fn pair_connect(self: &Arc<Self>, code: String, password: String) -> R {
         let no = |error: &str, n: &Value| Ok(json!({"ok": false, "error": error, "n": n}));
         let code: String = code.chars().filter(|c| !c.is_whitespace()).collect();
@@ -527,10 +540,12 @@ impl App {
         let mut answered = peers.is_empty();
         // shortcut: one PC after another, up to 10 s each if it doesn't answer; ask them in parallel if people have many shared PCs
         for p in peers {
-            let ask = |body: Value| self.net.agent("POST", &p.ip, "/pair-code", Some(body), Duration::from_secs(10));
-            // first the code alone: the password goes only to the PC whose code it is
-            let r = match ask(json!({"code": code})) {
-                Ok((200, v)) if v["match"] == true => ask(json!({"code": code, "password": password})),
+            let ask = |body: Value, secs| self.net.agent("POST", &p.ip, "/pair-code", Some(body), Duration::from_secs(secs));
+            // first the code alone: the password goes only to the PC whose code it is, and not at all if its owner is asked
+            let r = match ask(json!({"code": code}), 10) {
+                Ok((200, v)) if v["match"] == true && v["ask"] == true => ask(json!({"code": code, "password": ""}), 75),
+                Ok((200, v)) if v["match"] == true && password.is_empty() => return no("password", &Value::Null),
+                Ok((200, v)) if v["match"] == true => ask(json!({"code": code, "password": password}), 10),
                 r => r,
             };
             match r {
@@ -539,6 +554,7 @@ impl App {
                     return Ok(json!({"ok": true, "ip": p.ip, "name": p.name}));
                 }
                 Ok((401, v)) => return no("wrong", &v["left"]),
+                Ok((403, v)) if v["error"] == "denied" => return no("denied", &Value::Null),
                 Ok((429, v)) => return no(if v["fresh"] == true { "locked" } else { "wait" }, &v["minutes"]),
                 Ok((404, v)) if v["error"] == "no match" => answered = true,
                 _ => {} // an older Solinear, nobody signed in there, or unreachable
@@ -2013,7 +2029,7 @@ commands! {
     guest_remove(login: String);
     guest_answer(id: u64, allow: bool);
     guest_end();
-    pair_code_set(on: bool, input: bool, clipboard: bool, files: bool, expires_in: Option<u64>);
+    pair_code_set(on: bool, ask: bool, input: bool, clipboard: bool, files: bool, expires_in: Option<u64>);
     pair_code_password(password: String);
     pair_code_new();
     pair_connect(code: String, password: String);

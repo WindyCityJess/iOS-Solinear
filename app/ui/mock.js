@@ -11,7 +11,7 @@
   ];
   const q = new URLSearchParams(location.search);
   const guestMock = { mac: q.has("mac"), guests: [], pending: q.has("ask") ? [{ id: 1, login: "friend@example.com", device: "Pixel 8" }] : [], streaming: null,
-    pair: { on: false, code: "482913", has_password: false, perms: { input: true, clipboard: false, files: false }, expires_in: 86400 } };
+    pair: { on: false, ask: true, code: "482913", has_password: false, perms: { input: true, clipboard: false, files: false }, expires_in: 86400 } };
   let joined = q.has("shared"), codeTries = 5;   // pair_connect: code 482913, password "hunter22"
   let mockT = 0;
   let adv = q.has("adv") ? { adv_fps: 60, adv_bitrate: 40, adv_codec: "HEVC" } : {};
@@ -37,13 +37,15 @@
     guest_remove: ({ login }) => { guestMock.guests = guestMock.guests.filter(g => g.login !== login); return guestMock; },
     guest_answer: () => { guestMock.pending = []; return guestMock; },
     guest_end: () => { guestMock.streaming = null; return guestMock; },
-    pair_code_set: ({ on, input, clipboard, files, expires_in }) => { if (on && !guestMock.pair.has_password) throw "Set a password first."; Object.assign(guestMock.pair, { on, perms: { input, clipboard, files }, expires_in }); return guestMock; },
+    pair_code_set: ({ on, ask, input, clipboard, files, expires_in }) => { Object.assign(guestMock.pair, { on: on && (ask || guestMock.pair.has_password), ask, perms: { input, clipboard, files }, expires_in }); return guestMock; },
     pair_code_password: () => { guestMock.pair.has_password = true; return guestMock; },
     pair_code_new: () => { guestMock.pair.code = String(Math.floor(Math.random() * 1e6)).padStart(6, "0"); return guestMock; },
     pair_connect: async ({ code, password }) => {
       await wait(500);
       if (code.replace(/\s/g, "") !== "482913") return { ok: false, error: q.has("closed") ? "closed" : "none" };
       if (codeTries <= 0) return { ok: false, error: "wait", n: 14 };
+      if (q.has("deny")) return { ok: false, error: "denied" };   // an "Ask me each time" PC whose owner says no
+      if (!password) return { ok: false, error: "password" };
       if (password !== "hunter22") return --codeTries ? { ok: false, error: "wrong", n: codeTries } : { ok: false, error: "locked", n: 15 };
       joined = true;
       return { ok: true, ip: "100.64.0.9", name: "Friend-PC" };

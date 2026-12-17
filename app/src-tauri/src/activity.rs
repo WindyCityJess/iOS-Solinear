@@ -19,7 +19,7 @@ fn now_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
 }
 
-/// Record an event here. `kind`: stream_start, stream_end, guest_allow, guest_deny, guest_end, pair_ok, pair_fail, pair_lock, file, link, peek, agent, ai, wake.
+/// Record an event here. `kind`: stream_start, stream_end, guest_allow, guest_deny, guest_end, pair_ok, pair_fail, pair_deny, pair_lock, file, link, peek, agent, ai, wake.
 pub fn log(kind: &str, who: &str, detail: &str) {
     let _ = append(&crate::store::data_dir().join("activity.jsonl"), now_ms(), kind, who, detail);
 }

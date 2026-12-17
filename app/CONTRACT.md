@@ -271,7 +271,7 @@ Roles in the agent (`Agent::handle`): owner (login = the host's) does everything
 expired, `Hooks::guest`) may call only `guests::allowed`: `POST /pair`, `/cancel`, `/session`, and `/clip/get`,
 `/clip/set` (perm clipboard), `/file/put` (perm files); `GET /info` is open. Everything else is 403 "Guests can't
 do that": `/ai/*` (even with AI control on), run/jobs, `/input` (phone controller), `/action` (lock, sign out,
-restart, shutdown, sleep, update, ...), `/keys`, `/screen`, hot corners. Anyone else: 403 as before. A guest's
+restart, shutdown, sleep, update, ...), `/keys`, `/screen`, hot corners. Anyone else: 403 as before (except `POST /pair-code`, below). A guest's
 `/session` ignores `blackout` and `lock` (the host's own settings apply). `/pair` names the device
 `guest:<login> / <device>` (device = `X-Solinear-Device`), the server's certificate name that carries the guest's
 permissions. A guest's `/cancel` restarts the Windows server only when nobody is streaming.
@@ -299,31 +299,36 @@ End (`guest_end`: Windows `/api/clients/disconnect`, Mac unpair; admission revok
 Pairing code (paircode.rs; This PC -> Guests -> "Pairing code", Devices -> "Connect with a code"): instead of the
 owner typing the friend's login, the friend types this PC's 6-digit code and the owner's password. The machine
 must still be shared with their account in Tailscale first (the "Share…" button opens the machines page). Config
-`pair_code: {on (default false), code, salt, hash, rounds, perms: {input, clipboard, files}, expires_in (s | null,
+`pair_code: {on (default false), mode ("ask" default | "password"), code, salt, hash, rounds, perms: {input, clipboard, files}, expires_in (s | null,
 default 1 day)}`: the password itself is never stored, only a random salt and SHA-256 iterated `rounds` (100 000)
-times; `guests` answers `pair: {on, code, has_password, perms, expires_in}` (never salt or hash). Commands:
-`pair_code_set(on, input, clipboard, files, expires_in)` (on without a password is refused; the UI disables the
-switch until one is saved), `pair_code_password(password)` (6 to 128 characters), `pair_code_new()` (new random
+times; `guests` answers `pair: {on, ask, code, has_password, perms, expires_in}` (never salt or hash). Commands:
+`pair_code_set(on, ask, input, clipboard, files, expires_in)` (password mode without a password stays off; the UI
+disables the switch until one is saved), `pair_code_password(password)` (6 to 128 characters), `pair_code_new()` (new random
 code; the old one stops working, guests who joined stay, the wrong-try count starts over).
 
 `POST /pair-code {code, password?}` on the host agent: the one call open to an account that is neither owner nor
 guest (the helper's gate lets only this path through). The owner's login and callers without a login get 403.
-Answers: 404 `{error: "no match"}` when the switch is off, no password is set or the code is wrong (one answer for
-all three, so nothing about this PC leaks); without `password`, 200 `{match: true}` if the code is this PC's;
-with it, 200 `{status: true}` = joined, 401 `{error: "wrong password", left}`, 429 `{error: "locked", minutes,
-fresh}`. 5 wrong passwords (per code, all callers together, in memory) lock the code for 15 minutes; while locked a
+Answers: 404 `{error: "no match"}` when the switch is off, no password is set (password mode) or the code is wrong
+(one answer for all three, so nothing about this PC leaks); without `password`, 200 `{match: true, ask}` if the
+code is this PC's; with it (any string in ask mode), 200 `{status: true}` = joined, 401 `{error: "wrong password",
+left}`, 403 `{error: "denied"}`, 429 `{error: "locked", minutes, fresh}`. Mode "ask" ("Ask me each time"): no
+password; the call waits on the same prompt as a guest's connect (`Gate::ask`, `guest-request`, `guest_answer`,
+60 s, no answer = Deny); Allow joins them with `ask: true` (already admitted for this connection, later ones ask
+again), Deny or no answer is 403 and counts like a wrong password, so prompts can't be spammed. 5 wrong passwords
+or refusals (per code, all callers together, in memory) lock the code for 15 minutes; while locked a
 matching code gets 429 and the password is not looked at. Wrong codes are not password failures, but after 20 of
 them in 15 minutes every code is "no match" for the rest of that time. Hashes are compared in constant time.
 Joined = the caller's login is saved as a guest (replacing an entry for the same login) with the defaults
-(`perms`, full on a Mac; `expires` = now + `expires_in`) and `ask: false`, and pushed to the helper before the
-answer. Activity log: `pair_ok`, `pair_fail` (wrong password), `pair_lock`; never the password, never wrong codes.
+(`perms`, full on a Mac; `expires` = now + `expires_in`) and `ask: false` (password mode), and pushed to the helper
+before the answer. Activity log: `pair_ok`, `pair_fail` (wrong password), `pair_deny`, `pair_lock`; never the password, never wrong codes.
 
 Guest side: `pair_connect(code, password)` asks every online `shared` peer (never the user's own tailnet) through
-`/peer/<ip>/agent/pair-code`: first the code alone, then code + password only to the PC that answered `match`.
+`/peer/<ip>/agent/pair-code`: first the code alone, then code + password only to the PC that answered `match` (an empty password, waiting up
+to 75 s, if it answered `ask`).
 `{ok: true, ip, name}` (the UI then starts a normal guest `play`), or `{ok: false, error, n}` with `error` =
 `digits`, `none` (some PC said no match, or nothing is shared), `closed` (shared PCs exist but none gave a
-pairing-code answer: older Solinear, nobody signed in, unreachable), `wrong` (n tries left), `locked`, `wait`
-(n minutes).
+pairing-code answer: older Solinear, nobody signed in, unreachable), `password` (that PC needs one and none was
+typed), `wrong` (n tries left), `denied`, `locked`, `wait` (n minutes).
 
 Client side: `hosts` marks `shared: true, owner` and sets `ai_control: false` for machines shared in (so MCP and
 the fleet tools skip them) and lists no sleeping shared PCs; the Devices page has a "Shared with you" section

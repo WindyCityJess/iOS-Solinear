@@ -148,7 +148,9 @@
           <button class="switch" id="pairOn" role="switch" aria-checked="false" aria-labelledby="l_pc" disabled></button></div>
         <div class="row line"><div><div data-i18n="pairCode">This PC's code</div><div class="small muted" data-i18n="pairCodeDesc">A new code makes the old one stop working. Guests who already joined keep access.</div></div>
           <div class="linkrow pair-code"><b class="mono" id="pairCode"></b><button class="btn-line" id="pairNew" data-i18n="pairNew">New code</button></div></div>
-        <div class="row line"><div class="grow"><label for="pairPw" data-i18n="pairPw">Password</label><div class="small muted" data-i18n="pairPwDesc">At least 6 characters. The switch works once a password is saved. Only a scrambled form of it is kept on this PC.</div>
+        <div class="row line"><div><div data-i18n="pairMode">How they get in</div><div class="small muted" data-i18n="pairModeDesc">Ask me each time: you press Allow or Deny here, no password needed. Password: whoever has it gets in without asking.</div></div>
+          <div class="seg sm" id="pairMode" role="group" aria-label="How they get in" data-i18n-aria="pairMode"><button data-i18n="pairModeAsk">Ask me each time</button><button data-i18n="pairPw">Password</button></div></div>
+        <div class="row line" id="pairPwRow" hidden><div class="grow"><label for="pairPw" data-i18n="pairPw">Password</label><div class="small muted" data-i18n="pairPwDesc">At least 6 characters. The switch works once a password is saved. Only a scrambled form of it is kept on this PC.</div>
           <div class="linkrow" style="margin-top:8px"><input type="password" id="pairPw" autocomplete="new-password" maxlength="128"><button class="btn-line" id="pairPwSave" data-i18n="pairPwSave">Save</button></div>
           <p class="mono tiny" id="pairPwMsg" role="status"></p></div></div>
         <div class="row line"><div class="grow"><div data-i18n="pairDefaults">People who join with the code</div><div class="small muted" id="pairIntro"></div>

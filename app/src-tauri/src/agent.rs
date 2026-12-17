@@ -91,7 +91,8 @@ pub trait Hooks: Send + Sync {
     /// A guest's stuck pairing is cleared (never while someone streams).
     fn guest_cancel(&self) {}
     /// One try of this PC's pairing code by another account (paircode.rs); `password` None only asks whether the
-    /// code is this PC's. Joined = the caller is a guest from now on.
+    /// code is this PC's. In "Ask me each time" mode this waits for the owner (up to 60 s). Joined = the caller is a
+    /// guest from now on.
     fn pair_code(&self, _login: &str, _device: &str, _code: &str, _password: Option<&str>) -> Outcome {
         Outcome::NoMatch
     }
@@ -190,7 +191,8 @@ impl Agent {
             };
             return match self.hooks.pair_code(login, device.unwrap_or("device"), b["code"].as_str().unwrap_or(""), b["password"].as_str()) {
                 Outcome::NoMatch => err(404, "no match"),
-                Outcome::Match => (200, json!({"match": true})),
+                Outcome::Match { ask } => (200, json!({"match": true, "ask": ask})),
+                Outcome::Ask | Outcome::Denied => err(403, "denied"),
                 Outcome::Joined => (200, json!({"status": true})),
                 Outcome::Wrong { left } => (401, json!({"error": "wrong password", "left": left})),
                 Outcome::Locked { minutes, fresh } => (429, json!({"error": "locked", "minutes": minutes, "fresh": fresh})),
@@ -519,7 +521,8 @@ mod tests {
         fn pair_code(&self, login: &str, _device: &str, code: &str, password: Option<&str>) -> Outcome {
             self.log.lock().unwrap().push(format!("code:{login}:{code}:{}", password.unwrap_or("-")));
             match (code, password) {
-                ("482913", None) => Outcome::Match,
+                ("482913", None) => Outcome::Match { ask: false },
+                ("482913", Some("denied")) => Outcome::Denied,
                 ("482913", Some("hunter22")) => Outcome::Joined,
                 ("482913", Some("locked")) => Outcome::Locked { minutes: 15, fresh: true },
                 ("482913", Some(_)) => Outcome::Wrong { left: 4 },
@@ -912,16 +915,17 @@ mod tests {
         t.who(Some("stranger@z.com"));
         assert_eq!(t.post("/pair-code", json!({"code": "111111", "password": "hunter22"})), (404, json!({"error": "no match"})));
         assert_eq!(t.post("/pair-code", json!({})), (404, json!({"error": "no match"})));
-        assert_eq!(t.post("/pair-code", json!({"code": "482913"})), (200, json!({"match": true})));
+        assert_eq!(t.post("/pair-code", json!({"code": "482913"})), (200, json!({"match": true, "ask": false})));
+        assert_eq!(t.post("/pair-code", json!({"code": "482913", "password": "denied"})), (403, json!({"error": "denied"})));
         assert_eq!(t.post("/pair-code", json!({"code": "482913", "password": "nope"})), (401, json!({"error": "wrong password", "left": 4})));
         assert_eq!(t.post("/pair-code", json!({"code": "482913", "password": "locked"})), (429, json!({"error": "locked", "minutes": 15, "fresh": true})));
         assert_eq!(t.post("/pair-code", json!({"code": "482913", "password": "hunter22"})), (200, json!({"status": true})));
-        assert_eq!(t.log().len(), 6);
+        assert_eq!(t.log().len(), 7);
         // and nothing else opened for them
         for p in ["/pair-code?x=1", "/pair-code/", "/pair", "/session", "/clip/get"] {
             assert_ne!(t.post(p, json!({"code": "482913", "password": "hunter22"})).0, 200, "{p}");
         }
-        assert_eq!(t.log().len(), 6);
+        assert_eq!(t.log().len(), 7);
     }
 
     #[test]
