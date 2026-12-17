@@ -4,16 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Solinear</title>
-<!-- shortcut: fonts come from Google; offline the app falls back to system fonts. Bundle them before release. -->
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DotGothic16&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@400;500;600;700&display=swap">
+<!-- the theme before the first paint: the one picked in Settings (kept in localStorage like the language), else the system's -->
+<script>document.documentElement.dataset.theme = { light: "light", dark: "dark" }[localStorage.getItem("theme")] || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");</script>
 <link rel="icon" href="icons/logo.svg">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-  <symbol id="i-logo" viewBox="20 26 72 60"><g fill="none" stroke="currentColor" stroke-width="5" stroke-linejoin="miter" stroke-linecap="square"><rect x="26" y="32" width="42" height="30"/><rect x="44" y="50" width="42" height="30"/></g><rect x="39" y="57" width="10" height="10" fill="#d71921" stroke="none"/></symbol>
+  <symbol id="i-logo" viewBox="20 26 72 60"><g fill="none" stroke="currentColor" stroke-width="5" stroke-linejoin="miter" stroke-linecap="square"><rect x="26" y="32" width="42" height="30"/><rect x="44" y="50" width="42" height="30"/></g><rect x="39" y="57" width="10" height="10" fill="#ff3b24" stroke="none"/></symbol>
   <symbol id="i-devices" viewBox="0 0 24 24"><rect x="2" y="4" width="13" height="10" rx="1"/><path d="M6 18h5M8.5 14v4"/><rect x="17" y="8" width="5" height="12" rx="1"/></symbol>
   <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="1"/><rect x="9" y="9" width="6" height="6"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></symbol>
   <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></symbol>
@@ -22,21 +20,23 @@
   <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z" fill="currentColor"/></symbol>
   <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.3-4.9L4 8M4 4v4h4M4 13a8 8 0 0 0 14.3 4.9L20 16M20 20v-4h-4"/></symbol>
   <symbol id="i-off" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="13" rx="1"/><path d="M8 21h8M12 17v4M3 3l18 18"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M4 16V4h12"/></symbol>
+  <symbol id="i-paste" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="16" rx="2"/><path d="M9 5V3h6v2M9 12h6M9 16h4"/></symbol>
   <symbol id="i-cmd" viewBox="0 0 24 24"><path d="M9 6v12M15 6v12M6 9h12M6 15h12"/><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="18" r="3"/></symbol>
 </svg>
 
 <!-- sign in / missing prerequisites -->
-<div id="welcome" class="dot-bg center" hidden>
+<div id="welcome" class="center" hidden>
   <div class="card signin">
     <svg class="logo lg" aria-hidden="true"><use href="#i-logo"/></svg>
-    <h1 class="dot">SOLINEAR</h1>
+    <h1 class="dot">Solinear</h1>
     <p class="mono kicker" data-i18n="tagline">Stream your PCs anywhere</p>
     <p id="welcomeText" class="muted"></p>
     <button class="btn wide" id="signinBtn" data-i18n="signinBtn">Sign in with Tailscale</button>
     <div class="hint" id="signinHint" hidden>
       <p class="mono" data-i18n="signinWait">Finish signing in in your browser…</p>
       <p class="mono" data-i18n="signinWrong">Wrong browser or profile? Paste the link where you want it:</p>
-      <div class="linkrow"><input class="mono" id="signinUrl" readonly aria-label="Sign-in link" data-i18n-aria="signinLink"><button class="btn-line mono" id="copyUrl" data-i18n="copy">Copy</button></div>
+      <div class="linkrow"><input class="mono" id="signinUrl" readonly aria-label="Sign-in link" data-i18n-aria="signinLink"><button class="btn-line" id="copyUrl" data-i18n="copy">Copy</button></div>
     </div>
   </div>
 </div>
@@ -47,7 +47,7 @@
     <div>
       <div class="brand">
         <svg class="logo" aria-hidden="true"><use href="#i-logo"/></svg>
-        <span class="dot">SOLINEAR</span>
+        <span class="dot">Solinear</span>
       </div>
       <nav>
         <button class="nav" data-page="devices"><svg><use href="#i-devices"/></svg><span data-i18n="navDevices">Devices</span><span class="mono count" id="navCount">00</span></button>
@@ -65,7 +65,7 @@
         <div class="strip-row">
           <div class="grow">
             <div class="strip-title" id="sTitle"></div>
-            <div class="mono tiny"><span id="sSub"></span> <button class="link" id="sNew" hidden data-i18n="whatsNew">What's new</button></div>
+            <div class="tiny"><span id="sSub"></span> <button class="link" id="sNew" hidden data-i18n="whatsNew">What's new</button></div>
           </div>
           <button class="btn" id="sBtn"></button>
           <button class="strip-x" id="sX" aria-label="Dismiss" data-i18n-aria="dismiss">&#x2715;</button>
@@ -73,58 +73,94 @@
         <div class="strip-bar" id="sBar" hidden><i id="sFill"></i></div>
         <p class="small muted strip-notes" id="sNotes" hidden></p>
       </div>
-      <div class="card acct">
-        <div class="acct-top">
-          <div class="avatar mono" id="avatar">··</div>
-          <div class="grow">
-            <div class="acct-name" id="acct"></div>
-            <div class="mono tiny"><span class="led on"></span><span data-i18n="signedInCaps">SIGNED IN</span></div>
-          </div>
+      <div class="acct">
+        <div class="avatar" id="avatar">··</div>
+        <div class="grow">
+          <div class="acct-name" id="acct"></div>
+          <div class="tiny"><span data-i18n="signedInCaps">Signed in</span><span aria-hidden="true">·</span><button class="link" id="switchBtn" data-i18n="switchAccount">Switch account</button></div>
         </div>
-        <button class="btn-line mono" id="switchBtn" data-i18n="switchAccount">Switch account</button>
       </div>
     </div>
   </aside>
 
-  <main class="dot-bg">
-    <div id="guestBar" class="banner guest" hidden><span class="led red pulse"></span><span id="guestBarText"></span><button class="mono" id="guestEnd" data-i18n="btnDisconnectCaps">DISCONNECT</button></div>
-    <div id="banner" class="banner" role="alert" hidden><span class="led red"></span><span id="bannerText"></span><button class="mono" id="bannerX" data-i18n="dismissCaps">DISMISS ✕</button></div>
+  <main>
+    <div id="guestBar" class="banner guest" hidden><span class="led red pulse"></span><span id="guestBarText"></span><button class="mono" id="guestEnd" data-i18n="btnDisconnectCaps">Disconnect</button></div>
+    <div id="banner" class="banner" role="alert" hidden><span class="led red"></span><span id="bannerText"></span><button class="mono" id="bannerX" data-i18n="dismissCaps">Dismiss ✕</button></div>
 
     <section class="page" id="page-devices">
       <header class="head">
-        <div><div class="mono kicker" data-i18n="kDevices">01 // YOUR DEVICES</div><h1 class="dot" data-i18n="devicesTitle">DEVICES</h1></div>
-        <div class="linkrow"><button class="btn-line mono" id="codeBtn" data-i18n="codeBtnCaps">CONNECT WITH A CODE</button>
-          <button class="btn-line mono" id="scanBtn"><svg><use href="#i-refresh"/></svg><span data-i18n="refreshCaps">REFRESH</span></button></div>
+        <div><div class="kicker" data-i18n="kDevices">01 / YOUR DEVICES</div><h1 data-i18n="devicesTitle">Pick a screen and play</h1></div>
+        <button class="btn-line" id="scanBtn"><svg><use href="#i-refresh"/></svg><span data-i18n="refreshCaps">Refresh</span></button>
       </header>
+      <!-- a friend's PC: their invite or 9-digit code (and password); what the "Connect with a code" dialog was -->
+      <form class="connect" id="codeForm" data-i18n-title="codeIntro">
+        <input id="codeIn" type="text" inputmode="numeric" autocomplete="off" maxlength="11" placeholder="Paste an invite, or type a code" data-i18n-placeholder="codeBar" aria-label="Invite or code" data-i18n-aria="codeBarAria">
+        <button class="ico" type="button" id="codePaste" aria-label="Paste invite" data-i18n-aria="codePaste" data-i18n-title="codePaste"><svg><use href="#i-paste"/></svg></button>
+        <input id="codePw" class="pw" type="password" autocomplete="off" placeholder="Password" data-i18n-placeholder="pairPw" aria-label="Password" data-i18n-aria="codePwOpt">
+        <button class="btn" id="codeBtn" type="submit" data-i18n="btnConnect">Connect</button>
+      </form>
+      <p class="connect-msg small muted" id="codeMsg" role="alert"></p>
       <div id="hosts" class="grid" aria-live="polite"></div>
     </section>
 
     <section class="page" id="page-thispc" hidden>
       <header class="head">
-        <div><div class="mono kicker" data-i18n="kThis">02 // THIS COMPUTER</div><h1 class="dot" id="thisTitle">THIS PC</h1></div>
-        <div class="mono muted"><span data-i18n="nameLabel">NAME:</span> <span class="hi" id="deviceName"></span></div>
+        <div><div class="kicker" data-i18n="kThis">02 / THIS COMPUTER</div><h1 id="thisTitle">This PC</h1></div>
+        <div class="mono muted"><span data-i18n="nameLabel">Name:</span> <span class="hi dot" id="deviceName"></span></div>
       </header>
-      <div class="card pad">
-        <div class="row">
-          <div><h2 id="hostTitle">Let my other devices stream this PC</h2><p class="muted small" data-i18n="onlyYours">Only devices signed in to your account can connect.</p></div>
-          <button class="switch lg" id="hostSwitch" role="switch" aria-checked="false" aria-labelledby="hostTitle"></button>
-        </div>
-        <div class="status">
-          <span class="led" id="hostLed"></span><span class="mono dimc" data-i18n="statusLabel">STATUS:</span><span class="mono hi" id="hostStatus"></span>
-        </div>
-        <p class="note mono" id="hostNote" hidden></p>
+      <div class="hero">
+        <div><h2 id="hostTitle">Let my other devices stream this PC</h2>
+          <p><span class="led" id="hostLed"></span><b id="hostStatus"></b> · <span data-i18n="onlyYours">Only devices signed in to your account can connect.</span></p></div>
+        <button class="switch lg" id="hostSwitch" role="switch" aria-checked="false" aria-labelledby="hostTitle"></button>
       </div>
+      <p class="note" id="hostNote" hidden></p>
       <div class="card pad" id="macPerms" hidden>
-        <div class="row tight"><span class="mono label"><svg class="sm"><use href="#i-cmd"/></svg><span data-i18n="macBefore">BEFORE THIS MAC CAN BE STREAMED</span></span><span class="mono tag" data-i18n="macOnly">MAC ONLY</span></div>
+        <div class="row tight"><span class="label"><svg class="sm"><use href="#i-cmd"/></svg><span data-i18n="macBefore">BEFORE THIS MAC CAN BE STREAMED</span></span><span class="tag" data-i18n="macOnly">MAC ONLY</span></div>
         <ol class="steps">
-          <li class="perm"><span class="mono tick" id="permSun"></span><div class="grow"><div data-i18n="installSun">Install Sunshine</div><div class="mono tiny"><span data-i18n="brewRun">Run this in Terminal, then reopen Solinear: </span><span id="brewCmd">brew tap LizardByte/homebrew &amp;&amp; brew install sunshine</span></div></div>
+          <li class="perm"><span class="mono tick" id="permSun"></span><div class="grow"><div data-i18n="installSun">Install Sunshine</div><div class="tiny"><span data-i18n="brewRun">Run this in Terminal, then reopen Solinear: </span><span id="brewCmd">brew tap LizardByte/homebrew &amp;&amp; brew install sunshine</span></div></div>
             <button class="btn-line" id="copyBrew" data-i18n="copyCmd">Copy command</button></li>
-          <li class="perm"><span class="mono tick" id="permScreen"></span><div class="grow"><div data-i18n="allowScreenRec">Allow Screen Recording</div><div class="mono tiny" data-i18n="neededScreen">Needed to send your screen</div></div>
+          <li class="perm"><span class="mono tick" id="permScreen"></span><div class="grow"><div data-i18n="allowScreenRec">Allow Screen Recording</div><div class="tiny" data-i18n="neededScreen">Needed to send your screen</div></div>
             <button class="btn-line" id="allowScreen" hidden data-i18n="allowEllipsis">Allow…</button></li>
-          <li class="perm"><span class="mono tick" id="permInput"></span><div class="grow"><div data-i18n="allowAccess">Allow Accessibility</div><div class="mono tiny" data-i18n="neededInput">Needed for remote clicks and keys (without it the pointer moves but nothing clicks or types)</div></div>
+          <li class="perm"><span class="mono tick" id="permInput"></span><div class="grow"><div data-i18n="allowAccess">Allow Accessibility</div><div class="tiny" data-i18n="neededInput">Needed for remote clicks and keys (without it the pointer moves but nothing clicks or types)</div></div>
             <button class="btn-line" id="allowInput" hidden data-i18n="allowEllipsis">Allow…</button></li>
         </ol>
-        <p class="mono tiny" data-i18n="macTurnOn">Turn Solinear on in the page that opens, then reopen Solinear. Updates may ask again.</p>
+        <p class="tiny" data-i18n="macTurnOn">Turn Solinear on in the page that opens, then reopen Solinear. Updates may ask again.</p>
+      </div>
+      <div class="pair">
+        <div class="tile">
+          <div class="row"><span class="small muted" data-i18n="pairCode">This PC's code</span>
+            <button class="switch" id="pairOn" role="switch" aria-checked="false" aria-labelledby="l_pc" disabled></button></div>
+          <div class="big"><b id="pairCode"></b><button class="ico" id="pairCopy" aria-label="Copy" data-i18n-aria="copy" data-i18n-title="copy"><svg><use href="#i-copy"/></svg></button>
+            <button class="btn-line" id="pairNew" data-i18n="pairNew">New code</button></div>
+          <div class="small muted"><b class="hi" id="l_pc" data-i18n="pairSwitch">Let people in with a code</b><br><span data-i18n="pairSwitchDesc">Only accounts you shared this PC with can try.</span> <span data-i18n="pairCodeDesc">A new code makes the old one stop working. Guests who already joined keep access.</span></div>
+        </div>
+        <div class="tile">
+          <div class="row"><span class="small muted" data-i18n="pairMode">How they get in</span>
+            <div class="seg sm" id="pairMode" role="group" aria-label="How they get in" data-i18n-aria="pairMode"><button data-i18n="pairModeAsk">Ask me each time</button><button data-i18n="pairPw">Password</button></div></div>
+          <div id="pairPwRow" hidden><label class="small" for="pairPw" data-i18n="pairPw">Password</label>
+            <div class="linkrow" style="margin-top:6px"><input type="password" id="pairPw" autocomplete="new-password" maxlength="128"><button class="btn-line" id="pairPwSave" data-i18n="pairPwSave">Save</button></div>
+            <p class="tiny" id="pairPwMsg" role="status"></p>
+            <div class="small muted" data-i18n="pairPwDesc">At least 6 characters. The switch works once a password is saved. Only a scrambled form of it is kept on this PC.</div></div>
+          <div class="small muted" data-i18n="pairModeDesc">Ask me each time: you press Allow or Deny here, no password needed. Password: whoever has it gets in without asking.</div>
+        </div>
+      </div>
+      <div class="invite">
+        <button class="btn red" id="pairInvite" data-i18n="pairInvite" disabled>Invite a friend</button>
+        <button class="btn-line" id="guestAdd" data-i18n="addGuest">Add guest</button>
+        <span class="small muted" data-i18n="pairInviteDesc">Copies a message with your share link and this PC's code. Needs the switch on and a saved link.</span>
+      </div>
+      <div class="card pad" id="guestsCard">
+        <div class="row"><div><h2 data-i18n="guests">Guests</h2><p class="muted small" data-i18n="guestsDesc">Let a friend on another Tailscale account stream this computer. You decide what they can do. They can never run commands, use AI, restart or lock it, or change its settings.</p></div></div>
+        <div id="guestList"></div>
+        <p class="tiny" id="guestMacNote" hidden data-i18n="guestMacNote">A Mac can't limit a guest: every guest here has full control while they stream.</p>
+        <div class="row line"><div class="grow"><div data-i18n="pairDefaults">People who join with the code</div><div class="small muted" id="pairIntro"></div>
+          <div id="pairPerms"></div>
+          <p class="muted small" data-i18n="accessLasts" style="margin-bottom:6px">Access lasts</p><div class="seg sm" id="pairExpiry" role="group" aria-label="Access lasts" data-i18n-aria="accessLasts"></div></div></div>
+        <div class="row line"><div><div data-i18n="pairShareTitle">Share this PC with your friend</div><div class="small muted" data-i18n="pairShareDesc">Opens Tailscale's page: press Share next to this PC and send the link. Once per friend.</div></div>
+          <button class="btn-line" id="pairShare" data-i18n="pairShare">Share…</button></div>
+        <div class="row line"><div class="grow"><label for="pairLink" data-i18n="pairLink">Share link</label><div class="small muted" data-i18n="pairLinkDesc">Create a reusable link on Tailscale's page and paste it here. It only lets people try your code.</div>
+          <div class="linkrow" style="margin-top:8px"><input type="url" id="pairLink" autocomplete="off" maxlength="300" placeholder="https://login.tailscale.com/…"><button class="btn-line" id="pairLinkSave" data-i18n="pairPwSave">Save</button></div>
+          <p class="tiny" id="pairLinkMsg" role="status"></p></div></div>
       </div>
       <div class="card pad">
         <div class="row">
@@ -132,52 +168,20 @@
           <button class="switch" id="loginSwitch" role="switch" aria-checked="false" aria-labelledby="l_login"></button>
         </div>
       </div>
-      <div class="card pad" id="activityCard">
-        <div class="row"><div><h2 data-i18n="activity">Activity</h2><p class="muted small" data-i18n="activityDesc">Recent connections, files, links and AI commands on this computer. Kept here only.</p></div></div>
-        <div id="activityList"></div>
-      </div>
-      <div class="card pad" id="guestsCard">
-        <div class="row">
-          <div><h2 data-i18n="guests">Guests</h2><p class="muted small" data-i18n="guestsDesc">Let a friend on another Tailscale account stream this computer. You decide what they can do. They can never run commands, use AI, restart or lock it, or change its settings.</p></div>
-          <button class="btn-line" id="guestAdd" data-i18n="addGuest">Add guest</button>
-        </div>
-        <div id="guestList"></div>
-        <p class="mono tiny" id="guestMacNote" hidden data-i18n="guestMacNote">A Mac can't limit a guest: every guest here has full control while they stream.</p>
-        <div class="mono label sec pair-h" data-i18n="pairCaps">PAIRING CODE</div>
-        <div class="row"><div><div id="l_pc" data-i18n="pairSwitch">Let people in with a code</div><div class="small muted" data-i18n="pairSwitchDesc">Only accounts you shared this PC with can try.</div></div>
-          <button class="switch" id="pairOn" role="switch" aria-checked="false" aria-labelledby="l_pc" disabled></button></div>
-        <div class="row line"><div><div data-i18n="pairCode">This PC's code</div><div class="small muted" data-i18n="pairCodeDesc">A new code makes the old one stop working. Guests who already joined keep access.</div></div>
-          <div class="linkrow pair-code"><b class="mono" id="pairCode"></b><button class="btn-line" id="pairNew" data-i18n="pairNew">New code</button></div></div>
-        <div class="row line"><div><div data-i18n="pairMode">How they get in</div><div class="small muted" data-i18n="pairModeDesc">Ask me each time: you press Allow or Deny here, no password needed. Password: whoever has it gets in without asking.</div></div>
-          <div class="seg sm" id="pairMode" role="group" aria-label="How they get in" data-i18n-aria="pairMode"><button data-i18n="pairModeAsk">Ask me each time</button><button data-i18n="pairPw">Password</button></div></div>
-        <div class="row line" id="pairPwRow" hidden><div class="grow"><label for="pairPw" data-i18n="pairPw">Password</label><div class="small muted" data-i18n="pairPwDesc">At least 6 characters. The switch works once a password is saved. Only a scrambled form of it is kept on this PC.</div>
-          <div class="linkrow" style="margin-top:8px"><input type="password" id="pairPw" autocomplete="new-password" maxlength="128"><button class="btn-line" id="pairPwSave" data-i18n="pairPwSave">Save</button></div>
-          <p class="mono tiny" id="pairPwMsg" role="status"></p></div></div>
-        <div class="row line"><div class="grow"><div data-i18n="pairDefaults">People who join with the code</div><div class="small muted" id="pairIntro"></div>
-          <div id="pairPerms"></div>
-          <p class="muted tiny" data-i18n="accessLasts">Access lasts</p><div class="seg sm" id="pairExpiry" role="group" aria-label="Access lasts" data-i18n-aria="accessLasts"></div></div></div>
-        <div class="row line"><div><div data-i18n="pairShareTitle">Share this PC with your friend</div><div class="small muted" data-i18n="pairShareDesc">Opens Tailscale's page: press Share next to this PC and send the link. Once per friend.</div></div>
-          <button class="btn-line" id="pairShare" data-i18n="pairShare">Share…</button></div>
-        <div class="row line"><div class="grow"><label for="pairLink" data-i18n="pairLink">Share link</label><div class="small muted" data-i18n="pairLinkDesc">Create a reusable link on Tailscale's page and paste it here. It only lets people try your code.</div>
-          <div class="linkrow" style="margin-top:8px"><input type="url" id="pairLink" autocomplete="off" maxlength="300" placeholder="https://login.tailscale.com/…"><button class="btn-line" id="pairLinkSave" data-i18n="pairPwSave">Save</button></div>
-          <p class="mono tiny" id="pairLinkMsg" role="status"></p></div></div>
-        <div class="row line"><div><div data-i18n="pairInvite">Invite a friend</div><div class="small muted" data-i18n="pairInviteDesc">Copies a message with your share link and this PC's code. Needs the switch on and a saved link.</div></div>
-          <button class="btn-line" id="pairInvite" data-i18n="pairInvite" disabled>Invite a friend</button></div>
-      </div>
       <div class="card pad">
-        <div class="mono label sec" data-i18n="privacy">PRIVACY</div>
+        <div class="label sec" data-i18n="privacy">PRIVACY</div>
         <div class="row"><div><div id="l_pb" data-i18n="blackout">Black out this computer's screens while someone is connected</div><div class="small muted" data-i18n="blackoutDesc">Anyone sitting at this computer sees nothing while you stream it.</div></div>
           <button class="switch" id="privacy_blackout" role="switch" aria-checked="false" aria-labelledby="l_pb"></button></div>
         <div class="row line"><div><div id="l_pl" data-i18n="lockEnd">Lock when the stream ends</div><div class="small muted" data-i18n="lockEndDesc">Windows asks for the password again once you disconnect.</div></div>
           <button class="switch" id="privacy_lock" role="switch" aria-checked="false" aria-labelledby="l_pl"></button></div>
       </div>
       <div class="card pad">
-        <div class="mono label sec" data-i18n="notifications">NOTIFICATIONS</div>
+        <div class="label sec" data-i18n="notifications">NOTIFICATIONS</div>
         <div class="row"><div><div id="l_nc" data-i18n="notifyConnect">Show a popup when someone connects</div><div class="small muted" data-i18n="notifyConnectDesc">On this computer, with the device and time, until you press OK.</div></div>
           <button class="switch" id="notify_connect" role="switch" aria-checked="true" aria-labelledby="l_nc"></button></div>
       </div>
       <div class="card pad">
-        <div class="mono label sec" data-i18n="aiControl">AI CONTROL</div>
+        <div class="label sec" data-i18n="aiControl">AI CONTROL</div>
         <div class="row"><div><div id="l_ai" data-i18n="aiLet">Let AI agents use this computer</div><div class="small muted" data-i18n="aiLetDesc">An AI agent (like Claude Code) on another device signed in to your account can see this screen and use its mouse and keyboard. Off unless you turn it on.</div></div>
           <button class="switch" id="ai_control" role="switch" aria-checked="false" aria-labelledby="l_ai"></button></div>
         <div class="row line"><div><div id="l_sh" data-i18n="aiShell">Also let them run commands (as administrator on Windows)</div><div class="small muted" data-i18n="aiShellDesc">Command prompt / Terminal commands.</div></div>
@@ -187,7 +191,7 @@
         <div class="row" id="approverRow" hidden><div class="small muted" id="approverName"></div><button class="btn-line" id="approverRemove" data-i18n="removePhone">Remove phone</button></div>
       </div>
       <div class="card pad" id="connectAi">
-        <div class="mono label sec" data-i18n="caTitle">CONNECT AN AI</div>
+        <div class="label sec" data-i18n="caTitle">CONNECT AN AI</div>
         <div class="small muted" data-i18n="caDesc">Let an AI app on this computer see and use your other computers. Keep Solinear open while it works.</div>
         <div class="row line"><div><div>Claude Code</div><div class="small muted" id="caClaude"></div></div>
           <button class="btn-line" id="caAdd" data-i18n="caAdd">Add</button></div>
@@ -196,7 +200,7 @@
         <div class="row line"><div><div data-i18n="caHosts">Your other computers</div><div class="small muted" id="caList"></div></div></div>
       </div>
       <div class="card pad">
-        <div class="mono label sec" data-i18n="agentMode">AGENT MODE</div>
+        <div class="label sec" data-i18n="agentMode">AGENT MODE</div>
         <div class="row"><div><div id="l_ag" data-i18n="agentLet">Let my phone give this computer a task</div><div class="small muted" data-i18n="agentLetDesc">Send a task in plain words from your phone, and an AI agent already installed here (Claude Code, Codex, Gemini CLI) does it with this computer's screen and keyboard.</div>
           <ul class="small muted bullets">
             <li data-i18n="agentB1">Shows progress on your phone and asks there before risky steps.</li>
@@ -207,64 +211,84 @@
           <button class="switch" id="agent_mode" role="switch" aria-checked="false" aria-labelledby="l_ag"></button></div>
       </div>
       <div class="card pad">
-        <div class="mono label sec" data-i18n="filesCaps">FILES</div>
+        <div class="label sec" data-i18n="filesCaps">FILES</div>
         <div class="row"><div class="grow"><div data-i18n="receivedTo">Received files go to</div><div class="small muted" data-i18n="receivedDesc">Files and folders your other devices send here. Clipboard text is shared both ways while you stream.</div>
           <div class="linkrow" style="margin-top:8px"><input id="inbox" class="mono" readonly aria-label="Received files folder" data-i18n-aria="receivedFolder"><button class="btn-line" id="inboxBtn" data-i18n="choose">Choose…</button></div></div></div>
         <div class="row line"><div><div id="l_ol" data-i18n="openLinks">Open links sent from my phone</div><div class="small muted" data-i18n="openLinksDesc">A link you share to this computer opens in the default browser. Off, it is only copied to the clipboard.</div></div>
           <button class="switch" id="open_links" role="switch" aria-checked="false" aria-labelledby="l_ol"></button></div>
       </div>
+      <div class="card pad" id="activityCard">
+        <div class="row"><div><h2 data-i18n="activity">Activity</h2><p class="muted small" data-i18n="activityDesc">Recent connections, files, links and AI commands on this computer. Kept here only.</p></div></div>
+        <div id="activityList"></div>
+      </div>
     </section>
 
     <section class="page" id="page-settings" hidden>
       <header class="head">
-        <div><div class="mono kicker" data-i18n="kConfig">03 // CONFIGURATION</div><h1 class="dot" data-i18n="settingsTitle">SETTINGS</h1></div>
+        <div><div class="kicker" data-i18n="kConfig">03 / CONFIGURATION</div><h1 data-i18n="settingsTitle">Settings</h1></div>
       </header>
-      <div class="card pad">
-        <div class="row"><div id="l_lang">Language · 語言</div>
-          <div class="seg" id="langSeg" data-key="language" role="group" aria-labelledby="l_lang"><button data-v="" data-i18n="langSystem">System</button><button data-v="en">English</button><button data-v="zh-TW">繁體中文</button></div></div>
-        <div class="row line"><div><div id="l_beta" data-i18n="betaUpdates">Beta updates</div><div class="small muted" data-i18n="betaUpdatesDesc">Try new features early. Beta builds may be less stable.</div></div>
-          <button class="switch" id="beta_updates" role="switch" aria-checked="false" aria-labelledby="l_beta"></button></div>
+      <div class="tabs" role="tablist" id="setTabs">
+        <button role="tab" id="tab-general" data-tab="general" aria-controls="pane-general" data-i18n="tabGeneral">General</button>
+        <button role="tab" id="tab-stream" data-tab="stream" aria-controls="pane-stream" data-i18n="tabStream">Stream</button>
+        <button role="tab" id="tab-input" data-tab="input" aria-controls="pane-input" data-i18n="tabInput">Keyboard &amp; mouse</button>
+        <button role="tab" id="tab-updates" data-tab="updates" aria-controls="pane-updates" data-i18n="tabUpdates">Updates</button>
       </div>
-      <div class="card pad">
-        <div class="mono label sec" data-i18n="sStream">01 / STREAM</div>
-        <div class="row"><div><div data-i18n="quality">Quality</div><div class="small muted" data-i18n="qualityDesc">Smooth keeps motion fluid on slow networks</div></div>
-          <div class="seg" data-key="quality"><button data-v="auto" data-i18n="auto">Auto</button><button data-v="smoother" data-i18n="smooth">Smooth</button><button data-v="sharper" data-i18n="sharp">Sharp</button></div></div>
-        <div class="row line"><div><div data-i18n="displayMode">Display mode</div><div class="small muted" data-i18n="displayModeDesc">How the stream window opens</div></div>
-          <div class="seg" data-key="display_mode"><button data-v="borderless" data-i18n="borderless">Borderless</button><button data-v="fullscreen" data-i18n="fullscreen">Fullscreen</button><button data-v="windowed" data-i18n="window">Window</button></div></div>
-      </div>
-      <div class="card pad">
-        <div class="mono label sec" data-i18n="sInput">02 / INPUT</div>
-        <div class="row"><div><div id="l_mk" data-i18n="matchKeys">Match Mac / Windows keys</div><div class="small muted" data-i18n="matchKeysDesc">On a Mac streaming Windows, Cmd works as Ctrl (Cmd+C copies). On Windows streaming a Mac, Ctrl works as Cmd.</div></div>
-          <button class="switch" id="match_keys" role="switch" aria-checked="false" aria-labelledby="l_mk"></button></div>
-        <div class="row line"><div><div id="l_rs" data-i18n="reverseScroll">Reverse scroll</div><div class="small muted" data-i18n="reverseScrollDesc">Flip the scroll direction when this device controls another. Applies from the next connect; while streaming, use the toolbar's menu → Desktop → Reverse scroll.</div></div>
-          <button class="switch" id="reverse_scroll" role="switch" aria-checked="false" aria-labelledby="l_rs"></button></div>
-      </div>
-      <div class="card pad">
-        <div class="mono label sec" data-i18n="sShortcuts">03 / SHORTCUTS</div>
-        <div class="keys mono">
-          <p><b id="mod">Ctrl+Alt+Shift</b> <span data-i18n="plus">plus</span></p>
-          <p><kbd>X</kbd> <span data-i18n="kFull">fullscreen / window</span></p><p><kbd>M</kbd> <span data-i18n="kGaming">gaming mode (mouse for 3D games)</span></p>
-          <p><kbd>F1</kbd>–<kbd>F12</kbd> <span data-i18n="kScreens">show that PC's screen 1–12</span></p><p><kbd>S</kbd> <span data-i18n="kStats">stats ·</span> <kbd>Z</kbd> <span data-i18n="kRelease">release mouse ·</span> <kbd>Q</kbd> <span data-i18n="kDisconnect">disconnect</span></p>
+      <div class="tabpane" id="pane-general" data-tab="general" role="tabpanel" aria-labelledby="tab-general">
+        <div class="card pad">
+          <div class="row"><div><div id="l_theme" data-i18n="theme">Theme</div><div class="small muted" data-i18n="themeDesc">System follows this computer's light or dark mode</div></div>
+            <div class="seg" id="themeSeg" data-key="theme" role="group" aria-labelledby="l_theme"><button data-v="" data-i18n="langSystem">System</button><button data-v="light" data-i18n="themeLight">Light</button><button data-v="dark" data-i18n="themeDark">Dark</button></div></div>
+          <div class="row line"><div id="l_lang">Language · 語言</div>
+            <div class="seg" id="langSeg" data-key="language" role="group" aria-labelledby="l_lang"><button data-v="" data-i18n="langSystem">System</button><button data-v="en">English</button><button data-v="zh-TW">繁體中文</button></div></div>
+        </div>
+        <div class="card pad">
+          <div class="label sec" data-i18n="sHelp">HELP</div>
+          <div class="row"><div><div data-i18n="wrong">Something wrong?</div><div class="small muted" data-i18n="wrongDesc">Copies a report about this connection (no keys or passwords) to paste to the developers.</div></div>
+            <button class="btn-line" id="copyDiag" data-i18n="copyDiag">Copy diagnostics</button></div>
         </div>
       </div>
-      <div class="card pad">
-        <div class="mono label sec" data-i18n="sHelp">04 / HELP</div>
-        <div class="row"><div><div data-i18n="version">Version</div><div class="small muted" data-i18n="versionDesc">Direct encrypted stream over your own Tailscale network. No Solinear servers.</div></div>
-          <span class="mono" id="version"></span></div>
-        <div class="row line"><div><div data-i18n="wrong">Something wrong?</div><div class="small muted" data-i18n="wrongDesc">Copies a report about this connection (no keys or passwords) to paste to the developers.</div></div>
-          <button class="btn-line" id="copyDiag" data-i18n="copyDiag">Copy diagnostics</button></div>
+      <div class="tabpane" id="pane-stream" data-tab="stream" role="tabpanel" aria-labelledby="tab-stream" hidden>
+        <div class="card pad">
+          <div class="row"><div><div data-i18n="quality">Quality</div><div class="small muted" data-i18n="qualityDesc">Smooth keeps motion fluid on slow networks</div></div>
+            <div class="seg" data-key="quality"><button data-v="auto" data-i18n="auto">Auto</button><button data-v="smoother" data-i18n="smooth">Smooth</button><button data-v="sharper" data-i18n="sharp">Sharp</button></div></div>
+          <div class="row line"><div><div data-i18n="displayMode">Display mode</div><div class="small muted" data-i18n="displayModeDesc">How the stream window opens</div></div>
+            <div class="seg" data-key="display_mode"><button data-v="borderless" data-i18n="borderless">Borderless</button><button data-v="fullscreen" data-i18n="fullscreen">Fullscreen</button><button data-v="windowed" data-i18n="window">Window</button></div></div>
+        </div>
+        <button class="card pad navrow" id="advancedBtn"><div><div class="label" data-i18n="advancedCaps">Advanced</div><div class="small muted" data-i18n="advancedDesc">Resolution, frame rate, bitrate, codec, HDR, audio</div></div><span class="mono" aria-hidden="true">&rarr;</span></button>
       </div>
-      <button class="card pad navrow" id="advancedBtn"><div><div class="mono label" data-i18n="advancedCaps">ADVANCED</div><div class="small muted" data-i18n="advancedDesc">Resolution, frame rate, bitrate, codec, HDR, audio</div></div><span class="mono">&rarr;</span></button>
+      <div class="tabpane" id="pane-input" data-tab="input" role="tabpanel" aria-labelledby="tab-input" hidden>
+        <div class="card pad">
+          <div class="row"><div><div id="l_mk" data-i18n="matchKeys">Match Mac / Windows keys</div><div class="small muted" data-i18n="matchKeysDesc">On a Mac streaming Windows, Cmd works as Ctrl (Cmd+C copies). On Windows streaming a Mac, Ctrl works as Cmd.</div></div>
+            <button class="switch" id="match_keys" role="switch" aria-checked="false" aria-labelledby="l_mk"></button></div>
+          <div class="row line"><div><div id="l_rs" data-i18n="reverseScroll">Reverse scroll</div><div class="small muted" data-i18n="reverseScrollDesc">Flip the scroll direction when this device controls another. Applies from the next connect; while streaming, use the toolbar's menu → Desktop → Reverse scroll.</div></div>
+            <button class="switch" id="reverse_scroll" role="switch" aria-checked="false" aria-labelledby="l_rs"></button></div>
+        </div>
+        <div class="card pad">
+          <div class="label sec" data-i18n="sShortcuts">SHORTCUTS</div>
+          <div class="keys mono">
+            <p><b id="mod">Ctrl+Alt+Shift</b> <span data-i18n="plus">plus</span></p>
+            <p><kbd>X</kbd> <span data-i18n="kFull">fullscreen / window</span></p><p><kbd>M</kbd> <span data-i18n="kGaming">gaming mode (mouse for 3D games)</span></p>
+            <p><kbd>F1</kbd>–<kbd>F12</kbd> <span data-i18n="kScreens">show that PC's screen 1–12</span></p><p><kbd>S</kbd> <span data-i18n="kStats">stats ·</span> <kbd>Z</kbd> <span data-i18n="kRelease">release mouse ·</span> <kbd>Q</kbd> <span data-i18n="kDisconnect">disconnect</span></p>
+          </div>
+        </div>
+      </div>
+      <div class="tabpane" id="pane-updates" data-tab="updates" role="tabpanel" aria-labelledby="tab-updates" hidden>
+        <div class="card pad">
+          <div class="row"><div><div data-i18n="version">Version</div><div class="small muted" data-i18n="versionDesc">Direct encrypted stream over your own Tailscale network. No Solinear servers.</div></div>
+            <span class="mono" id="version"></span></div>
+          <div class="row line"><div><div id="l_beta" data-i18n="betaUpdates">Beta updates</div><div class="small muted" data-i18n="betaUpdatesDesc">Try new features early. Beta builds may be less stable.</div></div>
+            <button class="switch" id="beta_updates" role="switch" aria-checked="false" aria-labelledby="l_beta"></button></div>
+        </div>
+      </div>
     </section>
 
     <section class="page" id="page-advanced" hidden>
       <header class="head">
-        <div><div class="mono kicker" data-i18n="kStreaming">03 // STREAMING</div><h1 class="dot" data-i18n="advancedCaps">ADVANCED</h1></div>
-        <button class="btn-line mono" id="advBack" data-i18n="backSettings">&larr; SETTINGS</button>
+        <div><div class="kicker" data-i18n="kStreaming">03 / STREAMING</div><h1 data-i18n="advancedCaps">Advanced</h1></div>
+        <button class="btn-line" id="advBack" data-i18n="backSettings">&larr; Settings</button>
       </header>
-      <p class="muted small" data-i18n="advIntro">Streaming settings. Auto lets Solinear pick for your screen and network; anything you set here overrides it.</p>
+      <p class="muted small" style="margin-bottom:14px" data-i18n="advIntro">Streaming settings. Auto lets Solinear pick for your screen and network; anything you set here overrides it.</p>
       <div class="card pad">
-        <div class="mono label sec" data-i18n="sVideo">01 / VIDEO</div>
+        <div class="label sec" data-i18n="sVideo">01 / VIDEO</div>
         <div class="row"><div><div data-i18n="resolution">Resolution</div><div class="small muted" data-i18n="resolutionDesc">Auto matches that PC's screen shape</div></div>
           <div class="seg" data-adv="adv_resolution"><button data-v="" data-i18n="auto">Auto</button><button data-v="1280x720">720p</button><button data-v="1920x1080">1080p</button><button data-v="2560x1440">1440p</button><button data-v="3840x2160">4K</button></div></div>
         <div class="row line"><div><div data-i18n="frameRate">Frame rate</div><div class="small muted" data-i18n="frameRateDesc">Never above that PC's screen refresh rate</div></div>
@@ -277,20 +301,20 @@
           <button class="switch" id="adv_hdr" role="switch" aria-checked="false" aria-labelledby="l_hdr"></button></div>
       </div>
       <div class="card pad">
-        <div class="mono label sec" data-i18n="sAudio">02 / AUDIO</div>
+        <div class="label sec" data-i18n="sAudio">02 / AUDIO</div>
         <div class="row"><div><div data-i18n="audio">Audio</div><div class="small muted" data-i18n="audioDesc">Surround needs speakers or a headset that support it</div></div>
           <div class="seg" data-adv="adv_audio"><button data-v="" data-i18n="stereo">Stereo</button><button data-v="5.1">5.1</button><button data-v="7.1">7.1</button></div></div>
         <div class="row line"><div><div id="l_ah" data-i18n="audioHost">Play audio on that PC too</div><div class="small muted" data-i18n="audioHostDesc">Its speakers keep playing while you stream it</div></div>
           <button class="switch" id="adv_audio_host" role="switch" aria-checked="false" aria-labelledby="l_ah"></button></div>
       </div>
       <div class="card pad">
-        <div class="mono label sec" data-i18n="sSmooth">03 / SMOOTHNESS</div>
+        <div class="label sec" data-i18n="sSmooth">03 / SMOOTHNESS</div>
         <div class="row"><div><div id="l_fp" data-i18n="pacing">Frame pacing</div><div class="small muted" data-i18n="pacingDesc">Smoother motion, a little more delay</div></div>
           <button class="switch" id="adv_pacing" role="switch" aria-checked="false" aria-labelledby="l_fp"></button></div>
         <div class="row line"><div><div id="l_vs" data-i18n="vsync">V-sync</div><div class="small muted" data-i18n="vsyncDesc">Stops tearing, a little more delay</div></div>
           <button class="switch" id="adv_vsync" role="switch" aria-checked="true" aria-labelledby="l_vs"></button></div>
       </div>
-      <button class="btn-line mono" id="advReset" data-i18n="resetCaps">RESET TO DEFAULTS</button>
+      <button class="btn-line" id="advReset" data-i18n="resetCaps">Reset to defaults</button>
     </section>
   </main>
 </div>

@@ -44,6 +44,10 @@ pub trait Net: Whois {
     fn logout(&self) -> Result<(), String>;
     /// Call a host's agent: (status code, body). Err = unreachable.
     fn agent(&self, method: &str, ip: &str, path: &str, body: Option<Value>, timeout: Duration) -> Result<(u16, Value), String>;
+    /// A host's desktop wallpaper (`GET /wallpaper`, owner only): the JPEG and its id; None if it gives us none.
+    fn wallpaper(&self, _ip: &str, _timeout: Duration) -> Result<Option<(Vec<u8>, String)>, String> {
+        Ok(None)
+    }
     /// Where our own agent listens.
     fn agent_bind(&self, my_ip: &str) -> String;
     /// Expose (or stop exposing) this PC's agent and streaming ports to the owner's devices.
@@ -83,6 +87,20 @@ pub fn direct_agent(method: &str, ip: &str, path: &str, body: Option<Value>, tim
     Ok((r.status().as_u16(), r.body_mut().read_json().unwrap_or(Value::Null)))
 }
 
+/// `GET url` for a wallpaper: the JPEG and its `X-Wallpaper-Id`, None unless it is a 200 with both (at most 1 MB).
+fn get_wallpaper(url: &str, auth: Option<&str>, timeout: Duration) -> Result<Option<(Vec<u8>, String)>, String> {
+    let a: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).timeout_global(Some(timeout)).build().into();
+    let mut req = a.get(url);
+    if let Some(auth) = auth {
+        req = req.header("Authorization", auth);
+    }
+    let mut r = req.call().map_err(|e| e.to_string())?;
+    let id = r.headers().get("X-Wallpaper-Id").and_then(|v| v.to_str().ok()).filter(|id| !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_alphanumeric())).map(String::from);
+    let (Some(id), 200) = (id, r.status().as_u16()) else { return Ok(None) };
+    let jpeg = r.body_mut().with_config().limit(1 << 20).read_to_vec().map_err(|e| e.to_string())?;
+    Ok(jpeg.starts_with(&[0xFF, 0xD8]).then_some((jpeg, id)))
+}
+
 /// Stand-in when the helper can't start: nothing works, nobody is the owner.
 pub struct Stub(pub String);
 
@@ -110,6 +128,9 @@ impl Net for Stub {
     }
     fn agent(&self, method: &str, ip: &str, path: &str, body: Option<Value>, timeout: Duration) -> Result<(u16, Value), String> {
         direct_agent(method, ip, path, body, timeout)
+    }
+    fn wallpaper(&self, ip: &str, timeout: Duration) -> Result<Option<(Vec<u8>, String)>, String> {
+        get_wallpaper(&format!("http://{ip}:{AGENT_PORT}/wallpaper"), None, timeout)
     }
     fn agent_bind(&self, my_ip: &str) -> String {
         format!("{my_ip}:{AGENT_PORT}")
@@ -460,6 +481,10 @@ impl Net for Helper {
             return Err(v["error"].as_str().unwrap_or("host unreachable").into());
         }
         Ok((code, v))
+    }
+    fn wallpaper(&self, ip: &str, timeout: Duration) -> Result<Option<(Vec<u8>, String)>, String> {
+        let (addr, token) = self.link.target.lock().unwrap().clone();
+        get_wallpaper(&format!("http://{addr}/peer/{ip}/agent/wallpaper"), Some(&format!("Bearer {token}")), timeout)
     }
     fn agent_bind(&self, _my_ip: &str) -> String {
         format!("127.0.0.1:{AGENT_PORT}") // only the helper's tailnet proxy reaches it

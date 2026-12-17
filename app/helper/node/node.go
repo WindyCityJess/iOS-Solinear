@@ -272,6 +272,10 @@ func (p *policy) allowAgent(login string, now time.Time) bool {
 // allowCall is the agent's gate. Any other signed-in account that reaches this host (so the owner shared the machine
 // with it) may try a pairing code, the host app checks it, and nothing else.
 func (p *policy) allowCall(login, method, path string, now time.Time) bool {
+	// the desktop wallpaper is the owner's alone: a guest is refused here already, before the agent's own check
+	if strings.Contains(path, "/wallpaper") { // also any odd spelling of the path
+		return p.isOwner(login)
+	}
 	if p.allowAgent(login, now) {
 		return true
 	}
@@ -919,8 +923,10 @@ func (a *app) routes() http.Handler {
 			return
 		}
 		defer resp.Body.Close()
-		if ct := resp.Header.Get("Content-Type"); ct != "" {
-			w.Header().Set("Content-Type", ct)
+		for _, k := range []string{"Content-Type", "X-Wallpaper-Id"} { // the id tells the caller whether its copy is old
+			if v := resp.Header.Get(k); v != "" {
+				w.Header().Set(k, v)
+			}
 		}
 		w.WriteHeader(resp.StatusCode)
 		io.Copy(w, resp.Body)

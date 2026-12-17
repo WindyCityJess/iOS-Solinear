@@ -1,6 +1,7 @@
 package node
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -325,5 +326,69 @@ func TestBigBuffers(t *testing.T) {
 	}
 	if got, err := rcvbuf(c.(*net.UDPConn)); err != nil || got < 4<<20 {
 		t.Errorf("SO_RCVBUF = %d, %v; want >= 4 MiB", got, err)
+	}
+}
+
+// The desktop wallpaper: the owner's devices get the picture and its id; a guest (even one admitted to stream), another
+// account and an unknown caller are refused before the agent is asked.
+func TestWallpaperIsOwnerOnly(t *testing.T) {
+	jpeg := []byte("\xff\xd8 a picture \xff\xd9")
+	hits := 0
+	agent := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/wallpaper" {
+			hits++
+			w.Header().Set("Content-Type", "image/jpeg")
+			w.Header().Set("X-Wallpaper-Id", "0123abcd")
+			w.Write(jpeg)
+			return
+		}
+		writeJSON(w, 200, map[string]any{"name": "PC"})
+	}))
+	defer agent.Close()
+	target, _ := url.Parse(agent.URL)
+	logins := map[string]string{"100.1.1.1": "Owner@x.com", "100.1.1.2": "friend@y.com", "100.1.1.3": "stranger@z.com"}
+	a := &app{whoisCache: map[string]whoisEntry{}, whois: func(_ context.Context, ip string) (*apitype.WhoIsResponse, error) {
+		l, ok := logins[ip]
+		if !ok {
+			return nil, errors.New("unknown")
+		}
+		return &apitype.WhoIsResponse{UserProfile: &tailcfg.UserProfile{LoginName: l}}, nil
+	}}
+	a.pol.set("owner@x.com", []Guest{{Login: "friend@y.com", Admit: time.Now().Unix() + 3600}})
+	gate := a.agentGate(agentProxy(target, "s", func(r *http.Request) (string, string) { return a.whoOf(r.RemoteAddr) }))
+	get := func(from, path string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("GET", path, nil)
+		r.RemoteAddr = from + ":5"
+		w := httptest.NewRecorder()
+		gate.ServeHTTP(w, r)
+		return w
+	}
+	w := get("100.1.1.1", "/wallpaper")
+	if w.Code != 200 || w.Header().Get("Content-Type") != "image/jpeg" || w.Header().Get("X-Wallpaper-Id") != "0123abcd" || !bytes.Equal(w.Body.Bytes(), jpeg) {
+		t.Fatalf("owner: %d %v %q", w.Code, w.Header(), w.Body.String())
+	}
+	hits = 0
+	for _, from := range []string{"100.1.1.2", "100.1.1.3", "100.1.1.4"} {
+		for _, path := range []string{"/wallpaper", "/wallpaper/", "//wallpaper", "/x/../wallpaper", "/wallpaper?x=1"} {
+			if w := get(from, path); w.Code != 403 || bytes.Contains(w.Body.Bytes(), jpeg) || w.Header().Get("X-Wallpaper-Id") != "" {
+				t.Errorf("%s GET %s: %d %q", from, path, w.Code, w.Body.String())
+			}
+		}
+	}
+	if hits != 0 {
+		t.Errorf("the agent was asked %d times for a caller who is not the owner", hits)
+	}
+	if w := get("100.1.1.2", "/info"); w.Code != 200 { // the guest still reaches the rest
+		t.Errorf("guest /info: %d", w.Code)
+	}
+
+	// the client side: the helper hands the picture and its id on to the app
+	a.peers = map[string]*http.Client{"100.1.1.9": {Transport: &http.Transport{DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return plainDial(ctx, network, target.Host)
+	}}}}
+	w = httptest.NewRecorder()
+	a.routes().ServeHTTP(w, httptest.NewRequest("GET", "/peer/100.1.1.9/agent/wallpaper", nil))
+	if w.Code != 200 || w.Header().Get("Content-Type") != "image/jpeg" || w.Header().Get("X-Wallpaper-Id") != "0123abcd" || !bytes.Equal(w.Body.Bytes(), jpeg) {
+		t.Fatalf("relay: %d %v", w.Code, w.Header())
 	}
 }

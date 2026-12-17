@@ -86,7 +86,7 @@ async function refreshOnce() {
 function renderThisPc() {
   const kind = kindName();
   $("navThis").textContent = t("thisKind", kind);
-  $("thisTitle").textContent = t("thisKindCaps", kind.toUpperCase());
+  $("thisTitle").textContent = t("thisKind", kind);
   $("hostTitle").textContent = t("letStream", kind);
   $("deviceName").textContent = S.device_name || "";
   const sw = $("hostSwitch");
@@ -192,7 +192,7 @@ async function loadHosts(force) {
     h("button.btn", { onclick: () => { localStorage.removeItem("introDone"); loadHosts(true); } }, t("showSetup"))));
   for (const host of list.filter(x => !x.shared)) box.append(hostCard(host));
   const shared = list.filter(x => x.shared);
-  if (shared.length) box.append(h("h2.shared-h.mono", {}, t("sharedWithYouCaps")));
+  if (shared.length) box.append(h("h2.shared-h", {}, t("sharedWithYouCaps"), h("span.small.muted", {}, t("sharedWithYouSub"))));
   for (const host of shared) box.append(hostCard(host));
 }
 const ANDROID_APK = "https://github.com/v7ren/solinear/releases/tag/android-build";
@@ -264,7 +264,7 @@ function doItDlg(host) {
   const tools = new Map();
   const call = (op, body) => invoke("agent_call", { ip: host.ip, op, body }).catch((e) => { throw String(e).replace(/^\d+:/, ""); });
   const pick = h("select", { "aria-label": t("agentAria") }, host.agents.map((a) => h("option", { value: a.id }, a.label)));
-  const task = h("textarea", { rows: 4, placeholder: t("taskPlaceholder"), "aria-label": t("taskAria"), style: "width:100%;box-sizing:border-box;background:var(--well);color:var(--text);border:1px solid #2a2a2a;padding:6px 8px" });
+  const task = h("textarea", { rows: 4, placeholder: t("taskPlaceholder"), "aria-label": t("taskAria"), style: "resize:vertical" });
   const log = h("div", { "aria-live": "polite", style: "max-height:260px;overflow:auto;margin-top:8px;font-size:13px" });
   const note = h("p.muted.tiny", {}, "");
   const go = h("button.btn", {}, t("start")), stop = h("button.btn.stop", { hidden: true }, t("stop")), x = h("button.btn-line", {}, t("close"));
@@ -376,7 +376,7 @@ function hostCard(host) {
         b.onclick = () => { ui.screen = s.id; for (const x of b.parentNode.children) x.setAttribute("aria-pressed", String(x === b)); };
         return b;
       }))
-    : h("span.single", {}, t("singleDisplay"));
+    : null;
   const err = h("div.err", { role: "alert", hidden: !ui.error }, h("span.led.red"), h("span", {}, ui.error || ""), h("a", { href: "#", onclick: (e) => { e.preventDefault(); copyDiag(); } }, " " + t("copyDiag")));
   const stage = h("div.stage", { "aria-live": "polite", hidden: true }, h("span.spin"), h("span", {}, ""));
   // send files: buttons, or drop files/folders on the card (see the drag-drop listener below)
@@ -394,15 +394,20 @@ function hostCard(host) {
     xfer.lastChild.textContent = total ? t("sendingPct", Math.floor((done / total) * 100), mb(total)) : "";
   };
   ui.repaint = () => paint();
-  const btn = h("button.btn" + (streaming ? ".stop" : ""), {});
+  const btn = h("button", {});
   const menu = host.online && !restarting && !host.shared ? hostMenu(host) : null;  // a PC shared with you has no power menu
   const wake = !host.online && host.wakeable;  // asleep, and a Solinear Waker is home to wake it
   const paint = () => {
     // no CANCEL mid-pair (a retry would pair on top of it), nor while another stream is up (cancel disconnects)
     const stuck = ui.busy === "play" && (!!live || ui.stage === "Pairing with the PC");
     btn.disabled = !streaming && (ui.busy ? stuck : (!host.online && !wake) || restarting);
+    // the round red Play when it can just connect; words for every other state. "go": what a joined code presses
+    const round = !streaming && !ui.busy && !wake;
+    btn.className = "go " + (round ? "play" : streaming ? "btn stop" : "btn-line");
+    round ? btn.setAttribute("aria-label", t("connectTo", host.name)) : btn.removeAttribute("aria-label");
+    btn.title = round ? t("btnConnect") : "";
     btn.replaceChildren(...(streaming ? [t("btnDisconnect")] : ui.busy ? [h("span.spin"), stuck ? t("btnConnecting") : t("btnCancel")]
-      : wake ? [icon("i-play"), t("btnWake")] : [icon("i-play"), t("btnConnect")]));
+      : wake ? [t("btnWake")] : [icon("i-play")]));
     const step = streaming ? live.stage : ui.busy ? ui.stage : null;  // what the connection is doing right now
     stage.hidden = !step; stage.lastChild.textContent = step ? step + "…" : "";
     err.hidden = !ui.error; err.children[1].textContent = ui.error || "";
@@ -438,22 +443,37 @@ function hostCard(host) {
     if (wake && !error) loadHosts(true);
   };
   paint();
+  // the PC's screen: its desktop wallpaper (own PCs only, the last copy kept), else plain glass; red while streaming
+  const screen = h("div.screen" + (streaming ? ".on" : "") + (host.online ? "" : ".sleep"), { title: host.shared ? t("wpPrivate") : null },
+    host.online && h("span.chip.ip", {}, host.ip),
+    streaming && h("span.tag.live", {}, live.stage ? t("btnConnecting") : t("tagStreaming")),
+    h("span.chip.lbl", {}, icon(host.os === "mac" ? "i-mac" : "i-win"), host.name));
+  wallpaper(host, screen);
+  const pickRow = host.shared || screens.length > 1 ? h("div.bottom", {}, pick) : null;
   return h("div.card.host" + (host.online ? "" : ".off"), { "data-ip": host.share && host.online ? host.ip : null, "data-host": host.ip, "data-name": host.name },
+    screen,
     h("div.top", {},
-      h("div.os", {}, icon(host.os === "mac" ? "i-mac" : "i-win")),
       h("div.grow", {},
-        h("div.nm", {}, h("span.led" + (streaming ? ".red.pulse" : host.online ? ".on" : ""), { title: streaming ? t("streaming") : host.online ? t("online") : t("offline") }), h("b", { title: host.name }, host.name),
-          streaming && h("span.tag.live", {}, live.stage ? t("btnConnecting") : t("tagStreaming")),
+        h("div.nm", {}, h("b", { title: host.name }, host.name),
           host.shared && h("span.tag", { title: t("tagSharedTitle", host.owner || t("itsOwner")) }, t("tagShared")),
           host.this_device && h("span.tag", { title: t("tagThisTitle") }, t("tagThis"))),
-        h("span.badge", {}, badge),
-        !restarting && host.online && behind(host) && h("span.badge.behind", { title: t("olderBuild", latestBuild()) }, host.build ? t("buildN", host.build) : t("oldBuild"))),
-      menu),
-    h("div.bottom", {}, pick, btn),
+        h("div.badges", {}, h("span.badge" + (host.online && !restarting ? ".g" : ""), { title: badge }, badge),
+          !restarting && host.online && behind(host) && h("span.badge.behind", { title: t("olderBuild", latestBuild()) }, host.build ? t("buildN", host.build) : t("oldBuild")))),
+      menu, btn),
+    pickRow,
     stage,
     sendRow,
     xfer,
     err);
+}
+// ip -> {id, url}: each own PC's wallpaper as last shown, so a repaint doesn't ask again
+const walls = new Map();
+function wallpaper(host, screen) {
+  if (!host.wallpaper || host.shared) return;   // a friend's PC never shows one
+  const show = (url) => { screen.classList.add("wp"); screen.style.backgroundImage = `url("${url}")`; };
+  const have = walls.get(host.ip);
+  if (have?.id === host.wallpaper) return show(have.url);
+  invoke("wallpaper", { ip: host.ip }).then((w) => { if (w?.url) { walls.set(host.ip, w); show(w.url); } }).catch(() => {});
 }
 const mb = (n) => n >= 1 << 30 ? (n / (1 << 30)).toFixed(1) + " GB" : n >= 1 << 20 ? (n / (1 << 20)).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB";
 
@@ -512,8 +532,27 @@ for (const b of $("langSeg").children) b.onclick = async () => {
   try { await invoke("set_language", { lang: b.dataset.v }); } catch (e) { return fail(t("errSave", e)); }
   localStorage.setItem("lang", b.dataset.v);
   sessionStorage.setItem("page", "settings");
+  sessionStorage.setItem("tab", "general");
   location.reload();
 };
+// the theme: the config remembers it, localStorage is what the page reads before its first paint
+const dark = matchMedia("(prefers-color-scheme: dark)");
+function applyTheme(v) {
+  v ? localStorage.setItem("theme", v) : localStorage.removeItem("theme");
+  document.documentElement.dataset.theme = v || (dark.matches ? "dark" : "light");
+}
+dark.addEventListener("change", () => applyTheme(settings.theme || ""));   // "System" follows the OS while the window is open
+for (const b of $("themeSeg").children) b.onclick = async () => {
+  try { settings = await invoke("set_theme", { theme: b.dataset.v }); } catch (e) { return fail(t("errSave", e)); }
+  applyTheme(settings.theme); paintSettings();
+};
+function tab(name) {
+  for (const b of $("setTabs").children) b.setAttribute("aria-selected", String(b.dataset.tab === name));
+  for (const p of document.querySelectorAll(".tabpane")) p.hidden = p.dataset.tab !== name;
+}
+for (const b of $("setTabs").children) b.onclick = () => tab(b.dataset.tab);
+tab(sessionStorage.getItem("tab") || "general");
+sessionStorage.removeItem("tab");
 for (const id of ["reverse_scroll", "match_keys", "privacy_blackout", "privacy_lock", "notify_connect"]) $(id).onclick = () => { settings[id] = !settings[id]; paintSettings(); save(); };
 for (const id of ["ai_control", "ai_shell"]) $(id).onclick = async () => {
   const want = { control: !!settings.ai_control, shell: !!settings.ai_shell };
@@ -584,7 +623,7 @@ $("agent_mode").onclick = async () => {
   try { settings = await invoke("set_agent_mode", { enabled: !settings.agent_mode }); paintSettings(); } catch (e) { fail(t("errSave", e)); }
 };
 async function loadSettings() {
-  try { settings = await invoke("settings"); paintSettings(); } catch (e) { fail(t("errLoadSettings", e)); }
+  try { settings = await invoke("settings"); applyTheme(settings.theme || ""); paintSettings(); } catch (e) { fail(t("errLoadSettings", e)); }
 }
 
 // ---------- advanced (Moonlight's own options; a missing key = Auto / default) ----------
@@ -688,6 +727,9 @@ function savePair(on = guestState.pair.on, ask = guestState.pair.ask) {
 }
 $("pairOn").onclick = () => savePair(!guestState.pair.on);
 $("pairNew").onclick = () => pairCall("pair_code_new");
+$("pairCopy").onclick = async () => {
+  try { await navigator.clipboard.writeText($("pairCode").textContent); toast(t("copied")); } catch (e) { fail(t("errCopy", e)); }
+};
 [...$("pairMode").children].forEach((b, n) => { b.onclick = () => savePair(undefined, !n); });
 $("pairShare").onclick = () => invoke("open_link", { url: "https://login.tailscale.com/admin/machines" }).catch(() => {});
 $("pairPwSave").onclick = async () => {
@@ -706,11 +748,11 @@ $("pairInvite").onclick = async () => {
   try { await navigator.clipboard.writeText(t("inviteMsg", p.link, fmtCode(p.code)) + (p.ask ? "" : "\n" + t("inviteMsgPw"))); toast(t("inviteCopied")); } catch (e) { fail(t("errCopy", e)); }
 };
 // guest side (Devices): the code finds the PC among those shared with this account, its owner's password lets us in
-$("codeBtn").onclick = () => {
-  const code = h("input.mono", { type: "text", inputmode: "numeric", autocomplete: "off", placeholder: "000 000 000", maxlength: 11 });
+{
+  const code = $("codeIn"), pw = $("codePw"), err = $("codeMsg"), go = $("codeBtn");
   code.oninput = () => { code.value = fmtCode(code.value); };
   // a pasted invite (or the clipboard, with no text): its code goes into the field, its share link is kept for Connect
-  let link = "";
+  let link = "", run = 0;   // run: the search going on; Cancel and a new Connect end the old one
   const invite = async (text) => {
     try {
       const r = await invoke("pair_invite", { text });
@@ -720,48 +762,41 @@ $("codeBtn").onclick = () => {
     } catch (e) { err.textContent = t("errCode", e); }
   };
   code.onpaste = (e) => { e.preventDefault(); invite(e.clipboardData.getData("text")); };
-  const paste = Object.assign(h("button.btn-line", { onkeydown: (e) => e.stopPropagation() }, t("codePaste")), { onclick: () => invite(null) });  // Enter on it pastes, not connects
-  const pw = h("input", { type: "password", autocomplete: "off" });
-  const err = h("p.muted.tiny", { role: "alert" }, "");
-  const close = () => back.remove();
-  const go = h("button.btn", {}, t("btnConnect"));
-  go.onclick = async () => {
-    if (code.value.replace(/\D/g, "").length !== 9) { err.textContent = t("codeDigits"); return; }
-    go.disabled = true; err.textContent = t("codeLooking");
+  $("codePaste").onclick = () => invite(null);
+  const busy = (on) => { go.textContent = t(on ? "btnCancel" : "btnConnect"); code.disabled = pw.disabled = $("codePaste").disabled = on; };
+  $("codeForm").onsubmit = async (ev) => {
+    ev.preventDefault();
+    if (run) { run = 0; busy(false); err.textContent = ""; return; }   // Cancel
+    if (code.value.replace(/\D/g, "").length !== 9) { err.textContent = t("codeDigits"); code.focus(); return; }
+    const mine = (run = ++runSeq);
+    busy(true); err.textContent = t("codeLooking");
     const args = { code: code.value, password: pw.value, skip: [] }, until = Date.now() + 180000;
     let r;
     for (let opened = false; ; ) {
       try { r = await invoke("pair_connect", args); } catch (e) { r = { error: "", text: t("errCode", e) }; }
-      if (!back.isConnected) return;   // cancelled: stop looking
+      if (run !== mine) return;   // cancelled: stop looking
       // no PC shared with us has the code yet: the invite's link shares it, so open that and look again until it shows up
       if (!link || !["none", "closed"].includes(r.error) || Date.now() > until) break;
       if (!opened) { opened = true; invoke("open_link", { url: link }).catch(() => {}); }
       err.textContent = t("codeAccept");
       args.skip = r.no || [];
       await new Promise((f) => setTimeout(f, 3000));
-      if (!back.isConnected) return;
+      if (run !== mine) return;
     }
-    go.disabled = false;
+    run = 0; busy(false);
     if (!r.ok) {
       err.textContent = r.text || t({ digits: "codeDigits", closed: "codeClosed", password: "codeNeedPw", denied: "codeDenied", wrong: "codeWrong", locked: "codeLocked", wait: "codeWait" }[r.error] || "codeNone", r.n);
+      if (["password", "wrong"].includes(r.error)) pw.focus();
       return;
     }
-    close();
+    code.value = pw.value = err.textContent = ""; link = "";
     // the PC answers us now: its card appears, and connecting is a normal guest connection (once more if it was slow)
     let btn;
-    for (let i = 0; i < 2 && !btn; i++) { await loadHosts(true); btn = document.querySelector(`.card.host[data-host="${r.ip}"] .bottom .btn`); }
+    for (let i = 0; i < 2 && !btn; i++) { await loadHosts(true); btn = document.querySelector(`.card.host[data-host="${r.ip}"] .go`); }
     toast(t(btn ? "codeJoined" : "codeJoinedLater", r.name));
     btn?.click();
   };
-  const back = h("div.modal", {}, h("div.dlg", { role: "dialog", "aria-label": t("codeTitle"), onkeydown: (e) => { if (e.key === "Enter" && !go.disabled) go.click(); } },
-    h("p", {}, h("b", {}, t("codeTitle"))),
-    h("p.muted.small", {}, t("codeIntro")),
-    h("label.fld", {}, t("codeLabel"), code), h("div.linkrow", { style: "margin-top:8px" }, paste), h("label.fld", {}, t("codePwOpt"), pw),
-    err,
-    h("div.row", {}, Object.assign(h("button.btn-line", {}, t("cancel")), { onclick: close }), go)));
-  back.onclick = (e) => e.target === back && close();
-  openDlg(back);
-};
+}
 async function loadGuests() {
   try { guestState = await invoke("guests"); paintGuests(); } catch (e) { /* not hosting: nothing to show */ }
 }

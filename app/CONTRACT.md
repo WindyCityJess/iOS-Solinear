@@ -31,6 +31,7 @@ app/
 | `switch_account` | - | `{url}`: logs the helper out and starts a new login |
 | `set_hosting` | `{enabled: bool}` | state |
 | `hosts` | - | `[{name, ip, os: "windows"|"mac", online, direct: bool, ms: num|null, screens: [{id, name, w, h, primary, x, y}], ai_control: bool}]` |
+| `set_theme` | `{theme: ""|"light"|"dark"}` | settings (`theme`; `""` follows the system) |
 | `settings` | - | `{quality: "auto"|"smoother"|"sharper", display_mode: "borderless"|"fullscreen"|"windowed", reverse_scroll, match_keys, ai_control, ai_shell}` |
 | `save_settings` | same object | settings |
 | `set_ai` | `{control: bool, shell: bool}` | settings (shell is only on with control) |
@@ -177,6 +178,22 @@ the screen being streamed (else the main screen) without starting a stream. Answ
 "image/jpeg", width, height}`, at most 1280 px wide, quality 70 (about 100 KB, under the helper's 1 MB relay limit);
 409 `{error: "locked"}` if the capture fails (a locked screen or secure desktop; on a Mac, missing Screen Recording permission); 500 `{error}` otherwise. Nothing is stored. No privacy setting forbids it (blackout and lock only apply to
 streams).
+
+`GET /wallpaper` (owner only: a guest, another account or an unknown caller gets 403, from the helper's gate
+(`policy.allowCall` in helper/node/node.go) and again from the agent) is this computer's desktop wallpaper for the
+device cards of the owner's other devices (desktop app and phone). Answers `200`, `Content-Type: image/jpeg`, header
+`X-Wallpaper-Id: <16 hex chars>` (a hash of the JPEG: a new id means a new picture) and the JPEG as the body: at most
+480 px wide, quality 70, about 10 to 40 KB. `404 {error}` if there is none (a plain colour, a picture that can't be
+read, or the host has not looked yet: it first looks when first asked, in the background). No query, no other
+method. The helper's `GET /peer/<ip>/agent/wallpaper` hands the body, `Content-Type` and `X-Wallpaper-Id` through.
+The host reads the picture from Windows (the wallpaper's path, else its `TranscodedWallpaper` copy; decoded with WIC)
+or macOS (System Events' desktop picture, scaled with `sips`), keeps the JPEG in memory and looks at the source file
+again at most every 3 minutes (wallpaper.rs). Nothing is logged and nobody is told: it is not the screen.
+To fetch only when it changed: for the owner's devices (never a guest) `GET /info` also carries `"wallpaper"`: the
+same id, `""` when the host knows it has none, absent while it has not looked or on an older build. The desktop
+client keeps each own PC's last copy in `<data dir>/wallpapers/<ip>.jpg` (+ `.id`), so a PC that is asleep still
+shows it; `hosts[].wallpaper` is the id of that copy (null: none) and the Tauri command `wallpaper {ip}` answers
+`{id, url}` (a `data:` URL) or null. A PC shared by another account never gets one.
 
 `GET /activity?since=<unix ms>&limit=<n>` (owner only: guests get 403) answers this PC's activity log (activity.rs) as a JSON
 array of `{t (unix ms), kind, who, detail}`, newest first, only entries with `t > since` (default 0), at most `limit` (default 50, max 500). Kinds:
