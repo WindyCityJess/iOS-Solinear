@@ -89,7 +89,7 @@ flowchart LR
 
 ### Android
 
-從 [android-build 發行版](../../releases/tag/android-build)下載 `Solinear.apk` 並安裝，之後它會從同一個發行版自動更新。Android 只當用戶端：它可以串流你的 PC 和 Mac，但不能被串流。
+從 [android-build 發行版](../../releases/tag/android-build)下載 `Solinear.apk` 並安裝，之後它會從同一個發行版自動更新。想搶先試用新功能，可以在設定裡開啟**測試版更新**（Windows 和 Mac 也有）。Android 只當用戶端：它可以串流你的 PC 和 Mac，但不能被串流。
 
 ### Solinear Waker（選用）
 

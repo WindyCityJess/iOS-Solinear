@@ -1247,6 +1247,7 @@ impl App {
                   "agents": crate::acp::detect().iter().map(|a| a.label).collect::<Vec<_>>(),
                   "privacy_blackout": b("privacy_blackout", false), "privacy_lock": b("privacy_lock", false),
                   "notify_connect": b("notify_connect", true), "language": s("language", ""), "open_links": b("open_links", false),
+                  "beta_updates": b("beta_updates", false),
                   "inbox": files::inbox(&c).to_string_lossy()}))
     }
 
@@ -1265,6 +1266,14 @@ impl App {
     pub fn set_open_links(self: &Arc<Self>, enabled: bool) -> R {
         self.save_cfg(|c| {
             c.insert("open_links".into(), enabled.into());
+        });
+        self.settings()
+    }
+
+    /// "Beta updates": updater.rs then also reads the beta release.
+    pub fn set_beta_updates(self: &Arc<Self>, enabled: bool) -> R {
+        self.save_cfg(|c| {
+            c.insert("beta_updates".into(), enabled.into());
         });
         self.settings()
     }
@@ -2020,6 +2029,7 @@ commands! {
     set_agent_mode(enabled: bool);
     choose_inbox();
     set_open_links(enabled: bool);
+    set_beta_updates(enabled: bool);
     set_language(lang: String);
     allow(kind: String);
     open_link(url: String);

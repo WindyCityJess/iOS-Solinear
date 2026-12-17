@@ -213,7 +213,7 @@ a sleep or shutdown started on the PC itself (the Waker's ARP check covers it).
 
 ## Updates (updater.rs, release-windows.ps1, mac.yml)
 
-Every desktop build has a build number: CI's run number on the Mac, `release-windows.ps1` (published build + 1) on
+Every desktop build has a build number: CI's run number on the Mac, `release-windows.ps1` (newest published build + 1) on
 Windows, both as env `SOLINEAR_BUILD` at compile time. A build without one never updates itself. Releases are
 pre-releases titled "Solinear for Mac|Windows · build N" (tags `mac-build`, `windows-build`; the notes are "What's
 new"), assets `Solinear-mac.zip` / `Solinear-windows.msi`, each with `<name>.sig`: base64 ed25519 over the file's
@@ -223,7 +223,16 @@ PLACEHOLDER that verifies nothing). Make a pair with `solinear sign --new <key f
 with the secret `UPDATE_SIGNING_KEY` and skips the `.sig` without it). A release without the `.sig`, a lower or equal
 build, or a non-github.com URL is not offered; a download whose signature fails is deleted, not installed.
 
-Commands: `update_check` -> `{current, available, notes}`; `update_install` downloads, verifies, stops the streaming
+Beta channel: Settings > "Beta updates" (config `beta_updates`, off by default; command `set_beta_updates {enabled}` ->
+settings). Beta releases are tags `mac-beta` / `windows-beta` (Android: `android-beta`), titled "Solinear for
+Mac|Windows · beta · build N", same assets, same key. Both channels share one build-number sequence per platform:
+`release-windows.ps1 -Beta` and `android-patches/release.ps1 -Beta` take max(regular, beta) + 1 (so does a regular
+release), and the Mac's CI publishes `mac-beta` from pushes to the `beta` branch (same run number; a run never
+publishes when either tag already has a newer build). With the switch off the app reads only the regular tag; with it
+on it reads both and offers the higher build (the regular one on a tie; a missing or unusable beta release is skipped).
+Turning it off keeps the installed build until a regular build is above it.
+
+Commands: `update_check` -> `{current, available, beta (the available build is a beta), notes}`; `update_install` downloads, verifies, stops the streaming
 server (Windows: the SolinearStream service too), starts the installer and quits (errors: streaming now, someone
 streaming this host, bad signature, already updating); `update_progress` -> `{stage: "downloading"|"installing"|null,
 done, total}`. Never mid-stream: refused while this app plays a stream (`session`) or presence.rs says someone streams

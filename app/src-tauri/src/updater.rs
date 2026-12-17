@@ -2,6 +2,8 @@
 //! "mac-build" / "windows-build", titled "Solinear for Mac|Windows · build N", with the installer (Solinear-mac.zip /
 //! Solinear-windows.msi) and its detached ed25519 signature (<name>.sig, base64). The app compares N with its own
 //! build number and, on request, downloads, checks the signature against update-key.pub, installs and reopens.
+//! With "Beta updates" on (config "beta_updates"), the "mac-beta" / "windows-beta" release ("… · beta · build N", same
+//! files, same key) is read too and the higher build wins: one build-number sequence for both channels.
 //! Never installs while streaming (commands.rs checks), never downgrades, never trusts an unsigned file.
 use crate::store::MAC;
 use base64::Engine;
@@ -14,6 +16,7 @@ use std::time::Duration;
 
 const REPO: &str = "https://api.github.com/repos/v7ren/solinear/releases/tags/";
 const TAG: &str = if MAC { "mac-build" } else { "windows-build" };
+const BETA_TAG: &str = if MAC { "mac-beta" } else { "windows-beta" };
 const ASSET: &str = if MAC { "Solinear-mac.zip" } else { "Solinear-windows.msi" };
 /// base64 ed25519 public key; the matching private key signs releases (`solinear sign`) and never enters the repo.
 const PUBLIC_KEY: &str = include_str!("../update-key.pub");
@@ -33,6 +36,7 @@ struct Found {
     url: String,
     sig: String,
     notes: String,
+    beta: bool,
 }
 
 /// The release if it is newer than `current` and has `asset` plus `asset`.sig, both on github.com.
@@ -44,7 +48,17 @@ fn newer(release: &Value, asset: &str, current: u32) -> Option<Found> {
     };
     let notes = release["body"].as_str().unwrap_or("").trim().chars().take(800).collect();
     (build > current).then_some(())?;
-    Some(Found { build, url: url(asset)?, sig: url(&format!("{asset}.sig"))?, notes })
+    Some(Found { build, url: url(asset)?, sig: url(&format!("{asset}.sig"))?, notes, beta: false })
+}
+
+/// The update to offer: the regular release, or the beta one if it is on, usable (see `newer`) and a higher build.
+fn pick(regular: Option<&Value>, beta: Option<&Value>, beta_on: bool, asset: &str, current: u32) -> Option<Found> {
+    let r = regular.and_then(|v| newer(v, asset, current));
+    let b = beta.filter(|_| beta_on).and_then(|v| newer(v, asset, current)).map(|f| Found { beta: true, ..f });
+    match (r, b) {
+        (Some(r), Some(b)) => Some(if b.build > r.build { b } else { r }),
+        (r, b) => r.or(b),
+    }
 }
 
 fn agent(timeout: Duration) -> ureq::Agent {
@@ -53,14 +67,18 @@ fn agent(timeout: Duration) -> ureq::Agent {
 
 fn latest() -> Option<Found> {
     let cur = current()?;
-    let mut r = agent(Duration::from_secs(10)).get(&format!("{REPO}{TAG}")).header("Accept", "application/vnd.github+json").call().ok()?;
-    newer(&r.body_mut().read_json::<Value>().ok()?, ASSET, cur)
+    // None when the release is missing (no beta published yet) or GitHub can't be reached
+    let get = |tag: &str| -> Option<Value> {
+        agent(Duration::from_secs(10)).get(&format!("{REPO}{tag}")).header("Accept", "application/vnd.github+json").call().ok()?.body_mut().read_json().ok()
+    };
+    let beta_on = crate::store::load().get("beta_updates").and_then(Value::as_bool).unwrap_or(false);
+    pick(get(TAG).as_ref(), beta_on.then(|| get(BETA_TAG)).flatten().as_ref(), beta_on, ASSET, cur)
 }
 
-/// {"current": n|null, "available": n|null, "notes": text}
+/// {"current": n|null, "available": n|null, "beta": bool (the available build is a beta), "notes": text}
 pub fn check() -> Value {
     let f = latest();
-    json!({"current": current(), "available": f.as_ref().map(|f| f.build), "notes": f.map(|f| f.notes)})
+    json!({"current": current(), "available": f.as_ref().map(|f| f.build), "beta": f.as_ref().is_some_and(|f| f.beta), "notes": f.map(|f| f.notes)})
 }
 
 /// {"stage": "downloading"|"installing"|null, "done": bytes, "total": bytes}
@@ -247,6 +265,25 @@ mod tests {
         assert!(newer(&rel("Solinear for Windows · build 9", &["Solinear-mac.zip", "Solinear-mac.zip.sig"]), "Solinear-windows.msi", 1).is_none());
         let off = json!({"name": "build 9", "assets": [{"name": "a", "browser_download_url": "https://evil.example/a"}, {"name": "a.sig", "browser_download_url": "https://github.com/a.sig"}]});
         assert!(newer(&off, "a", 1).is_none()); // only github.com
+    }
+
+    #[test]
+    fn beta_only_when_on_and_a_higher_build() {
+        let a = "Solinear-windows.msi";
+        let signed = |n: &str| rel(n, &[a, "Solinear-windows.msi.sig"]);
+        let (reg, old, new) = (signed("Solinear for Windows · build 10"), signed("Solinear for Windows · beta · build 9"), signed("Solinear for Windows · beta · build 12"));
+        let got = |r: Option<&Value>, b: Option<&Value>, on, cur| pick(r, b, on, a, cur).map(|f| (f.build, f.beta));
+        assert_eq!(got(Some(&reg), Some(&new), false, 8), Some((10, false))); // off: the beta is ignored
+        assert_eq!(got(None, Some(&new), false, 8), None);
+        assert_eq!(got(Some(&reg), Some(&new), true, 8), Some((12, true))); // on, beta newer
+        assert_eq!(got(Some(&reg), Some(&old), true, 8), Some((10, false))); // on, beta older
+        assert_eq!(got(Some(&reg), Some(&reg), true, 8), Some((10, false))); // same build: the regular one
+        assert_eq!(got(Some(&reg), None, true, 8), Some((10, false))); // no beta release
+        assert_eq!(got(None, Some(&new), true, 8), Some((12, true)));
+        assert_eq!(got(Some(&reg), Some(&new), true, 10), Some((12, true))); // on the regular build, a newer beta
+        assert_eq!(got(Some(&reg), Some(&new), true, 12), None); // on the beta: waits for a regular build above it
+        let unsigned = rel("Solinear for Windows · beta · build 12", &[a]);
+        assert_eq!(got(Some(&reg), Some(&unsigned), true, 8), Some((10, false))); // an unsigned beta never hides the regular one
     }
 
     #[test]

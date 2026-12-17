@@ -482,7 +482,7 @@ const save = async () => {
 function paintSettings() {
   for (const seg of document.querySelectorAll("#page-settings .seg"))
     for (const b of seg.children) b.setAttribute("aria-pressed", String(settings[seg.dataset.key] === b.dataset.v));
-  for (const id of ["reverse_scroll", "match_keys", "ai_control", "ai_shell", "agent_mode", "privacy_blackout", "privacy_lock", "notify_connect"]) $(id).setAttribute("aria-checked", String(!!settings[id]));
+  for (const id of ["reverse_scroll", "match_keys", "ai_control", "ai_shell", "agent_mode", "privacy_blackout", "privacy_lock", "notify_connect", "beta_updates"]) $(id).setAttribute("aria-checked", String(!!settings[id]));
   $("ai_shell").disabled = !settings.ai_control;
   $("agentsFound").textContent = (settings.agents || []).length ? t("foundHere", settings.agents.join(", ")) : t("noAgent");
   $("inbox").value = settings.inbox || "";
@@ -490,6 +490,12 @@ function paintSettings() {
 }
 $("open_links").onclick = async () => {
   try { settings = await invoke("set_open_links", { enabled: !settings.open_links }); paintSettings(); } catch (e) { toast(t("errSave", e)); }
+};
+$("beta_updates").onclick = async () => {
+  try { settings = await invoke("set_beta_updates", { enabled: !settings.beta_updates }); } catch (e) { return toast(t("errSave", e)); }
+  paintSettings();
+  if (!settings.beta_updates) toast(t("betaOffNote"));
+  checkUpdate();  // the strip offers or drops the beta build right away
 };
 $("copyBrew").onclick = async () => {
   try { await navigator.clipboard.writeText($("brewCmd").textContent); toast(t("cmdCopied")); } catch (e) { fail(t("errCopy", e)); }
@@ -807,15 +813,15 @@ loadActivity();
 
 // ---------- updates (builds from GitHub): the strip at the bottom of the sidebar ----------
 // state: ready (Build N is ready) | dl (downloading, installing) | err (failed, Retry)
-const upd = { current: null, build: null, notes: "", state: "ready", err: "", p: null, dismissed: null };
-const latestBuild = () => Math.max(upd.current || 0, upd.build || 0);  // what the devices should be running
+const upd = { current: null, build: null, beta: false, notes: "", state: "ready", err: "", p: null, dismissed: null };
+const latestBuild = () => settings?.beta_updates ? 0 : Math.max(upd.current || 0, upd.build || 0);  // what the devices should be running (none on beta: other PCs update on their own channel)
 function paintStrip() {
   const strip = $("strip"), installing = upd.state === "dl" && upd.p?.stage === "installing";
   strip.hidden = !upd.build || upd.dismissed === upd.build;
   if (strip.hidden) return;
   const dl = upd.state === "dl", err = upd.state === "err", p = upd.p || {};
   const waits = !dl && !err && live;  // never mid-stream: the button waits for the stream to end
-  $("sTitle").textContent = err ? t("updFailed") : installing ? t("updInstalling", upd.build) : dl ? t("updDownloading", upd.build) : t("updReady", upd.build);
+  $("sTitle").textContent = err ? t("updFailed") : installing ? t("updInstalling", upd.build) : dl ? t("updDownloading", upd.build) : t(upd.beta ? "updReadyBeta" : "updReady", upd.build);
   $("sSub").textContent = err ? upd.err : installing ? t("updRestarts") : dl ? (p.total ? t("ofTotal", mb(p.done), mb(p.total)) : t("starting"))
     : waits ? t("updWaits") : t("updHave", upd.current);
   $("sNew").hidden = dl || err || !upd.notes;
@@ -830,7 +836,7 @@ async function checkUpdate() {
   if (u.current != null && !$("version").dataset.b) { $("version").dataset.b = 1; $("version").textContent += t("buildSuffix", u.current); }
   if (upd.state === "dl") return;
   const changed = latestBuild();
-  Object.assign(upd, { current: u.current, build: u.available, notes: u.notes || "" });
+  Object.assign(upd, { current: u.current, build: u.available, beta: !!u.beta, notes: u.notes || "" });
   paintStrip();
   if (latestBuild() !== changed) { hostSig = ""; loadHosts(); }  // device badges compare with it
 }

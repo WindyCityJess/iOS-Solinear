@@ -56,7 +56,7 @@ JetBrains Mono from `res/font`, OFL notice in `assets/`). Icon: Solinear's mark 
 (`drawable/ic_solinear_foreground.xml`, from `app/ui/icons/logo.svg`) plus legacy PNGs from `src-tauri/icons/icon.png`.
 
 Updater (`com.solinear.Updater`, like the Mac's `updater.rs`): reads the `android-build` release of
-v7ren/potato-remote-desktop-wrapper ("Solinear for Android · build N", asset `Solinear.apk`, github.com URLs only);
+v7ren/solinear (and `android-beta` when Settings > Beta updates is on; the higher build wins) ("Solinear for Android · build N", asset `Solinear.apk`, github.com URLs only);
 when N is above this build's `BuildConfig.SOLINEAR_BUILD` the device list shows UPDATE, which downloads the APK and
 installs it with `PackageInstaller` (Android asks once to allow installs from Solinear). Build 0 (debug/local)
 never updates. Updates only install over an APK signed with the same key.
@@ -109,6 +109,7 @@ Release (package `com.solinear.client`, versionCode 400000+N, signed with the re
 ```powershell
 .\release.ps1            # build N = published build + 1 -> E:\solinear-android\release\Solinear.apk
 .\release.ps1 -Publish   # same, then create/update the android-build pre-release the app updates from
+.\release.ps1 -Publish -Beta   # same, to android-beta (apps with Beta updates on)
 ```
 
 It rebuilds the network library, builds `assembleNonRootRelease` with the key, and checks the signature. The key is

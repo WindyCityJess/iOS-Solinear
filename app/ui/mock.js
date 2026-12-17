@@ -2,7 +2,7 @@
 (() => {
   const listeners = {};
   let st = { signed_in: false, account: "you@example.com", device_name: "Laptop", is_host: false, can_host: true, mac: false, missing: [], error: null, start_at_login: false };
-  let settings = { quality: "auto", display_mode: "borderless", reverse_scroll: false, match_keys: true, ai_control: false, ai_shell: false, privacy_blackout: false, privacy_lock: false, notify_connect: true, language: localStorage.getItem("lang") || "" };
+  let settings = { quality: "auto", display_mode: "borderless", reverse_scroll: false, match_keys: true, ai_control: false, ai_shell: false, privacy_blackout: false, privacy_lock: false, notify_connect: true, beta_updates: false, language: localStorage.getItem("lang") || "" };
   const hosts = [
     { name: "Gaming-PC", ip: "100.64.0.2", os: "windows", online: true, direct: true, ms: 12, path: "Direct · 12 ms", sleep: 1, this_device: true, share: 1,
       screens: [{ id: "\\\\.\\DISPLAY1", name: "Display 1", w: 2560, h: 1440, primary: true }, { id: "\\\\.\\DISPLAY2", name: "Display 2", w: 1920, h: 1080, primary: false }] },
@@ -51,6 +51,7 @@
       return { ok: true, ip: "100.64.0.9", name: "Friend-PC" };
     },
     set_language: () => settings,
+    set_beta_updates: ({ enabled }) => (settings = { ...settings, beta_updates: enabled }),
     ai_setup: () => ({ claude: !q.has("noclaude"), config: "{}" }),
     ai_add_claude: async () => { await wait(600); return { new: true }; },
     open_link: () => ({ ok: true }),
@@ -65,7 +66,7 @@
   approve_state: () => ({ ask: false, approver: null, enrol: null, pending: [] }),
   set_agent_mode: ({ enabled }) => (settings = { ...settings, agent_mode: enabled, agents: ["Claude"] }),
   set_ai: ({ control, shell }) => (settings = { ...settings, ai_control: control, ai_shell: control && shell }),
-    update_check: () => ({ current: 41, available: q.has("update") ? 42 : null, notes: "Update this PC from another device.\nSafer updates: signed files." }),
+    update_check: () => ({ current: 41, available: q.has("update") || (q.has("beta") && settings.beta_updates) ? 42 : null, beta: q.has("beta") && !!settings.beta_updates, notes: "Update this PC from another device.\nSafer updates: signed files." }),
     update_install: async () => { if (q.has("fail")) { await wait(2500); throw "The signature doesn't match."; } return new Promise(() => {}); },
     update_progress: () => { const t = (mockT ||= Date.now()); const d = Math.min(1, (Date.now() - t) / 8000); return { stage: d < 1 ? "downloading" : "installing", done: d * 43e6, total: 43e6 }; },
     session: () => (q.has("live") ? { ip: "100.64.0.2", name: "Gaming-PC", screen: 2, screens: 2 } : null),
