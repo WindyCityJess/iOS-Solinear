@@ -100,6 +100,81 @@ impl Receiver {
     }
 }
 
+/// Most entries one `/file/list` answer holds; a bigger folder says `more`.
+pub const LIST_MAX: usize = 2000;
+
+fn home() -> PathBuf {
+    PathBuf::from(std::env::var(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).unwrap_or_default())
+}
+
+/// The places a folder browser starts from: the drives on Windows, "/" elsewhere.
+fn roots() -> Vec<String> {
+    if cfg!(windows) {
+        (b'A'..=b'Z').map(|c| format!("{}:\\", c as char)).filter(|d| Path::new(d).exists()).collect()
+    } else {
+        vec!["/".into()]
+    }
+}
+
+/// A caller's path as a full path on this computer: "" is the home folder; anything relative is refused.
+fn full(path: &str) -> Result<PathBuf, String> {
+    let p = if path.is_empty() { home() } else { PathBuf::from(path) };
+    if !p.is_absolute() || p.components().any(|c| matches!(c, Component::ParentDir)) {
+        return Err("bad path".into());
+    }
+    Ok(p)
+}
+
+/// `/file/list`: what is in a folder, for the owner's other devices ("Get files from this computer").
+/// Body: {path} ("" = the home folder). Ok: {path, parent (null at the top), roots, entries: [{name, dir, size,
+/// modified (unix seconds)}], more}. Folders first, then by name.
+pub fn list(b: &Value) -> Result<Value, String> {
+    let dir = full(b["path"].as_str().unwrap_or(""))?;
+    let rd = std::fs::read_dir(&dir).map_err(|e| format!("can't open that folder: {e}"))?;
+    let mut all: Vec<(bool, String, u64, u64)> = rd.flatten().map(|e| {
+        let m = e.path().metadata().ok(); // follows links: a link to a folder opens as one
+        let is_dir = m.as_ref().is_some_and(|m| m.is_dir());
+        let size = m.as_ref().filter(|_| !is_dir).map_or(0, |m| m.len());
+        let modified = m.and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
+        (is_dir, e.file_name().to_string_lossy().into_owned(), size, modified)
+    }).collect();
+    all.sort_by_cached_key(|(d, name, ..)| (!*d, name.to_lowercase()));
+    let more = all.len() > LIST_MAX;
+    all.truncate(LIST_MAX);
+    let entries: Vec<Value> = all.into_iter().map(|(dir, name, size, modified)| json!({"name": name, "dir": dir, "size": size, "modified": modified})).collect();
+    Ok(json!({"path": dir.to_string_lossy(), "parent": dir.parent().map(|p| p.to_string_lossy().into_owned()),
+              "roots": roots(), "entries": entries, "more": more}))
+}
+
+/// `/file/get`: one piece of a file. Body: {path (full), offset}. Ok: {data (base64, at most CHUNK bytes), offset,
+/// size, last}. The caller asks again from `offset + the bytes it got` until `last`.
+pub fn get(b: &Value) -> Result<Value, String> {
+    let path = b["path"].as_str().filter(|p| !p.is_empty()).ok_or("bad path")?;
+    let path = full(path)?;
+    let offset = b["offset"].as_u64().unwrap_or(0);
+    let mut f = std::fs::File::open(&path).map_err(|e| format!("can't open that file: {e}"))?;
+    let m = f.metadata().map_err(|e| e.to_string())?;
+    if !m.is_file() {
+        return Err("not a file".into());
+    }
+    let size = m.len();
+    if offset > size {
+        return Err("past the end (the file changed?)".into());
+    }
+    f.seek(SeekFrom::Start(offset)).map_err(|e| e.to_string())?;
+    let mut buf = vec![0u8; CHUNK.min((size - offset) as usize)];
+    let mut n = 0;
+    while n < buf.len() {
+        let r = f.read(&mut buf[n..]).map_err(|e| format!("can't read: {e}"))?;
+        if r == 0 {
+            break;
+        }
+        n += r;
+    }
+    Ok(json!({"data": base64::engine::general_purpose::STANDARD.encode(&buf[..n]), "offset": offset, "size": size,
+              "last": n == 0 || offset + n as u64 >= size}))
+}
+
 /// Every file under `paths` (folders recursively), with the path it gets on the other side: a folder keeps its
 /// own name as the top folder.
 pub fn walk(paths: &[String]) -> Vec<(PathBuf, String)> {
@@ -235,6 +310,43 @@ mod tests {
         assert!(inbox.join("album/note (2).txt").exists());
         let leftovers: Vec<_> = walk(&[inbox.to_string_lossy().into_owned()]).into_iter().filter(|f| f.1.ends_with(PART)).collect();
         assert!(leftovers.is_empty());
+    }
+
+    #[test]
+    fn a_folder_is_listed_and_a_file_comes_out_in_pieces() {
+        let d = tmp();
+        std::fs::create_dir_all(d.join("Zeta")).unwrap();
+        std::fs::create_dir_all(d.join("alpha")).unwrap();
+        let big: Vec<u8> = (0..(CHUNK + 77)).map(|i| (i % 253) as u8).collect();
+        std::fs::write(d.join("big.bin"), &big).unwrap();
+        std::fs::write(d.join("Note.txt"), b"hi").unwrap();
+        let v = list(&json!({"path": d.to_string_lossy()})).unwrap();
+        let names: Vec<_> = v["entries"].as_array().unwrap().iter().map(|e| (e["name"].as_str().unwrap().to_string(), e["dir"] == true, e["size"].as_u64().unwrap())).collect();
+        assert_eq!(names, [("alpha".to_string(), true, 0), ("Zeta".to_string(), true, 0), ("big.bin".to_string(), false, big.len() as u64), ("Note.txt".to_string(), false, 2)]);
+        assert_eq!(v["more"], false);
+        assert_eq!(v["parent"].as_str().map(PathBuf::from), d.parent().map(Path::to_path_buf));
+        assert!(!v["roots"].as_array().unwrap().is_empty());
+        assert!(v["entries"][2]["modified"].as_u64().unwrap() > 1_600_000_000);
+        assert!(list(&json!({})).is_ok()); // the home folder
+        assert!(list(&json!({"path": "relative/folder"})).is_err());
+        assert!(list(&json!({"path": d.join("alpha").join("..").to_string_lossy()})).is_err());
+        assert!(list(&json!({"path": d.join("nope").to_string_lossy()})).is_err());
+
+        let b64 = |v: &Value| base64::engine::general_purpose::STANDARD.decode(v["data"].as_str().unwrap()).unwrap();
+        let path = d.join("big.bin").to_string_lossy().into_owned();
+        let one = get(&json!({"path": path})).unwrap();
+        assert_eq!((one["size"].as_u64(), one["last"].as_bool(), b64(&one).len()), (Some(big.len() as u64), Some(false), CHUNK));
+        let two = get(&json!({"path": path, "offset": CHUNK})).unwrap();
+        assert_eq!(two["last"], true);
+        assert_eq!([b64(&one), b64(&two)].concat(), big);
+        let end = get(&json!({"path": path, "offset": big.len()})).unwrap();
+        assert_eq!((end["last"].as_bool(), b64(&end).len()), (Some(true), 0));
+        assert!(get(&json!({"path": path, "offset": big.len() + 1})).is_err());
+        assert!(get(&json!({"path": d.to_string_lossy()})).is_err()); // a folder
+        assert!(get(&json!({"path": "big.bin"})).is_err());
+        assert!(get(&json!({})).is_err());
+        std::fs::write(d.join("empty"), b"").unwrap();
+        assert_eq!(get(&json!({"path": d.join("empty").to_string_lossy()})).unwrap()["last"], true);
     }
 
     #[test]

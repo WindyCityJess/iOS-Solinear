@@ -175,7 +175,7 @@ fn parse_size(s: &str) -> Option<(u32, u32)> {
 fn standby_info(mut v: Value) -> Value {
     if let Some(m) = v.as_object_mut() {
         // absent, as on an older host: clients already hide what isn't announced
-        m.retain(|k, _| !["ai_control", "share", "input", "sleep", "update", "approve", "agents"].contains(&k.as_str()));
+        m.retain(|k, _| !["ai_control", "share", "files_get", "input", "sleep", "update", "approve", "agents"].contains(&k.as_str()));
     }
     v
 }
@@ -205,7 +205,7 @@ impl HostHooks {
 impl Hooks for HostHooks {
     fn info(&self) -> Value {
         let mut v = json!({"name": self.name, "solinear": 1, "os": if MAC { "mac" } else { "windows" }, "screens": screens::list(),
-               "ai_control": self.ai_allowed().0, "share": 1, "input": 1, "macs": apollo::macs(), "sleep": 1, "session": 1,
+               "ai_control": self.ai_allowed().0, "share": 1, "files_get": self.app.cfg_bool("files_get", false), "input": 1, "macs": apollo::macs(), "sleep": 1, "session": 1,
                "build": crate::updater::current(), "update": 1, "approve": self.app.approvals.ask() as u8});
         let up = crate::diag::stream_up();
         v["stream"] = (up as u8).into();
@@ -392,6 +392,23 @@ impl Hooks for HostHooks {
                 }
                 None => (400, json!({"error": "bad link"})),
             },
+            "file/list" | "file/get" => {
+                if !self.app.cfg_bool("files_get", false) {
+                    return (403, json!({"error": "Getting files is off on this computer. Turn it on in Solinear's settings there (Files)."}));
+                }
+                let got = if op == "file/list" { files::list(body) } else { files::get(body) };
+                match got {
+                    Ok(v) => {
+                        // one line per file, when its first piece goes out; the name only
+                        if op == "file/get" && body["offset"].as_u64().unwrap_or(0) == 0 {
+                            let name = std::path::Path::new(body["path"].as_str().unwrap_or("")).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                            crate::activity::log("file", "another device", &format!("took {name}"));
+                        }
+                        (200, v)
+                    }
+                    Err(e) => (400, json!({"error": e})),
+                }
+            }
             _ => {
                 let inbox = files::inbox(&self.app.cfg.lock().unwrap());
                 match self.app.receiver.put(&inbox, body) {
@@ -1362,6 +1379,7 @@ impl App {
                   "agents": crate::acp::detect().iter().map(|a| a.label).collect::<Vec<_>>(),
                   "privacy_blackout": b("privacy_blackout", false), "privacy_lock": b("privacy_lock", false),
                   "notify_connect": b("notify_connect", true), "language": s("language", ""), "theme": s("theme", ""), "open_links": b("open_links", false),
+                  "files_get": b("files_get", false),
                   "beta_updates": b("beta_updates", false),
                   "inbox": files::inbox(&c).to_string_lossy()}))
     }
@@ -1392,6 +1410,14 @@ impl App {
     pub fn set_open_links(self: &Arc<Self>, enabled: bool) -> R {
         self.save_cfg(|c| {
             c.insert("open_links".into(), enabled.into());
+        });
+        self.settings()
+    }
+
+    /// "Let my other devices get files from this computer" (off unless turned on): the agent's /file/list and /file/get.
+    pub fn set_files_get(self: &Arc<Self>, enabled: bool) -> R {
+        self.save_cfg(|c| {
+            c.insert("files_get".into(), enabled.into());
         });
         self.settings()
     }
@@ -2155,6 +2181,7 @@ commands! {
     set_agent_mode(enabled: bool);
     choose_inbox();
     set_open_links(enabled: bool);
+    set_files_get(enabled: bool);
     set_beta_updates(enabled: bool);
     set_language(lang: String);
     set_theme(theme: String);

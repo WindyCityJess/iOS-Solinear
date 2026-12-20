@@ -59,7 +59,8 @@ pub trait Hooks: Send + Sync {
     /// An AI request is waiting for an answer ("Ask my phone first"): tell the person at this PC.
     fn asked(&self, _summary: &str) {}
 
-    /// Clipboard, files and links between the owner's devices: `op` is "clip/get", "clip/set", "file/put" or "open".
+    /// Clipboard, files and links between the owner's devices: `op` is "clip/get", "clip/set", "file/put",
+    /// "file/list", "file/get" or "open".
     fn share(&self, _op: &str, _body: &Value) -> (u16, Value) {
         err(404, "not found")
     }
@@ -106,8 +107,9 @@ pub trait Hooks: Send + Sync {
 /// Requests are small, but an `act` batch with typed text can pass 4 KB.
 pub const MAX_BODY: usize = 16 << 10;
 pub const AGENT_OPS: [&str; 5] = ["start", "events", "reply", "permission", "cancel"];
-// "open" is a link from the phone: guests::allowed refuses it, so only the owner's devices
-const SHARE: [&str; 4] = ["clip/get", "clip/set", "file/put", "open"];
+// "open" is a link from the phone, "file/list" and "file/get" read this computer's files: guests::allowed
+// refuses them, so only the owner's devices
+const SHARE: [&str; 6] = ["clip/get", "clip/set", "file/put", "file/list", "file/get", "open"];
 
 /// How much of a request's body is read: file chunks and clipboard text are bigger (still read before the
 /// caller is checked, so only on those paths).
@@ -871,6 +873,20 @@ mod tests {
         assert_eq!(t.post("/file/put", json!({})).0, 403);
         assert_eq!(t.post("/clip/get", json!({})).0, 403);
         assert_eq!(t.log(), ["share:clip/get", "share:file/put"]);
+    }
+
+    #[test]
+    fn reading_files_is_for_the_owner_never_a_guest() {
+        let t = T::new();
+        assert_eq!(t.post("/file/list", json!({"path": ""})).0, 200);
+        assert_eq!(t.post("/file/get", json!({"path": "C:/a.txt", "offset": 0})).0, 200);
+        guest_of(&t, true, true); // even one who may send files here
+        for p in ["/file/list", "/file/get"] {
+            assert_eq!(t.post(p, json!({})).0, 403, "{p}");
+        }
+        t.who(Some("stranger@gmail.com"));
+        assert_eq!(t.post("/file/get", json!({})).0, 403);
+        assert_eq!(t.log(), ["share:file/list", "share:file/get"]);
     }
 
     fn guest_of(t: &T, clipboard: bool, files: bool) {

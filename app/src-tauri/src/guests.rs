@@ -271,7 +271,7 @@ mod tests {
         assert!(!allowed("/clip/get", &g) && !allowed("/file/put", &g) && !allowed("/peek", &g) && !allowed("/wallpaper", &g));
         g.perms = Perms::FULL;
         assert!(allowed("/clip/get", &g) && allowed("/clip/set", &g) && allowed("/file/put", &g));
-        for p in ["/action", "/keys", "/screen", "/input", "/ai/screenshot", "/ai/run", "/ai/job/start", "/ai/ui/click", "/nope", ""] {
+        for p in ["/file/list", "/file/get", "/action", "/keys", "/screen", "/input", "/ai/screenshot", "/ai/run", "/ai/job/start", "/ai/ui/click", "/nope", ""] {
             assert!(!allowed(p, &g), "{p}");
         }
     }

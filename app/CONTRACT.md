@@ -169,6 +169,14 @@ batch adds `from` and `batch_done`). `/info` says `"share": 1`. Files land in th
 folder, under the sender's relative path, never outside it and never over an existing file (files.rs). While
 streaming, the client keeps both clipboards' text the same (commands.rs: clip_loop).
 
+Getting files from a host (owner only, never a guest; only if that computer's Settings → Files → "Let my other
+devices get files from this computer" is on, default off; else `403 {error}`): `POST /file/list` (`{path}`, a full
+path, `""` = the home folder) answers `{path, parent (null at the top), roots (the drives, or "/"), entries:
+[{name, dir, size, modified (unix seconds)}], more}`, folders first, at most 2000 entries; `POST /file/get`
+(`{path, offset}`) answers one piece `{data (base64, at most 512 KB), offset, size, last}`, and the caller asks
+again from where it got to until `last`. A bad path or an unreadable file is `400 {error}`. `/info` says
+`"files_get": true` while the switch is on. The first piece of each file adds a line to the activity log.
+
 `POST /open` (`{url}`, owner only, never a guest) is the phone's "Send to my PC" for a link: an http(s) address,
 opened in the default browser only if "Open links sent from my phone" is on (default off). Answers `{opened: bool}`;
 the phone puts the link on the clipboard with `/clip/set` first.

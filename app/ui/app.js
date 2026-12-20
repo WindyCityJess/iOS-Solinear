@@ -507,7 +507,11 @@ function paintSettings() {
   $("agentsFound").textContent = (settings.agents || []).length ? t("foundHere", settings.agents.join(", ")) : t("noAgent");
   $("inbox").value = settings.inbox || "";
   $("open_links").setAttribute("aria-checked", String(!!settings.open_links));
+  $("files_get").setAttribute("aria-checked", String(!!settings.files_get));
 }
+$("files_get").onclick = async () => {
+  try { settings = await invoke("set_files_get", { enabled: !settings.files_get }); paintSettings(); } catch (e) { toast(t("errSave", e)); }
+};
 $("open_links").onclick = async () => {
   try { settings = await invoke("set_open_links", { enabled: !settings.open_links }); paintSettings(); } catch (e) { toast(t("errSave", e)); }
 };
