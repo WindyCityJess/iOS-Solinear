@@ -59,6 +59,26 @@ final class SolNet {
         return reply
     }
 
+    /// A GET whose answer is not JSON (a host's wallpaper): status, body and the answer's headers.
+    func raw(_ path: String, timeout: TimeInterval = 10) -> (status: Int, data: Data, headers: [AnyHashable: Any]) {
+        let port = SolNode.port()
+        guard port > 0, let url = URL(string: "http://127.0.0.1:\(port)\(path)") else {
+            return (0, Data(), [:])
+        }
+        var req = URLRequest(url: url, timeoutInterval: timeout)
+        req.setValue("Bearer \(SolNode.token())", forHTTPHeaderField: "Authorization")
+        var answer: (status: Int, data: Data, headers: [AnyHashable: Any]) = (0, Data(), [:])
+        let done = DispatchSemaphore(value: 0)
+        session.dataTask(with: req) { data, response, _ in
+            if let http = response as? HTTPURLResponse {
+                answer = (http.statusCode, data ?? Data(), http.allHeaderFields)
+            }
+            done.signal()
+        }.resume()
+        _ = done.wait(timeout: .now() + timeout + 2)
+        return answer
+    }
+
     /// A call to the agent of the host at `ip` (its tailnet address), relayed by the helper.
     func agent(_ method: String, _ ip: String, _ path: String, body: Any? = nil, timeout: TimeInterval = 30) -> SolReply {
         return call(method, "/peer/\(ip)/agent\(path)", body: body, timeout: timeout)
@@ -73,7 +93,10 @@ struct SolHost {
     let direct: Bool
     let relayName: String?
     let shared: Bool
+    let owner: String        // a shared PC's owner's login
     let aiControl: Bool
+    let sleepOk: Bool        // /info "sleep": 1
+    let wallpaper: String    // /info "wallpaper": its wallpaper's id, "" if none or not told
 }
 
 struct SolStatus {

@@ -31,7 +31,10 @@ git submodule update -q --init --recursive
 [ -d libs ] || python3 setup-deps.py
 git apply "$here/moonlight-ios.patch"
 mkdir -p Solinear
-cp "$here"/Solinear/* Solinear/
+cp -R "$here"/Solinear/* Solinear/
+# Solinear's app icon in place of Moonlight's
+rm -rf Limelight/Images.xcassets/AppIcon.appiconset
+cp -R "$here/AppIcon.appiconset" Limelight/Images.xcassets/
 rm -rf Solinear/Mobile.xcframework
 cp -R "$work/Mobile.xcframework" Solinear/
 ruby "$here/project.rb" "$ml"

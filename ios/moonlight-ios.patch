@@ -41,7 +41,7 @@ index 1b2cb5d..f6aeec0 100644
 +#import "SolNode.h"
 +#import "SolStream.h"
 diff --git a/Limelight/Limelight-Info.plist b/Limelight/Limelight-Info.plist
-index d3b1463..8d32578 100644
+index d3b1463..82c93d7 100644
 --- a/Limelight/Limelight-Info.plist
 +++ b/Limelight/Limelight-Info.plist
 @@ -9,7 +9,7 @@
@@ -62,3 +62,17 @@ index d3b1463..8d32578 100644
  	<key>UIApplicationSupportsIndirectInputEvents</key>
  	<true/>
  	<key>UILaunchStoryboardName</key>
+@@ -89,11 +89,13 @@
+ 	<true/>
+ 	<key>UISupportedInterfaceOrientations</key>
+ 	<array>
++		<string>UIInterfaceOrientationPortrait</string>
+ 		<string>UIInterfaceOrientationLandscapeLeft</string>
+ 		<string>UIInterfaceOrientationLandscapeRight</string>
+ 	</array>
+ 	<key>UISupportedInterfaceOrientations~ipad</key>
+ 	<array>
++		<string>UIInterfaceOrientationPortrait</string>
+ 		<string>UIInterfaceOrientationLandscapeLeft</string>
+ 		<string>UIInterfaceOrientationLandscapeRight</string>
+ 	</array>

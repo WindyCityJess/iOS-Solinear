@@ -20,6 +20,14 @@ Dir[File.join(root, 'Solinear', '*.{h,m,swift}')].sort.each do |file|
   target.add_file_references([ref]) unless file.end_with?('.h')
 end
 
+# 1b. What came over from the Android client (ios/tools/import_android.py): the icons as an asset catalog, and
+#     the fonts and strings as a folder copied into the app as it is
+catalog = group.new_file('SolAssets.xcassets')
+target.resources_build_phase.add_file_reference(catalog)
+folder = group.new_reference('SolRes')
+folder.last_known_file_type = 'folder'
+target.resources_build_phase.add_file_reference(folder)
+
 # 2. The network helper (gomobile's static framework: linked, nothing to embed)
 framework = group.new_file('Mobile.xcframework')
 target.frameworks_build_phase.add_file_reference(framework)

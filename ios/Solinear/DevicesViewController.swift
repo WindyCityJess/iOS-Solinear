@@ -2,134 +2,194 @@
 //  DevicesViewController.swift
 //  Solinear for iOS
 //
-//  The first screen: sign in, then the account's computers with Solinear hosting on. Tap one to stream it
-//  (the same steps as the Android client: android-patches/README.md).
+//  The first screen, laid out like the Android client's DevicesActivity: the kicker and "Play" heading, the
+//  account line, a glass card per computer (its wallpaper, address and name on frosted chips, pills, the red Play
+//  button), and over the page's end a status strip and the Devices / Settings tab bar.
+//  Tapping a card connects the same way as Android (android-patches/README.md).
 //
 
 import UIKit
 
-enum Sol {
-    static let bg = UIColor(red: 0x0b / 255, green: 0x0b / 255, blue: 0x0d / 255, alpha: 1)
-    static let solid = UIColor(red: 0x15 / 255, green: 0x15 / 255, blue: 0x18 / 255, alpha: 1)
-    static let ink = UIColor(red: 0xf2 / 255, green: 0xf2 / 255, blue: 0xf2 / 255, alpha: 1)
-    static let muted = UIColor(red: 0xad / 255, green: 0xad / 255, blue: 0xb2 / 255, alpha: 1)
-    static let line = UIColor(white: 1, alpha: 0.12)
-    static let red = UIColor(red: 0xff / 255, green: 0x3b / 255, blue: 0x24 / 255, alpha: 1)
-
-    static func mono(_ size: CGFloat, _ weight: UIFont.Weight = .regular) -> UIFont {
-        return UIFont.monospacedSystemFont(ofSize: size, weight: weight)
-    }
-}
-
 @objc(SolDevicesViewController)
-final class DevicesViewController: UIViewController, UITableViewDataSource, UITableViewDelegate {
-    private let titleLabel = UILabel()
-    private let accountLabel = UILabel()
-    private let statusLabel = UILabel()
-    private let signInButton = UIButton(type: .system)
-    private let menuButton = UIButton(type: .system)
-    private let table = UITableView(frame: .zero, style: .plain)
+final class DevicesViewController: UIViewController {
+    private let scroll = UIScrollView()
+    private let page = UIStackView()
+    private let header = Sol.label(Sol.s("sol_starting"), 13, Sol.muted)
+    private let signInButton = Sol.primaryButton(Sol.s("sol_sign_in"))
+    private let emptyText = Sol.label("", 13, Sol.muted)
+    private let emptyButton = Sol.outlineButton(Sol.s("sol_refresh"))
+    private let empty = UIStackView()
+    private let cards = UIStackView()
+    private let statusBar = UIView()
+    private let statusLine = Sol.label("", 13, Sol.text)
+    private let statusAct = UIButton(type: .system)
+    private let tabs = SolTabBar(selected: 0)
 
     private let work = DispatchQueue(label: "solinear.devices")
     private var timer: Timer?
     private var refreshing = false
     private var status: SolStatus?
     private var hosts: [SolHost] = []
+    private var seenHost = false
+    private var conns: [String: (direct: Bool, relay: String, ms: Int)] = [:]
+    private var pinging = Set<String>()
     private var connectId: Int?
-    private var busy: UIAlertController?
-    private var cancelled = false
+    private var working = false
+    private var cancelled = SolFlag()
+    private var shownWidth: CGFloat = 0
+
+    // the strip's braille spinner (like .spin on the desktop)
+    private static let spin = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇"]
+    private var busyText: String?
+    private var spinFrame = 0
+    private var spinTimer: Timer?
+    private var onStatusAct: (() -> Void)?
 
     // MARK: - Screen
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = Sol.bg
+        Sol.applyTheme()
+        let backdrop = SolBackdrop(frame: view.bounds)
+        backdrop.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(backdrop)
 
-        titleLabel.text = "SOLINEAR"
-        titleLabel.font = Sol.mono(20, .bold)
-        titleLabel.textColor = Sol.ink
+        // the page
+        scroll.showsVerticalScrollIndicator = false
+        scroll.alwaysBounceVertical = true
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(scroll)
+        page.axis = .vertical
+        page.alignment = .fill
+        page.translatesAutoresizingMaskIntoConstraints = false
+        scroll.addSubview(page)
 
-        accountLabel.font = Sol.mono(12)
-        accountLabel.textColor = Sol.muted
-        accountLabel.textAlignment = .right
-        accountLabel.lineBreakMode = .byTruncatingMiddle
+        let refresh = UIButton(type: .system)
+        refresh.setTitle("↻", for: .normal)
+        refresh.titleLabel?.font = Sol.sans(22)
+        refresh.tintColor = Sol.text
+        refresh.accessibilityLabel = Sol.s("sol_refresh")
+        refresh.addTarget(self, action: #selector(refreshTapped), for: .touchUpInside)
+        let top = UIStackView(arrangedSubviews: [Sol.kicker(Sol.s("sol_kicker_devices")), refresh])
+        top.axis = .horizontal
+        top.alignment = .center
+        page.addArrangedSubview(top)
+        page.addArrangedSubview(Sol.heading(Sol.s("sol_play")))
 
-        menuButton.setTitle("•••", for: .normal)
-        menuButton.titleLabel?.font = Sol.mono(18, .bold)
-        menuButton.tintColor = Sol.ink
-        menuButton.addTarget(self, action: #selector(openMenu), for: .touchUpInside)
+        header.numberOfLines = 0
+        page.setCustomSpacing(4, after: page.arrangedSubviews.last!)
+        page.addArrangedSubview(header)
+        page.setCustomSpacing(14, after: header)
 
-        statusLabel.font = UIFont.systemFont(ofSize: 15)
-        statusLabel.textColor = Sol.muted
-        statusLabel.numberOfLines = 0
-        statusLabel.textAlignment = .center
-        statusLabel.text = "Starting…"
-
-        signInButton.setTitle("Sign in with Tailscale", for: .normal)
-        signInButton.titleLabel?.font = UIFont.systemFont(ofSize: 16, weight: .semibold)
-        signInButton.setTitleColor(Sol.bg, for: .normal)
-        signInButton.backgroundColor = Sol.ink
-        signInButton.layer.cornerRadius = 10
-        signInButton.contentEdgeInsets = UIEdgeInsets(top: 12, left: 22, bottom: 12, right: 22)
         signInButton.isHidden = true
         signInButton.addTarget(self, action: #selector(signIn), for: .touchUpInside)
+        let signInRow = UIStackView(arrangedSubviews: [signInButton, UIView()])
+        signInRow.axis = .horizontal
+        page.addArrangedSubview(signInRow)
 
-        table.dataSource = self
-        table.delegate = self
-        table.backgroundColor = .clear
-        table.separatorColor = Sol.line
-        table.rowHeight = 68
-        table.tableFooterView = UIView()
-        table.register(UITableViewCell.self, forCellReuseIdentifier: "host")
-        let pull = UIRefreshControl()
-        pull.tintColor = Sol.muted
-        pull.addTarget(self, action: #selector(pulled), for: .valueChanged)
-        table.refreshControl = pull
+        emptyText.numberOfLines = 0
+        emptyButton.addTarget(self, action: #selector(emptyTapped), for: .touchUpInside)
+        let emptyRow = UIStackView(arrangedSubviews: [emptyButton, UIView()])
+        emptyRow.axis = .horizontal
+        empty.axis = .vertical
+        empty.spacing = 12
+        empty.addArrangedSubview(emptyText)
+        empty.addArrangedSubview(emptyRow)
+        empty.isHidden = true
+        page.setCustomSpacing(14, after: signInRow)
+        page.addArrangedSubview(empty)
 
-        let header = UIStackView(arrangedSubviews: [titleLabel, accountLabel, menuButton])
-        header.axis = .horizontal
-        header.spacing = 12
-        header.alignment = .center
-        titleLabel.setContentHuggingPriority(.required, for: .horizontal)
-        menuButton.setContentHuggingPriority(.required, for: .horizontal)
+        cards.axis = .vertical
+        cards.spacing = 12
+        page.addArrangedSubview(cards)
 
-        let middle = UIStackView(arrangedSubviews: [statusLabel, signInButton])
-        middle.axis = .vertical
-        middle.spacing = 18
-        middle.alignment = .center
+        // the status strip and the tab bar stay put over the page's end
+        statusBar.backgroundColor = Sol.surface
+        statusBar.layer.cornerRadius = 14
+        statusBar.layer.borderWidth = 1
+        statusBar.isHidden = true
+        statusLine.numberOfLines = 0
+        statusAct.titleLabel?.font = Sol.bold(13)
+        statusAct.tintColor = Sol.text
+        statusAct.addTarget(self, action: #selector(statusActTapped), for: .touchUpInside)
+        statusAct.setContentHuggingPriority(.required, for: .horizontal)
+        statusAct.setContentCompressionResistancePriority(.required, for: .horizontal)
+        let statusRow = UIStackView(arrangedSubviews: [statusLine, statusAct])
+        statusRow.axis = .horizontal
+        statusRow.alignment = .center
+        statusRow.spacing = 8
+        statusRow.translatesAutoresizingMaskIntoConstraints = false
+        statusBar.addSubview(statusRow)
+        statusBar.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(statusBarTapped)))
 
-        for v in [header, table, middle] as [UIView] {
-            v.translatesAutoresizingMaskIntoConstraints = false
-            view.addSubview(v)
+        tabs.onPick = { [weak self] index in
+            if index == 1 {
+                self?.navigationController?.pushViewController(SolSettingsViewController(), animated: false) // a tab, not a new page: no slide
+            }
         }
+        let dock = UIStackView(arrangedSubviews: [statusBar, tabs])
+        dock.axis = .vertical
+        dock.spacing = 8
+        dock.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(dock)
+
         let safe = view.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
-            header.topAnchor.constraint(equalTo: safe.topAnchor, constant: 14),
-            header.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 20),
-            header.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -20),
-            table.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 12),
-            table.leadingAnchor.constraint(equalTo: safe.leadingAnchor),
-            table.trailingAnchor.constraint(equalTo: safe.trailingAnchor),
-            table.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            middle.centerXAnchor.constraint(equalTo: safe.centerXAnchor),
-            middle.centerYAnchor.constraint(equalTo: safe.centerYAnchor),
-            middle.leadingAnchor.constraint(greaterThanOrEqualTo: safe.leadingAnchor, constant: 28),
-            middle.trailingAnchor.constraint(lessThanOrEqualTo: safe.trailingAnchor, constant: -28),
+            scroll.topAnchor.constraint(equalTo: safe.topAnchor),
+            scroll.leadingAnchor.constraint(equalTo: safe.leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: safe.trailingAnchor),
+            scroll.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            page.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 16),
+            page.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor, constant: 16),
+            page.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor, constant: -16),
+            page.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -150), // the strip and the tab bar float over the end
+            page.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -32),
+            refresh.widthAnchor.constraint(equalToConstant: 44),
+            refresh.heightAnchor.constraint(equalToConstant: 44),
+            emptyButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 48),
+            statusRow.topAnchor.constraint(equalTo: statusBar.topAnchor, constant: 10),
+            statusRow.bottomAnchor.constraint(equalTo: statusBar.bottomAnchor, constant: -10),
+            statusRow.leadingAnchor.constraint(equalTo: statusBar.leadingAnchor, constant: 14),
+            statusRow.trailingAnchor.constraint(equalTo: statusBar.trailingAnchor, constant: -12),
+            statusAct.heightAnchor.constraint(greaterThanOrEqualToConstant: 28),
+            dock.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 14),
+            dock.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -14),
+            dock.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -14),
         ])
 
         NotificationCenter.default.addObserver(self, selector: #selector(cameBack), name: UIApplication.didBecomeActiveNotification, object: nil)
+        paintBorders()
+    }
+
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+        super.traitCollectionDidChange(previous)
+        paintBorders()
+    }
+
+    private func paintBorders() {
+        statusBar.layer.borderColor = Sol.line.resolvedColor(with: traitCollection).cgColor
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        // as many columns as fit: lay the cards out again when the width changes (turning, split view)
+        if abs(view.bounds.width - shownWidth) > 1 {
+            shownWidth = view.bounds.width
+            render()
+        }
     }
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         navigationController?.setNavigationBarHidden(true, animated: animated)
+        tabs.select(0)
     }
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         UIApplication.shared.isIdleTimerDisabled = false
-        // Back from a stream (or the first time): stop forwarding to the last host
-        if let id = connectId {
+        // Back from a stream: stop forwarding to that host
+        if let id = connectId, !working {
             connectId = nil
             work.async { _ = SolNet.shared.call("POST", "/disconnect", body: ["id": id]) }
         }
@@ -145,14 +205,29 @@ final class DevicesViewController: UIViewController, UITableViewDataSource, UITa
     }
 
     @objc private func cameBack() {
-        // e.g. back from the browser after signing in
         if view.window != nil {
-            refresh()
+            refresh() // e.g. back from the browser after signing in
         }
     }
 
-    @objc private func pulled() {
+    @objc private func refreshTapped() {
+        if working {
+            return
+        }
+        header.text = Sol.s("sol_refreshing")
         refresh()
+    }
+
+    @objc private func emptyTapped() {
+        if seenHost {
+            refreshTapped()
+        } else {
+            // "Send download link": the share sheet with where to get Solinear for the PC or Mac
+            let sheet = UIActivityViewController(activityItems: ["https://github.com/v7ren/solinear/releases/latest"], applicationActivities: nil)
+            sheet.popoverPresentationController?.sourceView = emptyButton
+            sheet.popoverPresentationController?.sourceRect = emptyButton.bounds
+            present(sheet, animated: true)
+        }
     }
 
     // MARK: - The account and its computers
@@ -163,13 +238,10 @@ final class DevicesViewController: UIViewController, UITableViewDataSource, UITa
         }
         refreshing = true
         work.async {
-            var note: String?
-            if let problem = SolNet.shared.start() {
-                note = "The network part of Solinear did not start: \(problem)"
-            }
+            let failed = SolNet.shared.start() != nil
             var status: SolStatus?
             var hosts: [SolHost] = []
-            if note == nil {
+            if !failed {
                 let reply = SolNet.shared.call("GET", "/status", timeout: 6)
                 if reply.ok {
                     let s = SolStatus(reply)
@@ -177,20 +249,33 @@ final class DevicesViewController: UIViewController, UITableViewDataSource, UITa
                     if s.state == "Running" {
                         hosts = self.findHosts(s)
                     }
-                } else {
-                    note = "Starting…"
                 }
             }
             DispatchQueue.main.async {
                 self.refreshing = false
+                let changed = self.signature(hosts) != self.signature(self.hosts) || self.status?.state != status?.state
                 self.status = status
                 self.hosts = hosts
-                self.show(note: note)
+                if !hosts.isEmpty {
+                    self.seenHost = true
+                }
+                self.show(netFailed: failed)
+                if changed {
+                    self.render()
+                }
+                for host in hosts {
+                    self.ping(host)
+                    self.fetchWallpaper(host)
+                }
             }
         }
     }
 
-    /// The online computers whose Solinear agent answers: the ones that can be streamed.
+    private func signature(_ hosts: [SolHost]) -> String {
+        return hosts.map { "\($0.ip)|\($0.name)|\($0.os)|\($0.shared)|\($0.wallpaper)" }.joined(separator: ";")
+    }
+
+    /// The online computers whose Solinear agent answers: the ones that can be streamed. Your own first, then shared ones.
     private func findHosts(_ status: SolStatus) -> [SolHost] {
         let online = status.peers.filter { ($0["online"] as? Bool) == true && ($0["ip"] as? String)?.isEmpty == false }
         var found = [SolHost?](repeating: nil, count: online.count)
@@ -202,39 +287,43 @@ final class DevicesViewController: UIViewController, UITableViewDataSource, UITa
             guard info.ok, info.dict["solinear"] != nil else {
                 return
             }
-            let host = SolHost(name: info.dict["name"] as? String ?? peer["name"] as? String ?? ip,
+            let d = info.dict
+            let host = SolHost(name: d["name"] as? String ?? peer["name"] as? String ?? ip,
                                ip: ip,
-                               os: info.dict["os"] as? String ?? "windows",
+                               os: d["os"] as? String ?? peer["os"] as? String ?? "",
                                direct: peer["direct"] as? Bool ?? false,
                                relayName: peer["relay_name"] as? String,
                                shared: peer["shared"] as? Bool ?? false,
-                               aiControl: info.dict["ai_control"] as? Bool ?? false)
+                               owner: peer["owner"] as? String ?? "",
+                               aiControl: d["ai_control"] as? Bool ?? false,
+                               sleepOk: (d["sleep"] as? Int ?? 0) == 1,
+                               wallpaper: d["wallpaper"] as? String ?? "")
             lock.lock()
             found[i] = host
             lock.unlock()
         }
-        return found.compactMap { $0 }
+        let all = found.compactMap { $0 }
+        return all.filter { !$0.shared } + all.filter { $0.shared }
     }
 
-    private func show(note: String?) {
-        table.refreshControl?.endRefreshing()
-        table.reloadData()
-        accountLabel.text = status?.login ?? ""
-
+    private func show(netFailed: Bool) {
         let state = status?.state ?? "Starting"
         signInButton.isHidden = state != "NeedsLogin"
-        if let note = note {
-            statusLabel.text = note
+        if netFailed {
+            header.text = Sol.s("sol_net_fail")
         } else if state == "NeedsLogin" {
-            statusLabel.text = "Sign in once and every computer on your account shows up here."
+            header.text = Sol.s("sol_sign_in_to_see")
         } else if state != "Running" {
-            statusLabel.text = "Starting…"
-        } else if hosts.isEmpty {
-            statusLabel.text = "No computer to stream yet.\nOn the PC or Mac, open Solinear → This PC and turn on “Let my other devices stream this PC”."
+            header.text = Sol.s("sol_starting")
         } else {
-            statusLabel.text = ""
+            header.text = Sol.s("sol_signed_in_as", status?.login ?? "")
         }
-        statusLabel.isHidden = statusLabel.text?.isEmpty ?? true
+        let none = state == "Running" && hosts.isEmpty
+        empty.isHidden = !none
+        if none {
+            emptyText.text = Sol.s(seenHost ? "sol_empty_off" : "sol_empty_new")
+            emptyButton.setTitle(Sol.s(seenHost ? "sol_refresh" : "sol_send_link"), for: .normal)
+        }
     }
 
     @objc private func signIn() {
@@ -249,199 +338,484 @@ final class DevicesViewController: UIViewController, UITableViewDataSource, UITa
                 } else if reply.ok {
                     self.refresh() // already signed in
                 } else {
-                    self.tell("Couldn't start signing in", reply.error ?? "Check the internet connection and try again.")
+                    self.showResult(Sol.s("sol_signin_fail"))
                 }
             }
         }
     }
 
-    @objc private func openMenu() {
-        let sheet = UIAlertController(title: nil, message: status?.login, preferredStyle: .actionSheet)
-        sheet.addAction(UIAlertAction(title: "Refresh", style: .default) { _ in self.refresh() })
-        sheet.addAction(UIAlertAction(title: "Moonlight PCs (advanced)", style: .default) { _ in self.openMoonlight() })
-        if status?.state == "Running" {
-            sheet.addAction(UIAlertAction(title: "Sign out", style: .destructive) { _ in
-                self.work.async {
-                    _ = SolNet.shared.call("POST", "/logout", body: [:], timeout: 15)
-                    DispatchQueue.main.async { self.refresh() }
-                }
-            })
-        }
-        sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        sheet.popoverPresentationController?.sourceView = menuButton
-        sheet.popoverPresentationController?.sourceRect = menuButton.bounds
-        present(sheet, animated: true)
-    }
+    // MARK: - Connection line and wallpapers
 
-    /// Moonlight's own PC list (PCs added by address, its settings), as upstream shows it.
-    private func openMoonlight() {
-        let name = Bundle.main.object(forInfoDictionaryKey: "UIMainStoryboardFile") as? String ?? "iPhone"
-        guard let moonlight = UIStoryboard(name: name, bundle: nil).instantiateInitialViewController() else {
+    /// One /ping per online host per refresh, off the refresh queue; the card shows the answer when it lands.
+    private func ping(_ host: SolHost) {
+        if pinging.contains(host.ip) {
             return
         }
-        moonlight.modalPresentationStyle = .fullScreen
-        present(moonlight, animated: true)
+        pinging.insert(host.ip)
+        DispatchQueue.global(qos: .utility).async {
+            let r = SolNet.shared.call("GET", "/ping?ip=\(host.ip)", timeout: 7)
+            DispatchQueue.main.async {
+                self.pinging.remove(host.ip)
+                guard r.ok, let ms = r.dict["ms"] as? Double else {
+                    return
+                }
+                let new = (direct: r.dict["direct"] as? Bool ?? false, relay: r.dict["relay_name"] as? String ?? "", ms: Int(ms.rounded()))
+                let old = self.conns[host.ip]
+                self.conns[host.ip] = new
+                if old == nil || old!.direct != new.direct || old!.relay != new.relay || abs(old!.ms - new.ms) >= 5 {
+                    self.render()
+                }
+            }
+        }
     }
 
-    // MARK: - Table
-
-    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        return hosts.count
+    /// "Direct · 14 ms" / "Relayed through Hong Kong · 180 ms"; nil while the path is unknown.
+    private func connLine(_ host: SolHost) -> String? {
+        let c = conns[host.ip]
+        let direct = c?.direct ?? host.direct
+        let relay = (c?.relay.isEmpty == false ? c!.relay : host.relayName) ?? ""
+        let path: String? = direct ? Sol.s("sol_direct") : !relay.isEmpty ? Sol.s("sol_relayed_via", relay) : c != nil ? Sol.s("sol_relayed") : nil
+        if let path = path, let c = c {
+            return path + " · " + Sol.s("sol_ms", c.ms)
+        }
+        return path
     }
 
-    func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        let cell = UITableViewCell(style: .subtitle, reuseIdentifier: "host")
-        let host = hosts[indexPath.row]
-        cell.backgroundColor = .clear
-        cell.selectionStyle = .gray
-        cell.textLabel?.text = host.name
-        cell.textLabel?.font = UIFont.systemFont(ofSize: 18, weight: .semibold)
-        cell.textLabel?.textColor = Sol.ink
-        var line = host.os == "mac" ? "Mac" : "Windows PC"
+    private func subtitle(_ host: SolHost) -> String? {
         if host.shared {
-            line += " · Shared with you"
+            let by = Sol.s("sol_shared_by", host.owner)
+            return connLine(host).map { by + " · " + $0 } ?? by
         }
-        if host.direct {
-            line += " · Direct"
-        } else if let relay = host.relayName, !relay.isEmpty {
-            line += " · Relayed through \(relay)"
+        return connLine(host)
+    }
+
+    /// A PC's own wallpaper (never a shared PC's) is fetched when its id changes and kept, like the Android client's Wallpapers.
+    private func fetchWallpaper(_ host: SolHost) {
+        if host.shared || host.wallpaper.isEmpty || SolWallpapers.id(host.ip) == host.wallpaper || SolWallpapers.busy.contains(host.ip) {
+            return
         }
-        cell.detailTextLabel?.text = line
-        cell.detailTextLabel?.font = Sol.mono(12)
-        cell.detailTextLabel?.textColor = Sol.muted
+        SolWallpapers.busy.insert(host.ip)
+        DispatchQueue.global(qos: .utility).async {
+            let r = SolNet.shared.raw("/peer/\(host.ip)/agent/wallpaper", timeout: 15)
+            DispatchQueue.main.async {
+                SolWallpapers.busy.remove(host.ip)
+                if r.status == 200, UIImage(data: r.data) != nil {
+                    SolWallpapers.save(host.ip, id: host.wallpaper, jpeg: r.data)
+                    self.render()
+                }
+            }
+        }
+    }
+
+    // MARK: - Cards
+
+    /// The cards: as many columns as fit (one on a phone held upright).
+    private func render() {
+        cards.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        let width = view.bounds.width
+        let cols = max(1, Int(width / 340))
+        var row: UIStackView?
+        var inRow = 0
+        var sharedHeaderShown = false
+        func closeRow() {
+            // a last row that is not full keeps its cards at column width
+            if let row = row {
+                for _ in inRow..<cols {
+                    row.addArrangedSubview(UIView())
+                }
+            }
+            row = nil
+            inRow = 0
+        }
+        for (i, host) in hosts.enumerated() {
+            if host.shared && !sharedHeaderShown {
+                sharedHeaderShown = true
+                closeRow()
+                let title = Sol.label(Sol.s("sol_shared_with_you"), 16, Sol.text, bold: true)
+                let holder = UIView()
+                title.translatesAutoresizingMaskIntoConstraints = false
+                holder.addSubview(title)
+                NSLayoutConstraint.activate([
+                    title.topAnchor.constraint(equalTo: holder.topAnchor, constant: 12),
+                    title.bottomAnchor.constraint(equalTo: holder.bottomAnchor),
+                    title.leadingAnchor.constraint(equalTo: holder.leadingAnchor, constant: 4),
+                    title.trailingAnchor.constraint(equalTo: holder.trailingAnchor),
+                ])
+                cards.addArrangedSubview(holder)
+            }
+            if row == nil || inRow == cols {
+                closeRow()
+                let r = UIStackView()
+                r.axis = .horizontal
+                r.spacing = 12
+                r.distribution = .fillEqually
+                r.alignment = .top
+                cards.addArrangedSubview(r)
+                row = r
+            }
+            row?.addArrangedSubview(card(host, index: i))
+            inRow += 1
+        }
+        closeRow()
+    }
+
+    private func card(_ host: SolHost, index: Int) -> UIView {
+        let card = SolGlass(radius: 18)
+        let col = UIStackView()
+        col.axis = .vertical
+        col.spacing = 8
+        col.translatesAutoresizingMaskIntoConstraints = false
+        card.content.addSubview(col)
+        NSLayoutConstraint.activate([
+            col.topAnchor.constraint(equalTo: card.topAnchor, constant: 10),
+            col.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -10),
+            col.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 10),
+            col.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -10),
+        ])
+        col.addArrangedSubview(screen(host))
+
+        let name = Sol.label(host.name, 16, Sol.text, bold: true)
+        name.lineBreakMode = .byTruncatingTail
+        let pills = UIStackView()
+        pills.axis = .horizontal
+        pills.spacing = 6
+        let os = host.os.lowercased()
+        let osTag = os.hasPrefix("win") ? "Windows" : (os.hasPrefix("mac") || os.hasPrefix("darwin")) ? "Mac" : host.os
+        if !osTag.isEmpty {
+            let p = Sol.tag(osTag)
+            p.setContentCompressionResistancePriority(.required, for: .horizontal)
+            pills.addArrangedSubview(p)
+        }
+        if let sub = subtitle(host) {
+            // the green dot: this PC answers
+            let p = Sol.tag("")
+            let text = NSMutableAttributedString(string: "● ", attributes: [.foregroundColor: Sol.green])
+            text.append(NSAttributedString(string: sub))
+            p.label.attributedText = text
+            pills.addArrangedSubview(p)
+        }
+        pills.addArrangedSubview(UIView())
+        let words = UIStackView(arrangedSubviews: [name, pills])
+        words.axis = .vertical
+        words.spacing = 4
 
         let more = UIButton(type: .system)
-        more.setTitle("•••", for: .normal)
-        more.titleLabel?.font = Sol.mono(16, .bold)
+        more.setTitle("⋮", for: .normal)
+        more.titleLabel?.font = Sol.sans(20)
         more.tintColor = Sol.muted
-        more.frame = CGRect(x: 0, y: 0, width: 52, height: 44)
-        more.tag = indexPath.row
-        more.addTarget(self, action: #selector(hostMenu(_:)), for: .touchUpInside)
-        cell.accessoryView = more
-        return cell
-    }
+        more.accessibilityLabel = Sol.s("sol_more")
+        more.tag = index
+        more.addTarget(self, action: #selector(moreTapped(_:)), for: .touchUpInside)
 
-    func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
-        tableView.deselectRow(at: indexPath, animated: true)
-        play(hosts[indexPath.row])
-    }
+        let play = SolPlayButton()
+        play.accessibilityLabel = Sol.s("sol_play_pc", host.name)
+        play.tag = index
+        play.addTarget(self, action: #selector(playTapped(_:)), for: .touchUpInside)
 
-    @objc private func hostMenu(_ sender: UIButton) {
-        guard sender.tag < hosts.count else {
-            return
+        let row = UIStackView(arrangedSubviews: [words, more, play])
+        row.axis = .horizontal
+        row.alignment = .center
+        row.isLayoutMarginsRelativeArrangement = true
+        row.layoutMargins = UIEdgeInsets(top: 0, left: 4, bottom: 0, right: 0)
+        NSLayoutConstraint.activate([
+            more.widthAnchor.constraint(equalToConstant: 44),
+            more.heightAnchor.constraint(equalToConstant: 48),
+            play.widthAnchor.constraint(equalToConstant: 44),
+            play.heightAnchor.constraint(equalToConstant: 44),
+        ])
+        col.addArrangedSubview(row)
+
+        let tap = UITapGestureRecognizer(target: self, action: #selector(cardTapped(_:)))
+        card.tag = index
+        card.addGestureRecognizer(tap)
+        if !host.shared {
+            card.addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(cardHeld(_:))))
         }
-        let host = hosts[sender.tag]
+        return card
+    }
+
+    /// The card's picture: the PC's own wallpaper (never a shared PC's), else plain glass; its address and name on frosted chips.
+    private func screen(_ host: SolHost) -> UIView {
+        let s = UIView()
+        s.layer.cornerRadius = 11
+        s.layer.masksToBounds = true
+        s.heightAnchor.constraint(equalTo: s.widthAnchor, multiplier: 9.0 / 16.0).isActive = true
+        let picture = host.shared ? nil : SolWallpapers.image(host.ip)
+        if let picture = picture {
+            let img = UIImageView(image: picture)
+            img.contentMode = .scaleAspectFill
+            img.frame = s.bounds
+            img.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            s.addSubview(img)
+        } else {
+            s.backgroundColor = Sol.pressed
+            s.layer.borderWidth = 1
+            s.layer.borderColor = Sol.line.resolvedColor(with: traitCollection).cgColor
+        }
+        let ip = chip(host.ip, 12, onPicture: picture != nil)
+        let name = chip(host.name, 13, onPicture: picture != nil)
+        for c in [ip, name] {
+            c.translatesAutoresizingMaskIntoConstraints = false
+            s.addSubview(c)
+        }
+        NSLayoutConstraint.activate([
+            ip.topAnchor.constraint(equalTo: s.topAnchor, constant: 8),
+            ip.leadingAnchor.constraint(equalTo: s.leadingAnchor, constant: 8),
+            ip.trailingAnchor.constraint(lessThanOrEqualTo: s.trailingAnchor, constant: -8),
+            name.bottomAnchor.constraint(equalTo: s.bottomAnchor, constant: -8),
+            name.trailingAnchor.constraint(equalTo: s.trailingAnchor, constant: -8),
+            name.leadingAnchor.constraint(greaterThanOrEqualTo: s.leadingAnchor, constant: 8),
+        ])
+        return s
+    }
+
+    private func chip(_ text: String, _ size: CGFloat, onPicture: Bool) -> UIView {
+        let t = UILabel()
+        t.text = text
+        t.font = Sol.dots(size)
+        t.textColor = onPicture ? .white : Sol.muted
+        t.lineBreakMode = .byTruncatingTail
+        t.translatesAutoresizingMaskIntoConstraints = false
+        let holder: UIView
+        let inside: UIView
+        if onPicture {
+            // frosted: blurs the wallpaper under it
+            let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterialDark))
+            blur.layer.cornerRadius = 6
+            blur.layer.masksToBounds = true
+            blur.layer.borderWidth = 1
+            blur.layer.borderColor = UIColor(hex: 0x33FFFFFF).cgColor
+            holder = blur
+            inside = blur.contentView
+        } else {
+            holder = UIView()
+            inside = holder
+        }
+        inside.addSubview(t)
+        NSLayoutConstraint.activate([
+            t.topAnchor.constraint(equalTo: inside.topAnchor, constant: 1),
+            t.bottomAnchor.constraint(equalTo: inside.bottomAnchor, constant: -2),
+            t.leadingAnchor.constraint(equalTo: inside.leadingAnchor, constant: 8),
+            t.trailingAnchor.constraint(equalTo: inside.trailingAnchor, constant: -8),
+        ])
+        return holder
+    }
+
+    @objc private func cardTapped(_ g: UITapGestureRecognizer) {
+        if let i = g.view?.tag, i < hosts.count {
+            connect(hosts[i])
+        }
+    }
+
+    @objc private func cardHeld(_ g: UILongPressGestureRecognizer) {
+        if g.state == .began, let v = g.view, v.tag < hosts.count {
+            menu(hosts[v.tag], from: v)
+        }
+    }
+
+    @objc private func playTapped(_ sender: UIControl) {
+        if sender.tag < hosts.count {
+            connect(hosts[sender.tag])
+        }
+    }
+
+    @objc private func moreTapped(_ sender: UIButton) {
+        if sender.tag < hosts.count {
+            menu(hosts[sender.tag], from: sender)
+        }
+    }
+
+    // MARK: - A computer's menu
+
+    private func menu(_ host: SolHost, from source: UIView) {
         let sheet = UIAlertController(title: host.name, message: nil, preferredStyle: .actionSheet)
-        sheet.addAction(UIAlertAction(title: "Play", style: .default) { _ in self.play(host) })
         if !host.shared {
             sheet.addAction(UIAlertAction(title: "Terminal", style: .default) { _ in
                 self.navigationController?.pushViewController(TerminalViewController(host: host), animated: true)
             })
-            sheet.addAction(UIAlertAction(title: "Lock", style: .default) { _ in self.action(host, "lock") })
-            sheet.addAction(UIAlertAction(title: "Sleep", style: .default) { _ in self.action(host, "sleep") })
-            sheet.addAction(UIAlertAction(title: "Pair again", style: .default) { _ in
-                SolStream.forgetHostKey(host.ip)
-                self.play(host)
+            sheet.addAction(UIAlertAction(title: Sol.s("sol_restart"), style: .default) { _ in
+                self.confirm(Sol.s("sol_confirm_restart", host.name)) { self.hostAction(host, "restart") }
             })
+            sheet.addAction(UIAlertAction(title: Sol.s("sol_shut_down"), style: .default) { _ in
+                self.confirm(Sol.s("sol_confirm_shutdown", host.name)) { self.hostAction(host, "shutdown") }
+            })
+            if host.sleepOk {
+                sheet.addAction(UIAlertAction(title: Sol.s("sol_sleep"), style: .default) { _ in
+                    self.confirm(Sol.s("sol_confirm_sleep", host.name)) { self.hostAction(host, "sleep") }
+                })
+            }
         }
-        sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        sheet.popoverPresentationController?.sourceView = sender
-        sheet.popoverPresentationController?.sourceRect = sender.bounds
+        sheet.addAction(UIAlertAction(title: "Pair again", style: .default) { _ in
+            SolStream.forgetHostKey(host.ip)
+            self.connect(host)
+        })
+        sheet.addAction(UIAlertAction(title: Sol.s("sol_cancel"), style: .cancel))
+        sheet.popoverPresentationController?.sourceView = source
+        sheet.popoverPresentationController?.sourceRect = source.bounds
         present(sheet, animated: true)
     }
 
-    private func action(_ host: SolHost, _ name: String) {
+    private func confirm(_ message: String, _ yes: @escaping () -> Void) {
+        let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: Sol.s("sol_yes"), style: .default) { _ in yes() })
+        alert.addAction(UIAlertAction(title: Sol.s("sol_cancel"), style: .cancel))
+        present(alert, animated: true)
+    }
+
+    private func hostAction(_ host: SolHost, _ name: String) {
         work.async {
             let reply = SolNet.shared.agent("POST", host.ip, "/action", body: ["action": name])
             if !reply.ok {
                 DispatchQueue.main.async {
-                    self.tell("\(host.name) didn't do that", reply.error ?? "It did not answer.")
+                    self.showResult(reply.error ?? Sol.s("sol_not_answering", host.name))
                 }
             }
         }
     }
 
-    // MARK: - Play
+    // MARK: - Status strip
 
-    private func play(_ host: SolHost) {
-        if busy != nil {
+    /// In-page status strip with a braille spinner; nil hides it.
+    private func setBusy(_ s: String?) {
+        busyText = s
+        onStatusAct = nil
+        statusAct.isHidden = true
+        statusBar.isHidden = s == nil
+        spinTimer?.invalidate()
+        spinTimer = nil
+        guard let s = s else {
             return
         }
-        cancelled = false
-        let alert = UIAlertController(title: host.name, message: "Connecting…", preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in
-            self.cancelled = true
-            self.busy = nil
-        })
-        busy = alert
-        present(alert, animated: true)
+        statusLine.text = DevicesViewController.spin[spinFrame] + "  " + s
+        spinTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
+            guard let self = self, let text = self.busyText else {
+                return
+            }
+            self.spinFrame = (self.spinFrame + 1) % DevicesViewController.spin.count
+            self.statusLine.text = DevicesViewController.spin[self.spinFrame] + "  " + text
+        }
+    }
+
+    /// Cancel on the strip: unlocks the list at once; the worker finds the flag set and drops its result.
+    private func showCancel(_ flag: SolFlag) {
+        statusAct.setTitle(Sol.s("sol_cancel"), for: .normal)
+        statusAct.isHidden = false
+        onStatusAct = { [weak self] in
+            flag.set()
+            self?.working = false
+            self?.setBusy(nil)
+            self?.dropConnection()
+        }
+    }
+
+    /// A result that stays on the strip until tapped.
+    private func showResult(_ s: String) {
+        setBusy(nil)
+        statusLine.text = s
+        statusAct.setTitle("✕", for: .normal)
+        statusAct.isHidden = false
+        onStatusAct = { [weak self] in self?.setBusy(nil) }
+        statusBar.isHidden = false
+        UIAccessibility.post(notification: .announcement, argument: s)
+    }
+
+    @objc private func statusActTapped() {
+        onStatusAct?()
+    }
+
+    @objc private func statusBarTapped() {
+        if busyText == nil {
+            setBusy(nil) // a result: tap anywhere on it to close
+        }
+    }
+
+    // MARK: - Connect, pair, stream
+
+    private func dropConnection() {
+        if let id = connectId {
+            connectId = nil
+            work.async { _ = SolNet.shared.call("POST", "/disconnect", body: ["id": id]) }
+        }
+    }
+
+    private func connect(_ host: SolHost) {
+        if working {
+            return
+        }
+        working = true
+        let flag = SolFlag()
+        cancelled = flag
+        setBusy(Sol.s("sol_connecting", host.name))
+        showCancel(flag)
         let window = view.window
 
         DispatchQueue.global(qos: .userInitiated).async {
-            let failure = self.connect(host, window: window)
+            let failure = self.run(host, window: window, flag: flag)
             DispatchQueue.main.async {
-                guard let failure = failure else {
-                    return // the stream screen is up
+                if flag.isSet {
+                    return // cancelled: the strip is already clear
                 }
-                let id = self.connectId
-                self.connectId = nil
-                self.work.async {
-                    if let id = id {
-                        _ = SolNet.shared.call("POST", "/disconnect", body: ["id": id])
-                    }
-                }
-                if self.cancelled {
-                    return
-                }
-                self.busy = nil
-                alert.dismiss(animated: true) {
-                    self.tell("Couldn't connect to \(host.name)", failure)
+                self.working = false
+                if let failure = failure {
+                    self.dropConnection()
+                    self.showResult(failure)
+                } else {
+                    self.setBusy(nil)
                 }
             }
         }
     }
 
-    private func step(_ text: String) {
+    private func step(_ text: String, _ flag: SolFlag) {
         DispatchQueue.main.async {
-            self.busy?.message = text
+            if !flag.isSet {
+                self.setBusy(text)
+                self.showCancel(flag)
+            }
         }
     }
 
     /// Runs off the main thread. nil = the stream screen was pushed; else what went wrong, in plain words.
-    private func connect(_ host: SolHost, window: UIWindow?) -> String? {
+    private func run(_ host: SolHost, window: UIWindow?, flag: SolFlag) -> String? {
         let net = SolNet.shared
         let device = UIDevice.current.name
+        let prefs = UserDefaults.standard
 
         // 1. The host's streaming ports appear on [::1]
         let forward = net.call("POST", "/connect", body: ["ip": host.ip], timeout: 15)
         guard forward.ok else {
-            return forward.error ?? "The network part of Solinear is not ready yet."
+            return Sol.s("sol_connect_fail", host.name)
         }
         let id = forward.dict["id"] as? Int
         DispatchQueue.main.sync { self.connectId = id }
 
-        // 2. Tell the host who is coming (a guest's first call asks the owner: wait for the answer)
-        let session = net.agent("POST", host.ip, "/session", body: ["client": device], timeout: 75)
-        if session.status == 403 {
-            return session.error ?? "That computer belongs to a different account."
+        // 2. Tell the host who is coming and the privacy picks from Settings (a guest's first call asks the owner)
+        if host.shared {
+            step(Sol.s("sol_ask_owner"), flag)
         }
-        if cancelled { return "Cancelled." }
+        let session = net.agent("POST", host.ip, "/session",
+                                body: ["client": device, "blackout": prefs.bool(forKey: "sol.privacy_blackout"), "lock": prefs.bool(forKey: "sol.privacy_lock")],
+                                timeout: 75)
+        if session.status == 403 {
+            return host.shared ? Sol.s("sol_owner_denied") : Sol.s("sol_other_account")
+        }
+        if flag.isSet { return "" }
 
         let stream = SolStream(hostKey: host.ip)
         guard stream.wait(forServer: 25) else {
-            return "Its streaming part is not answering. Is “Let my other devices stream this PC” on, and Solinear open there?"
+            return Sol.s("sol_not_answering", host.name)
         }
-        if cancelled { return "Cancelled." }
+        if flag.isSet { return "" }
 
         // 3. Pair if needed: Moonlight makes up a PIN, the host's agent types it in on the host
-        var state = stream.pairState()
+        let state = stream.pairState()
         if state == .unreachable {
-            return "Its streaming part stopped answering."
+            return Sol.s("sol_not_answering", host.name)
         }
         if state == .unpaired {
-            step("Pairing…")
+            step(Sol.s("sol_pairing"), flag)
             let stop = SolFlag()
-            var refused: String?
+            let refused = SolFlag()
             let problem = stream.pair { pin in
                 DispatchQueue.global(qos: .userInitiated).async {
                     // the server rejects the PIN until Moonlight's request is waiting: keep offering it
@@ -450,7 +824,7 @@ final class DevicesViewController: UIViewController, UITableViewDataSource, UITa
                         Thread.sleep(forTimeInterval: 0.5)
                         let r = net.agent("POST", host.ip, "/pair", body: ["pin": pin, "name": device], timeout: 10)
                         if r.status == 403 {
-                            refused = r.error ?? "That computer belongs to a different account."
+                            refused.set()
                             return
                         }
                         if r.ok && (r.dict["status"] as? Bool) == true {
@@ -460,59 +834,109 @@ final class DevicesViewController: UIViewController, UITableViewDataSource, UITa
                 }
             }
             stop.set()
-            if let problem = problem {
+            if problem != nil {
                 // don't leave a request that blocks the next try
                 _ = net.agent("POST", host.ip, "/cancel", body: [:], timeout: 30)
-                return refused ?? "Couldn't pair with that computer: \(problem)"
+                return refused.isSet ? Sol.s("sol_other_account") : Sol.s("sol_pair_failed", host.name)
             }
-            state = .paired
         }
-        if cancelled { return "Cancelled." }
+        if flag.isSet { return "" }
 
         // 4. Apple keyboard on this side: Cmd+C copies on a Windows host (keys.rs, as the Mac client does).
         //    The host may restart its streaming server to apply it.
         if !host.shared {
+            step(Sol.s("sol_granting"), flag)
             let keys = net.agent("POST", host.ip, "/keys", body: ["client_os": "mac"], timeout: 30)
             if (keys.dict["restarted"] as? Bool) == true {
-                step("Getting the stream ready…")
                 guard stream.wait(forServer: 25) else {
-                    return "Its streaming part did not come back after a restart."
+                    return Sol.s("sol_server_no_return", host.name)
                 }
             }
         } else {
             // a guest's second call applies the guest's limits
             _ = net.agent("POST", host.ip, "/session", body: ["client": device], timeout: 30)
         }
-        if cancelled { return "Cancelled." }
+        if flag.isSet { return "" }
 
         // 5. Stream the Desktop
-        step("Starting the stream…")
         var why: NSString?
         guard let config = stream.desktopConfig(for: window, error: &why) else {
-            return (why as String?) ?? "That computer did not say what it can stream."
+            return Sol.s("sol_no_apps")
         }
-        if cancelled { return "Cancelled." }
+        if flag.isSet { return "" }
 
         DispatchQueue.main.async {
-            let alert = self.busy
-            self.busy = nil
-            let show = {
-                let screen = SolStream.streamController(forConfig: config)
-                self.navigationController?.pushViewController(screen, animated: true)
+            if flag.isSet {
+                return
             }
-            if let alert = alert {
-                alert.dismiss(animated: true, completion: show)
-            } else {
-                show()
-            }
+            let screen = SolStream.streamController(forConfig: config)
+            self.navigationController?.pushViewController(screen, animated: true)
         }
         return nil
     }
+}
 
-    private func tell(_ title: String, _ message: String) {
-        let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "OK", style: .default))
-        present(alert, animated: true)
+/// The red round Play button with a white triangle (DevicesActivity.playButton).
+final class SolPlayButton: UIControl {
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        isOpaque = false
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override var isHighlighted: Bool {
+        didSet { alpha = isHighlighted ? 0.7 : 1 }
+    }
+
+    override func draw(_ rect: CGRect) {
+        Sol.red.setFill()
+        UIBezierPath(ovalIn: bounds).fill()
+        let u = bounds.width / 44
+        let tri = UIBezierPath()
+        tri.move(to: CGPoint(x: 18 * u, y: 14 * u))
+        tri.addLine(to: CGPoint(x: 31 * u, y: 22 * u))
+        tri.addLine(to: CGPoint(x: 18 * u, y: 30 * u))
+        tri.close()
+        UIColor.white.setFill()
+        tri.fill()
+    }
+}
+
+/// Each own PC's last wallpaper, kept on the phone so the card shows it at once (the Android client's Wallpapers).
+enum SolWallpapers {
+    static var busy = Set<String>()
+    private static var cache: [String: UIImage] = [:]
+
+    private static func file(_ ip: String) -> URL {
+        let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("wallpapers")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent(ip.replacingOccurrences(of: ":", with: "_") + ".jpg")
+    }
+
+    static func id(_ ip: String) -> String? {
+        guard FileManager.default.fileExists(atPath: file(ip).path) else {
+            return nil
+        }
+        return UserDefaults.standard.string(forKey: "sol.wallpaper." + ip)
+    }
+
+    static func image(_ ip: String) -> UIImage? {
+        if let hit = cache[ip] {
+            return hit
+        }
+        guard let img = UIImage(contentsOfFile: file(ip).path) else {
+            return nil
+        }
+        cache[ip] = img
+        return img
+    }
+
+    static func save(_ ip: String, id: String, jpeg: Data) {
+        try? jpeg.write(to: file(ip))
+        UserDefaults.standard.set(id, forKey: "sol.wallpaper." + ip)
+        cache[ip] = UIImage(data: jpeg)
     }
 }
 

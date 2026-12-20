@@ -46,7 +46,7 @@ final class TerminalViewController: UIViewController, TerminalViewDelegate {
         let back = UIButton(type: .system)
         back.setTitle("‹ Devices", for: .normal)
         back.titleLabel?.font = UIFont.systemFont(ofSize: 16, weight: .semibold)
-        back.tintColor = Sol.ink
+        back.tintColor = Sol.text
         back.addTarget(self, action: #selector(close), for: .touchUpInside)
         let title = UILabel()
         title.text = host.name
@@ -60,7 +60,7 @@ final class TerminalViewController: UIViewController, TerminalViewDelegate {
         term = TerminalView(frame: CGRect(x: 0, y: 0, width: 600, height: 300), font: Sol.mono(13))
         term.terminalDelegate = self
         term.nativeBackgroundColor = Sol.bg
-        term.nativeForegroundColor = Sol.ink
+        term.nativeForegroundColor = Sol.text
 
         for v in [bar, term] as [UIView] {
             v.translatesAutoresizingMaskIntoConstraints = false
