@@ -6,7 +6,7 @@
 
 **Game-grade remote desktop for your own devices. Free, open source, and no servers of ours in the way.**
 
-**English** · [繁體中文](README.zh-TW.md) · [solinear.stream](https://www.solinear.stream)
+· [solinear.stream](https://www.solinear.stream)
 
 **[Download the latest release](../../releases/latest)** for Windows, Mac and Android
 
@@ -42,9 +42,10 @@ Solinear puts **Moonlight**, **Sunshine/Apollo** and **Tailscale** together into
   <img src="docs/images/toolbar.png" width="244" alt="The in-stream toolbar: screen 1/2, fullscreen, game mode, more">
 
 - **Mac and Windows, both ways.** Stream a Mac from a PC or a PC from a Mac. Keyboard shortcuts carry across, so on a Mac streaming a Windows PC, Cmd+C copies.
+- **iOs client** with a ring mouse, its own keyboard bar, and a **game pad you can edit**: move and resize controls, add buttons for any key or mouse button, hold or toggle, an 8-way stick or a mouse stick, and look around in gaming mode. Pin a PC to your home screen or Quick Settings to connect, wake, lock or sleep it in one tap.
 - **Android client** with a ring mouse, its own keyboard bar, and a **game pad you can edit**: move and resize controls, add buttons for any key or mouse button, hold or toggle, an 8-way stick or a mouse stick, and look around in gaming mode. Pin a PC to your home screen or Quick Settings to connect, wake, lock or sleep it in one tap.
 - **Clipboard and file sending** between your devices.
-- **Invite a friend.** Let someone else stream your PC as a guest: **This PC → Guests → Invite a friend** copies one message with your Tailscale share link and the PC's 9-digit code. They paste it into **Devices → Connect with a code** (desktop or Android), accept the share, and you press Allow (or give them the password). You choose what guests may do and for how long.
+- **Invite a friend.** Let someone else stream your PC as a guest: **This PC → Guests → Invite a friend** copies one message with your Tailscale share link and the PC's 9-digit code. They paste it into **Devices → Connect with a code** (desktop, iOS, or Android), accept the share, and you press Allow (or give them the password). You choose what guests may do and for how long.
 - **Wake sleeping PCs from anywhere** with an optional [Solinear Waker](#solinear-waker-optional): a small ESP32 stick that stays on your home network and sends Wake-on-LAN when you press **Wake**.
 - **AI control (opt-in).** A built-in MCP server lets an AI agent such as Claude look at and operate your own machines. It's off by default and switched on per machine, with a separate switch for running commands.
 - **Looks after itself.** Updates install themselves (signed, and never mid-stream), **Check for updates** is in Settings, and a host whose streaming server stops restarts it on its own.
@@ -81,7 +82,7 @@ flowchart LR
 
 ### Windows
 
-1. Download `Solinear-windows.msi` from the [latest release](../../releases/latest) and run it. If SmartScreen warns, click **More info → Run anyway**. Later builds update themselves from the [windows-build release](../../releases/tag/windows-build) (signed; never while a stream is running), or press **Settings → Check for updates**. To get new features early, turn on **Beta updates** in Settings (also on Mac and Android).
+1. Download `Solinear-windows.msi` from the [latest release](../../releases/latest) and run it. If SmartScreen warns, click **More info → Run anyway**. Later builds update themselves from the [windows-build release](../../releases/tag/windows-build) (signed; never while a stream is running), or press **Settings → Check for updates**. To get new features early, turn on **Beta updates** in Settings (also on Mac, iOS and Android).
 2. Open Solinear and click **Sign in with Tailscale**.
 3. On the PC you want to stream **from**, open **This PC** and turn on **Let my other devices stream this PC**.
 4. On the device you want to stream **to**, click **Play** next to that PC.
@@ -91,6 +92,9 @@ flowchart LR
 1. Download `Solinear-mac.zip` from the [latest release](../../releases/latest), unzip it and drag Solinear into Applications. It updates itself from the [mac-build release](../../releases/tag/mac-build).
 2. To stream **from** this Mac, also install Sunshine: `brew install lizardbyte/homebrew/sunshine`.
 3. Open Solinear, sign in, and allow **Screen Recording** and **Accessibility** when macOS asks. Solinear re-asks by itself after an update if macOS forgot them.
+
+### iOS
+GitHub actions is compiling now.  I will post release when initial troubleshooting and testing is complete.
 
 ### Android
 
@@ -124,6 +128,7 @@ claude mcp add --scope user solinear -- "C:\Program Files\Solinear\solinear.exe"
 | Network helper | [`app/helper/`](app/helper/) | Go, embeds Tailscale's `tsnet`. Also built as the Android library with `gomobile`. |
 | Streaming server (Windows) | [`apollo-patches/`](apollo-patches/) | Patches on Apollo 0.4.6, with build steps. |
 | Player | [`moonlight-patches/`](moonlight-patches/) | Patches on moonlight-qt. |
+| iOS | Testing, to be deployed |
 | Android | [`android-patches/`](android-patches/) | Patches on moonlight-android, plus `release.ps1`. |
 | Waker | [`waker/`](waker/) | ESP-IDF 5.3 firmware using [MicroLink](https://github.com/CamM2325/microlink) (an unofficial Tailscale client for ESP32). |
 
@@ -137,7 +142,7 @@ The design notes are in [app/CONTRACT.md](app/CONTRACT.md).
 
 ## Status
 
-Early and moving fast. It's used daily across Windows, macOS and Android, but expect rough edges. Bug reports and pull requests are welcome.
+Early and moving fast. It's used daily across Windows, macOS, iOS, and Android, but expect rough edges. Bug reports and pull requests are welcome.
 
 ## License
 
@@ -147,12 +152,12 @@ It builds on, and ships modified versions of, these projects:
 
 | Project | License |
 |---|---|
-| [Moonlight](https://github.com/moonlight-stream) (moonlight-qt, moonlight-android) | GPL-3.0 |
+| [Moonlight](https://github.com/moonlight-stream) (moonlight-qt, moonlight-android, moonlight-iOS) | GPL-3.0 |
 | [Apollo](https://github.com/ClassicOldSong/Apollo) / [Sunshine](https://github.com/LizardByte/Sunshine) | GPL-3.0 |
 | [Tailscale](https://github.com/tailscale/tailscale) (`tsnet`) | BSD-3-Clause |
 | [MicroLink](https://github.com/CamM2325/microlink) (Waker firmware) | MIT |
 | [Potato Workspace](https://github.com/Potato-dev-inc) (Potato-dev-inc), ACP client code in `app/src-tauri/src/acp/` | MIT |
 
-Our changes to them are in [`moonlight-patches/`](moonlight-patches/), [`apollo-patches/`](apollo-patches/) and [`android-patches/`](android-patches/).
+Source code changes are in [`moonlight-patches/`](moonlight-patches/), [`apollo-patches/`](apollo-patches/) and [`android-patches/`](android-patches/).
 
-Solinear is not affiliated with Moonlight, Sunshine, Apollo, Tailscale, or any of the commercial products named above. All trademarks belong to their owners.
+iOS Solinear is not affiliated with Moonlight, Sunshine, Apollo, Tailscale, or any of the commercial products named above. All trademarks belong to their owners.
