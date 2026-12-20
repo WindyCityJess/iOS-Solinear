@@ -1,68 +1,78 @@
-# To-do, this list is in progress and will be changed/updated as needed.
+# To-do
 
-## iOS
+The work list for the iOS client. It changes as the work goes on. The iOS code is on the
+[`ios` branch](../../tree/ios/ios); what the app does today is in
+[`ios/README.md`](../../blob/ios/ios/README.md).
 
-1. Implement full functionality of Android App.
-2. **Drag speed slider.** Replace the 4 drag-speed presets (gaming mode, mouse stick) with a slider that snaps to the 4 presets (0.75 / 1.5 / 2.5 / 4) and goes beyond them, up to 2.5× Very fast (10). Very fast is still too slow for some people.
-3. **Bitrate slider.** A Mbps slider (like Moonlight's video bitrate setting) in Solinear's own controls, so the bitrate can be set without digging into Moonlight's settings.
+An item is done when it builds **and** has been seen working on a simulator or a device. Until the first run
+(item 1), nothing below counts as tested.
 
-## Android
+## 1. First run
 
-4. **Drag speed slider.** Replace the 4 drag-speed presets (gaming mode, mouse stick) with a slider that snaps to the 4 presets (0.75 / 1.5 / 2.5 / 4) and goes beyond them, up to 2.5× Very fast (10). Very fast is still too slow for some people.
-5. **Bitrate slider.** A Mbps slider (like Moonlight's video bitrate setting) in Solinear's own controls, so the bitrate can be set without digging into Moonlight's settings.
+1. **Run it.** Start the app on a simulator, then on an iPhone and an iPad. Sign in, list the computers, pair,
+   stream, use the stream controls, the Terminal and Settings. Fix what breaks.
+2. **A signed build.** Sign the `.ipa` (a free Apple ID through Sideloadly or AltStore first; the Apple Developer
+   Program later) and install it on a device. Write down the steps that worked.
+3. **First release.** Post the tested `.ipa` as a release of this repository and point the README at it.
 
-## All apps (Windows, Mac, iOS, Android)
+## 2. Enhancement queue
 
-6. **Settings page, with Advanced inside it.** A normal Settings page for Solinear's own options (privacy mode below, etc.). Inside it, an **Advanced** page for the normal Moonlight settings (resolution, frame rate, bitrate, codec, HDR, audio, etc.) in our UI, instead of opening Moonlight's settings.
+Worked through in this order.
 
-7. **Guest access** (built on lane/guest; see app/CONTRACT.md "Guests"; untested with a real second account). Share a host with someone on another Tailscale account (Tailscale device sharing), with host-side allow list, per-guest limits (Apollo client permissions), expiry, approve-on-connect and revoke. No server.
+| # | Item | Status |
+|---|---|---|
+| 4 | On-screen game pad and controller in the stream (the editable pad the Android client has) | queued |
+| 5 | Two-way file transfer: send files to the computer, receive files from it | queued |
+| 6 | Mute the stream's sound | queued |
+| 7 | Stream menu: switch the stream's resolution | queued |
+| 8 | Stream menu: switch the stream's frame rate | queued |
+| 9 | Stream menu: switch the stream's quality | queued |
 
-8. **Privacy mode: two separate toggles**, set in the Settings page (item 3):
-   - **Black out**: the host's real monitors go black while someone is connected.
-   - **Lock**: the host locks when the stream ends.
-9. **Auto-reconnect.** On a disconnect caused by an error, retry up to 3 times. Quitting the stream on purpose never triggers it.
+## 3. The rest of what the Android client does
 
-## Android (more)
+The goal is everything upstream's Android client does. Not in the queue yet, in no fixed order:
 
-10. **App language.** Let the app be shown in languages other than English, with a **System** option that follows the phone's language when we support it.
-11. **Switch the host's input language.** A button on the game bar and on the keyboard's extra buttons that switches the *host's* input language (e.g. English ⇄ Chinese input). It should detect which input languages the host has installed and switch between those (Windows: Win+Space; Mac: Ctrl+Space or the host's own shortcut).
-12. **Windows key icon.** The Windows key on the Android keyboard bar doesn't look like the Windows logo; use the real 4-pane logo.
-13. **Clipboard both ways.** Text copied on the host lands on Android's clipboard, and text copied on Android can be pasted on the host.
+| # | Item | Upstream has it in |
+|---|---|---|
+| 10 | **Drag speed slider** for gaming mode and the mouse stick: snaps to the 4 presets (0.75 / 1.5 / 2.5 / 4) and goes past them, up to 10 | Android Settings |
+| 11 | **Bitrate slider** (Mbps) in Solinear's own Settings, not only under Advanced | Android Settings |
+| 12 | **Clipboard both ways**: text copied on the host lands on the phone, and the other way around | Android, desktop |
+| 13 | **Wake** a sleeping PC through a Solinear Waker, and list it as Asleep | Android, desktop |
+| 14 | **Guests**: Connect with a code, Invite a friend, the Shared with you section | Android, desktop |
+| 15 | **Phone as a desk controller**: trackpad, numpad, macro pad, and the Deck-style controller with gyro | Android |
+| 16 | **Approve from the phone**: Allow / Deny for an AI's commands and for a guest connecting | Android |
+| 17 | **Agent mode** ("Do it for me"): give a task to an AI agent on the host and watch it work | Android |
+| 18 | **Peek** and the **activity log** | Android |
+| 19 | **Screenshots** from the stream menu | Android |
+| 20 | **Connection line in plain words** ("Direct, 14 ms"), the connect pre-check with specific errors, copy diagnostics | Android |
+| 21 | **App language**: System, English, Traditional Chinese | Android |
+| 22 | **Home screen shortcuts** for a PC (connect, wake, lock, sleep) | Android |
+| 23 | **Updater**: an update strip and beta updates. On iOS this depends on how the app is installed (TestFlight updates itself; a sideloaded build can only say a newer one exists) | Android, desktop |
 
-## All apps (more)
+"Upstream has it in" was read from the patch subjects in [`android-patches/`](android-patches/) and from
+[app/CONTRACT.md](app/CONTRACT.md) on 2026-12-19. It was not re-tested here.
 
-14. **Better computer-use MCP on the host.** The current MCP (`screenshot`, `act`, `run`) clicks by pixel position, which misses. Put a fuller computer-use server on each host, reachable through Solinear like the current one, that clicks more reliably:
-    - read the screen's accessibility tree (Windows UI Automation, Mac Accessibility) and click or type into an element by name or id instead of by pixel;
-    - find text or an element and return its position; wait for an element to appear;
-    - zoom on a region, scroll, drag, key combos, open an app, read and set the clipboard;
-    - screenshots at the true screen scale, so positions match on high-DPI screens.
-    Same switches as now: off by default, per machine, commands on a separate switch.
+## 4. iOS only
 
-## Updates (plan: docs/updates-plan.html)
+24. **Hardware keyboard, mouse, trackpad and Pencil** already go to Moonlight; check them against Solinear's
+    controls on an iPad (Magic Keyboard, pointer capture in gaming mode).
+25. **A live Terminal.** Today each command runs to its end and then shows its output, so programs that wait for
+    typing don't work. A real session needs a streaming endpoint on the host, which is an upstream change.
 
-15. **Updater on every app.** Windows gets one (new `windows-build` release, .msi with `msiexec /passive`); every Mac build gets a build number so the .dmg updates too; signed update files checked against a built-in public key; never install mid-stream; no downgrades. Later: a host's version badge and "Update this PC" from another device; optional auto-update for hosts nobody sits at.
-16. **Android update strip.** Move the update button out of the title row into a strip above the bottom buttons (Available / Downloading / Installing / Failed), so it stops squeezing Solinear. Same strip on the desktop sidebar.
+## Upstream's own list
 
-## Picked from Fable's one-of-a-kind list (2026-12-02)
+This file used to carry upstream's to-do list for Windows, Mac and Android. Most of it has shipped upstream since
+(Settings and Advanced pages, privacy mode, guests, the updater, restart and shut down from the phone, phone as a
+controller, phone approvals, autocorrect, agent mode, the "someone connected" notification, fleet tasks and the
+fuller computer-use tools). Those items now appear above only as iOS work.
 
-17. **Restart and shut down from the phone.** On the device list (no stream needed): a PC's menu has Restart and Shut down, with a confirm step. The in-stream menu gets them too.
-18. **Waker senses the room.** The dongle tells whether the PC is really on, asleep or unplugged (LAN ping, ARP, USB power), so the device list shows the true state instead of "offline".
-19. **Honest connection line.** Plain words instead of raw stats: "Direct, 14 ms" or "Relayed through Hong Kong, that's why it's soft", plus a "Why is it laggy?" tap that names the cause (relay, Wi-Fi, encoder, decoder).
-20. **Fleet tasks for the AI.** MCP tools that work across all hosts at once: "install this on all three PCs and show which failed", "find that PDF on any of my machines".
-21. **Phone as a desk controller.** Sitting at the PC with no stream: the phone is a trackpad, numpad or macro pad, reusing the game pad layouts. Plus a Steam Deck-style controller mode (two trackpads, sticks, gyro aim, back buttons).
-22. **Phone as the PC's webcam and mic.** For calls on the PC. Needs a virtual camera and mic driver on Windows and Mac.
-23. **Phone approves the scary stuff.** When the AI wants to run a command, or a guest connects, the phone shows exactly what's about to happen. A switch turns this on or off. Fingerprint once per session; after that, plain Allow / Deny.
-24. **Autocorrect from the phone keyboard.** Typing on the host with the phone's own keyboard keeps autocorrect, suggestions and swipe typing, and sends the finished words (not raw key presses).
+Ideas from that list with no sign of having shipped yet, kept here so they aren't lost. They belong upstream, not
+to the iOS client:
 
-## Agent mode (ACP) — for people who don't game
-
-25. **Ask an agent on the host, from the phone.** A "Do it for me" box: pick a host, type or speak a task ("rename these photos by date", "send the PDF from Downloads to my phone"). The host's Solinear starts an AI agent the user already has (Claude Code, Codex, Gemini CLI… over ACP), hands it Solinear's computer-use MCP, and streams the chat, tool steps and screenshots back to the phone over the tailnet. Approvals use item 20 (fingerprint once, then Allow/Deny). **Built (lane/acp): host Agent mode switch, `/agent/*`, `solinear mcp --self`, Android AgentActivity; item 20 hook is a TODO in `acp/task.rs`; Potato-on-host listing not done.** "Watch" opens the live stream to see it work.
-    - Reuse Potato Workspace's Rust ACP client (`D:\pm-workspace\packages\app\src-tauri\src\acp`, MIT) in the host app.
-    - If Potato Workspace runs on that host, also list its agents and panes, so its phone access can go over Solinear's tailnet instead of a tunnel.
-    - Zero-server holds: the AI is the user's own agent subscription, all traffic stays on the tailnet.
-
-## Host awareness
-
-26. **"Someone just connected" popup on the host.** When a stream starts, the host shows a notification: "Pixel 8 (you@example.com) is now streaming this PC", with **End** and (later, for guests) **Block**. Also when an AI session starts (the AI toast exists already) and when a file arrives. Windows: system toast from the app; Mac: notification centre. A small "connected" badge in the tray while a stream is live. Setting to turn the popup off (on by default).
-    - Who connected: the agent sees the device's tailnet name and login when it pairs/starts the stream (WhoIs); Apollo/Sunshine log the client name on connect.
-    - Later, the same line on the Waker screen (Fable idea: "REN-PC: phone connected 12 min").
+- **Auto-reconnect**: after a disconnect caused by an error, retry up to 3 times; never after quitting on purpose.
+- **Switch the host's input language** from the game bar and the keyboard's extra buttons (Windows: Win+Space;
+  Mac: Ctrl+Space or the host's own shortcut).
+- **Windows key icon**: the real 4-pane logo on the keyboard bar.
+- **Waker senses the room**: tell whether the PC is on, asleep or unplugged (LAN ping, ARP, USB power).
+- **Phone as the PC's webcam and mic**, which needs a virtual camera and mic driver on Windows and Mac.
+- **"Why is it laggy?"**: a tap that names the cause (relay, Wi-Fi, encoder, decoder).
