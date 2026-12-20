@@ -11,6 +11,9 @@ Worked through in this order. An item is done when it builds and its row here sa
 | 5 | Stream menu: switch stream frame rate | written (30 / 60 / 120 fps; restarts the stream); builds |
 | 6 | Stream menu: switch stream quality | written (Smooth / Auto / Sharp = 0.6x / 1x / 1.6x of the default bitrate; restarts the stream); builds |
 
-Also waiting, not in the queue yet: a first run on a simulator or a device (nothing has been run so far),
-screenshots, the controller screen (phone as a desk controller), Peek, the activity log, agent mode, guests and
+First run on an iPhone, 2026-12-20: the app starts and signs in to Tailscale (only after closing and reopening
+it: signing in through the browser app stopped the node; Sign in is now a page inside the app, not yet tried on the
+device). Not tried on a device yet: the device list, Play, the stream controls, files.
+
+Also waiting, not in the queue yet: screenshots, the controller screen (phone as a desk controller), Peek, the activity log, agent mode, guests and
 pairing codes, wake, the updater.

@@ -6,14 +6,17 @@ network helper built into the app as a Go library (`app/helper/mobile`, via gomo
 [SwiftTerm](https://github.com/GalaxNet-Ltd/SwiftTerm) (MIT) for the Terminal screen. iOS is a client: it streams
 your PCs and Macs, it can't be streamed.
 
-**Status: it builds (GitHub Actions, `.github/workflows/ios.yml`); it has not been run on a simulator or a device
-yet.** Expect things to fix on the first real run.
+**Status: it builds (GitHub Actions, `.github/workflows/ios.yml`) and has had its first run on an iPhone
+(2026-12-20, sideloaded): it starts and signs in to Tailscale. The device list, streaming, the stream controls and
+files have not been tried on a device yet.** Expect things to fix as they are.
 
 ## What it does
 
 1. Starts the network node in the app (`SolNode`: `MobileStart(stateDir, hostname)` → `"<port> <token>"`, the
    control API in `app/CONTRACT.md` "Network helper"). No Tailscale app and no VPN slot.
-2. Not signed in: **Sign in** opens the login link from `POST /login` in the browser.
+2. Not signed in: **Sign in** opens the login link from `POST /login` on a page inside the app (in the browser
+   app, iOS stops Solinear and its node while you sign in, and the node misses the answer). The page closes by
+   itself once the node is signed in.
 3. Signed in: a glass card for each of the account's online computers whose agent answers `GET /info`: its
    wallpaper, address and name, how it is connected, and the red Play button.
 4. Play (`DevicesViewController.run`): `POST /connect`, `POST /session` (with the privacy picks from Settings), pair
