@@ -176,6 +176,9 @@ path, `""` = the home folder) answers `{path, parent (null at the top), roots (t
 (`{path, offset}`) answers one piece `{data (base64, at most 512 KB), offset, size, last}`, and the caller asks
 again from where it got to until `last`. A bad path or an unreadable file is `400 {error}`. `/info` says
 `"files_get": true` while the switch is on. The first piece of each file adds a line to the activity log.
+The desktop app's device card has "Get files" (commands.rs remote_list, get_files; files.rs fetch): tick files and
+folders in the other computer's folders and they come into this one's Received files folder, a folder with
+everything in it, never over an existing file.
 
 `POST /open` (`{url}`, owner only, never a guest) is the phone's "Send to my PC" for a link: an http(s) address,
 opened in the default browser only if "Open links sent from my phone" is on (default off). Answers `{opened: bool}`;

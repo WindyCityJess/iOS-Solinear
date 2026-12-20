@@ -1,6 +1,8 @@
 //! Sending files and folders between the owner's devices, through each one's agent (`/file/put`). The receiver
 //! writes into its "Received files" folder (Settings), never outside it and never over an existing file.
 //! Chunks are small enough for the network helper (1 MB per request) and a slow relayed link.
+//! The other way (`/file/list`, `/file/get`, and `fetch` on the asking side): the owner's other devices browse
+//! this computer's folders and copy files from it, only while its "get files" switch is on.
 use base64::Engine;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -175,6 +177,94 @@ pub fn get(b: &Value) -> Result<Value, String> {
               "last": n == 0 || offset + n as u64 >= size}))
 }
 
+/// One thing picked in another computer's folders: its full path there, its name, folder or file, a file's size.
+pub struct Pick {
+    pub path: String,
+    pub name: String,
+    pub dir: bool,
+    pub size: u64,
+}
+
+/// Most files one "Get" takes, and how deep its folders may go.
+const FETCH_MAX: usize = 20_000;
+const FETCH_DEPTH: usize = 32;
+
+/// A name from another kind of computer as one this one can hold ("a:b" from a Mac becomes "a_b" here).
+fn local_name(name: &str) -> String {
+    name.chars().map(|c| if c.is_control() || "<>:\"|?*/\\".contains(c) { '_' } else { c }).collect()
+}
+
+/// `folder` + `name` the way that computer writes paths.
+fn remote_join(folder: &str, name: &str) -> String {
+    let sep = if folder.contains('\\') && !folder.starts_with('/') { '\\' } else { '/' };
+    if folder.ends_with(sep) { format!("{folder}{name}") } else { format!("{folder}{sep}{name}") }
+}
+
+/// Get `picks` (files, and folders with everything in them) from another computer into `inbox`, through `call`
+/// (that computer's agent: "/file/list" or "/file/get" with a body). Never over an existing file: a taken name
+/// gets " (2)". `progress(done_bytes, total_bytes)`. Ok: how many files came.
+pub fn fetch(picks: &[Pick], inbox: &Path, call: &dyn Fn(&str, Value) -> Result<Value, String>, progress: &dyn Fn(u64, u64)) -> Result<usize, String> {
+    // what to get: (its path there, its path under the inbox, its size)
+    let mut plan: Vec<(String, String, u64)> = vec![];
+    let mut folders: Vec<(String, String, usize)> = vec![];
+    for p in picks {
+        let rel = local_name(&p.name);
+        if p.dir { folders.push((p.path.clone(), rel, 0)) } else { plan.push((p.path.clone(), rel, p.size)) }
+    }
+    while let Some((path, rel, depth)) = folders.pop() {
+        if depth >= FETCH_DEPTH {
+            return Err(format!("{rel}: folders too deep"));
+        }
+        let v = call("/file/list", json!({"path": path}))?;
+        if v["more"] == true {
+            return Err(format!("{rel}: too many things in one folder"));
+        }
+        let here = v["path"].as_str().unwrap_or(&path).to_string();
+        for e in v["entries"].as_array().into_iter().flatten() {
+            let Some(name) = e["name"].as_str() else { continue };
+            let (there, sub) = (remote_join(&here, name), format!("{rel}/{}", local_name(name)));
+            if e["dir"] == true { folders.push((there, sub, depth + 1)) } else { plan.push((there, sub, e["size"].as_u64().unwrap_or(0))) }
+        }
+        if plan.len() > FETCH_MAX {
+            return Err(format!("more than {FETCH_MAX} files: get it in parts"));
+        }
+    }
+    let total: u64 = plan.iter().map(|p| p.2).sum();
+    let mut done = 0u64;
+    for (path, rel, _) in &plan {
+        let rel_path = safe_rel(rel).ok_or_else(|| format!("{rel}: a name this computer can't hold"))?;
+        let dest = inbox.join(&rel_path);
+        std::fs::create_dir_all(dest.parent().unwrap_or(inbox)).map_err(|e| format!("can't create the folder: {e}"))?;
+        let mut name = dest.file_name().unwrap_or_default().to_os_string();
+        name.push(format!(".get{PART}"));
+        let part = dest.with_file_name(name);
+        let got = (|| -> Result<(), String> {
+            let mut f = std::fs::File::create(&part).map_err(|e| format!("can't write there: {e}"))?;
+            let mut offset = 0u64;
+            loop {
+                let v = call("/file/get", json!({"path": path, "offset": offset}))?;
+                let data = base64::engine::general_purpose::STANDARD.decode(v["data"].as_str().unwrap_or("")).map_err(|_| "bad data")?;
+                f.write_all(&data).map_err(|e| format!("can't write: {e}"))?;
+                offset += data.len() as u64;
+                done += data.len() as u64;
+                progress(done, total.max(done));
+                if v["last"] == true {
+                    return Ok(());
+                }
+                if data.is_empty() {
+                    return Err("it stopped part way".into());
+                }
+            }
+        })();
+        if let Err(e) = got {
+            let _ = std::fs::remove_file(&part);
+            return Err(format!("{rel}: {e}"));
+        }
+        std::fs::rename(&part, unique(&dest)).map_err(|e| format!("can't finish the file: {e}"))?;
+    }
+    Ok(plan.len())
+}
+
 /// Every file under `paths` (folders recursively), with the path it gets on the other side: a folder keeps its
 /// own name as the top folder.
 pub fn walk(paths: &[String]) -> Vec<(PathBuf, String)> {
@@ -347,6 +437,39 @@ mod tests {
         assert!(get(&json!({})).is_err());
         std::fs::write(d.join("empty"), b"").unwrap();
         assert_eq!(get(&json!({"path": d.join("empty").to_string_lossy()})).unwrap()["last"], true);
+    }
+
+    #[test]
+    fn picked_files_and_folders_come_from_the_other_side() {
+        let (src, inbox) = (tmp(), tmp());
+        std::fs::create_dir_all(src.join("album/sub")).unwrap();
+        let big: Vec<u8> = (0..(CHUNK * 2 + 5)).map(|i| (i % 249) as u8).collect();
+        std::fs::write(src.join("album/sub/big.bin"), &big).unwrap();
+        std::fs::write(src.join("album/note.txt"), b"hi").unwrap();
+        std::fs::write(src.join("one.txt"), b"one").unwrap();
+        std::fs::write(src.join("empty"), b"").unwrap();
+        let call = |op: &str, b: Value| if op == "/file/list" { list(&b) } else { get(&b) };
+        let pick = |name: &str, dir: bool, size: u64| Pick { path: src.join(name).to_string_lossy().into_owned(), name: name.into(), dir, size };
+        let seen = std::cell::Cell::new((0u64, 0u64));
+        let n = fetch(&[pick("album", true, 0), pick("one.txt", false, 3), pick("empty", false, 0)], &inbox, &call, &|d, t| seen.set((d, t))).unwrap();
+        assert_eq!(n, 4);
+        assert_eq!(std::fs::read(inbox.join("album/sub/big.bin")).unwrap(), big);
+        assert_eq!(std::fs::read(inbox.join("album/note.txt")).unwrap(), b"hi");
+        assert_eq!(std::fs::read(inbox.join("one.txt")).unwrap(), b"one");
+        assert!(inbox.join("empty").exists());
+        assert_eq!(seen.get(), (big.len() as u64 + 5, big.len() as u64 + 5));
+        fetch(&[pick("one.txt", false, 3)], &inbox, &call, &|_, _| {}).unwrap(); // again: kept as a copy
+        assert_eq!(std::fs::read(inbox.join("one (2).txt")).unwrap(), b"one");
+        // a failure names the file and leaves no part behind
+        let refuse = |_: &str, _: Value| Err::<Value, String>("Getting files is off".into());
+        assert_eq!(fetch(&[pick("one.txt", false, 3)], &inbox, &refuse, &|_, _| {}).unwrap_err(), "one.txt: Getting files is off");
+        let leftovers: Vec<_> = walk(&[inbox.to_string_lossy().into_owned()]).into_iter().filter(|f| f.1.ends_with(PART)).collect();
+        assert!(leftovers.is_empty());
+        assert_eq!(local_name("a:b?.txt"), "a_b_.txt");
+        assert_eq!(remote_join("C:\\Users\\me", "x"), "C:\\Users\\me\\x");
+        assert_eq!(remote_join("C:\\", "x"), "C:\\x");
+        assert_eq!(remote_join("/Users/me", "x"), "/Users/me/x");
+        assert_eq!(remote_join("/", "x"), "/x");
     }
 
     #[test]

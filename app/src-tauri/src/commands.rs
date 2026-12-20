@@ -1473,6 +1473,55 @@ impl App {
         Ok(json!({"ok": true, "files": count}))
     }
 
+    /// What is in a folder on the computer at `ip` (its /file/list): `path` "" is its home folder.
+    pub fn remote_list(self: &Arc<Self>, ip: String, path: String) -> R {
+        match self.net.agent("POST", &ip, "/file/list", Some(json!({"path": path})), Duration::from_secs(30))? {
+            (200, v) => Ok(v),
+            (404, _) => Err("That computer's Solinear is too old to hand out files: update it.".into()),
+            (_, v) => Err(v["error"].as_str().unwrap_or("refused").to_string()),
+        }
+    }
+
+    /// Get the picked files and folders (`items`: [{path, name, dir, size}], from remote_list) from the computer at
+    /// `ip` into this one's Received files folder (in the background; toasts say how it went).
+    pub fn get_files(self: &Arc<Self>, ip: String, name: String, items: Vec<Value>) -> R {
+        let picks: Vec<files::Pick> = items.iter().filter_map(|i| Some(files::Pick {
+            path: i["path"].as_str().filter(|p| !p.is_empty())?.to_string(), name: i["name"].as_str().filter(|n| !n.is_empty())?.to_string(),
+            dir: i["dir"] == true, size: i["size"].as_u64().unwrap_or(0) })).collect();
+        if picks.is_empty() {
+            return Err("Nothing picked.".into());
+        }
+        let (app, count) = (self.clone(), picks.len());
+        std::thread::spawn(move || {
+            let what = if picks.len() == 1 { picks[0].name.clone() } else { format!("{} things", picks.len()) };
+            app.toast(&format!("Getting {what} from {name}…"));
+            let inbox = files::inbox(&app.cfg.lock().unwrap());
+            let call = |op: &str, b: Value| match app.net.agent("POST", &ip, op, Some(b), Duration::from_secs(60))? {
+                (200, v) => Ok(v),
+                (404, _) => Err(format!("{name}'s Solinear is too old to hand out files: update it.")),
+                (_, v) => Err(v["error"].as_str().unwrap_or("refused").to_string()),
+            };
+            let last = Mutex::new(std::time::Instant::now());
+            let progress = |done: u64, total: u64| {
+                let mut t = last.lock().unwrap();
+                if t.elapsed() > Duration::from_millis(300) || done == total {
+                    *t = std::time::Instant::now();
+                    app.emit("transfer", json!({"ip": ip, "done": done, "total": total, "get": true}));
+                }
+            };
+            match files::fetch(&picks, &inbox, &call, &progress) {
+                Ok(n) => {
+                    let got = if n == 1 { "a file".to_string() } else { format!("{n} files") };
+                    app.toast(&format!("Got {got} from {name} → {}", inbox.display()));
+                    crate::activity::log("file", &name, &format!("got {got}"));
+                }
+                Err(e) => app.toast(&format!("Couldn't get from {name}: {e}")),
+            }
+            app.emit("transfer", json!({"ip": ip, "done": 0, "total": 0, "get": true}));
+        });
+        Ok(json!({"ok": true, "items": count}))
+    }
+
     /// The picker, then send_files. `folder`: pick one folder instead of files.
     pub fn pick_and_send(self: &Arc<Self>, ip: String, name: String, folder: bool) -> R {
         let paths = files::pick(folder);
@@ -2202,6 +2251,8 @@ commands! {
     pair_connect(code: String, password: String, skip: Vec<String>);
     send_files(ip: String, name: String, paths: Vec<String>);
     pick_and_send(ip: String, name: String, folder: bool);
+    remote_list(ip: String, path: String);
+    get_files(ip: String, name: String, items: Vec<Value>);
 }
 
 /// How long an offline peer is left alone after `fails` unanswered probes in a row: none for the first, then 30 s,

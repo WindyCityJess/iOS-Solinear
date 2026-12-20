@@ -387,11 +387,12 @@ function hostCard(host) {
         h("span.mono.tiny", {}, t("filesCaps")),
         Object.assign(h("button.btn-line", { title: t("pickFiles", host.name) }, t("sendFiles")), { onclick: () => send(false) }),
         Object.assign(h("button.btn-line", { title: t("pickFolder", host.name) }, t("sendFolder")), { onclick: () => send(true) }),
+        !host.shared && Object.assign(h("button.btn-line", { title: t("getFilesTitle", host.name) }, t("getFiles")), { onclick: () => getFilesDlg(host) }),
         h("span.muted.tiny.hint", {}, t("orDrop")))
     : null;
-  ui.transfer = (done, total) => {
+  ui.transfer = (done, total, get) => {
     xfer.hidden = !total;
-    xfer.lastChild.textContent = total ? t("sendingPct", Math.floor((done / total) * 100), mb(total)) : "";
+    xfer.lastChild.textContent = total ? t(get ? "gettingPct" : "sendingPct", Math.floor((done / total) * 100), mb(total)) : "";
   };
   ui.repaint = () => paint();
   const btn = h("button", {});
@@ -492,7 +493,50 @@ try {
     }
   });
 } catch (e) { /* the browser mock: no drops */ }
-listen("transfer", (e) => hostUi.get(e.payload.ip)?.transfer?.(e.payload.done, e.payload.total));
+listen("transfer", (e) => hostUi.get(e.payload.ip)?.transfer?.(e.payload.done, e.payload.total, e.payload.get));
+
+// "Get files": another of your computers' folders; tick files or folders and they come to this one's Received files folder
+function getFilesDlg(host) {
+  const close = () => back.remove();
+  const picked = new Map();   // full path there -> {path, name, dir, size}
+  const where = h("div.mono.tiny.gf-path", {}, "");
+  const drives = h("div.gf-drives", {});
+  const listBox = h("div.gf-list", { role: "list" });
+  const note = h("p.muted.tiny", {}, "");
+  const go = Object.assign(h("button.btn", {}, t("getSel", 0)), { disabled: true });
+  const count = () => { go.textContent = t("getSel", picked.size); go.disabled = !picked.size; };
+  const join = (dir, name) => { const sep = dir.includes("\\") && !dir.startsWith("/") ? "\\" : "/"; return dir.endsWith(sep) ? dir + name : dir + sep + name; };
+  const row = (label, sub, onOpen, tick) => h("div.gf-row", { role: "listitem" }, tick || h("span.gf-tick"),
+    Object.assign(h("button.gf-name", { title: label }, label), { onclick: onOpen, disabled: !onOpen }), h("span.muted.tiny", {}, sub || ""));
+  const load = async (path) => {
+    note.textContent = t("working");
+    try {
+      const v = await invoke("remote_list", { ip: host.ip, path });
+      where.textContent = v.path;
+      drives.replaceChildren(...((v.roots || []).length > 1 ? v.roots.map((r) => Object.assign(h("button.btn-line", {}, r.replace(/\\$/, "")), { onclick: () => load(r) })) : []));
+      const rows = [];
+      if (v.parent) rows.push(row("..", "", () => load(v.parent)));
+      for (const e of v.entries) {
+        const full = join(v.path, e.name);
+        const tick = h("input", { type: "checkbox", "aria-label": e.name });
+        tick.checked = picked.has(full);
+        tick.onchange = () => { tick.checked ? picked.set(full, { path: full, name: e.name, dir: e.dir, size: e.size }) : picked.delete(full); count(); };
+        rows.push(row(e.name + (e.dir ? (v.path.includes("\\") && !v.path.startsWith("/") ? "\\" : "/") : ""), e.dir ? "" : mb(e.size), e.dir ? () => load(full) : null, tick));
+      }
+      listBox.replaceChildren(...rows);
+      note.textContent = v.more ? t("gfMore") : v.entries.length ? "" : t("gfEmpty");
+    } catch (er) { note.textContent = String(er); }
+  };
+  go.onclick = () => {
+    invoke("get_files", { ip: host.ip, name: host.name, items: [...picked.values()] }).catch((er) => fail(t("errGet", er)));
+    close();
+  };
+  const back = h("div.modal", {}, h("div.dlg.gf", { role: "dialog", "aria-label": t("getFilesTitle", host.name) },
+    h("p", {}, h("b", {}, t("getFilesTitle", host.name))), where, drives, listBox, note,
+    h("div.row", {}, Object.assign(h("button.btn-line", {}, t("cancel")), { onclick: close }), go)));
+  openDlg(back);
+  load("");
+}
 
 // ---------- settings ----------
 let settings = {};

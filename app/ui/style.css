@@ -313,6 +313,19 @@ label.opt { display: flex; align-items: center; gap: 8px; margin: 6px 0; font-we
 .dlg label.fld { display: block; font-size: 12px; color: var(--mut); margin-bottom: 2px; }
 .dlg pre { padding: 10px; border-radius: 9px; background: var(--chip); font-size: 12px; user-select: text; -webkit-user-select: text; }
 
+/* get files: another computer's folders */
+.dlg.gf { width: 560px; max-width: 92vw; }
+.gf-path { margin: 2px 0 8px; word-break: break-all; user-select: text; -webkit-user-select: text; }
+.gf-drives { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+.gf-drives .btn-line { min-height: 28px; padding: 0 9px; font-size: 12px; }
+.gf-list { height: 46vh; overflow: auto; border: 1px solid var(--line); border-radius: 10px; margin-bottom: 8px; }
+.gf-row { display: flex; align-items: center; gap: 10px; padding: 0 10px; min-height: 34px; border-bottom: 1px solid var(--line); }
+.gf-row:last-child { border-bottom: 0; }
+.gf-row input, .gf-tick { width: 16px; flex: none; margin: 0; }
+.gf-name { flex: 1; min-width: 0; min-height: 34px; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gf-name:disabled { color: inherit; cursor: default; }
+.gf-name:not(:disabled):hover { color: var(--red); }
+
 /* toasts */
 #toasts { position: fixed; top: 20px; right: 20px; z-index: 70; display: grid; gap: 8px; pointer-events: none; }
 .toast { pointer-events: auto; max-width: min(420px, calc(100vw - 40px)); display: flex; align-items: center; gap: 12px; min-width: 240px; padding: 12px 16px; border-radius: 12px; background: var(--solid); border-color: var(--line2); font-size: 13px; animation: tin .2s ease-out; }
