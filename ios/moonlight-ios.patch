@@ -1,0 +1,64 @@
+diff --git a/Limelight/AppDelegate.m b/Limelight/AppDelegate.m
+index a0fbedb..42104ed 100644
+--- a/Limelight/AppDelegate.m
++++ b/Limelight/AppDelegate.m
+@@ -13,6 +13,10 @@
+ 
+ #include "Limelight.h"
+ 
++#if !TARGET_OS_TV
++#import "SolRoot.h"
++#endif
++
+ @implementation AppDelegate
+ 
+ @synthesize managedObjectContext = _managedObjectContext;
+@@ -380,7 +384,13 @@ static void liLogMessage(const char* format, ...)
+     UIStoryboard* storyboard = [UIStoryboard storyboardWithName:storyboardName bundle:nil];
+ 
+     self.window = [[UIWindow alloc] initWithWindowScene:(UIWindowScene*)scene];
++#if TARGET_OS_TV
+     self.window.rootViewController = [storyboard instantiateInitialViewController];
++#else
++    // Solinear: the device list is the first screen; Moonlight's own PC list stays reachable from it
++    (void)storyboard;
++    self.window.rootViewController = [SolRoot makeRootViewController];
++#endif
+ 
+     // Existing code reaches the window through the app delegate
+     appDelegate.window = self.window;
+diff --git a/Limelight/Input/Moonlight-Bridging-Header.h b/Limelight/Input/Moonlight-Bridging-Header.h
+index 1b2cb5d..f6aeec0 100644
+--- a/Limelight/Input/Moonlight-Bridging-Header.h
++++ b/Limelight/Input/Moonlight-Bridging-Header.h
+@@ -2,3 +2,8 @@
+ //  Use this file to import your target's public headers that you would like to expose to Swift.
+ //
+ 
++
++// Solinear's Swift screens use these
++#import <UIKit/UIKit.h>
++#import "SolNode.h"
++#import "SolStream.h"
+diff --git a/Limelight/Limelight-Info.plist b/Limelight/Limelight-Info.plist
+index d3b1463..8d32578 100644
+--- a/Limelight/Limelight-Info.plist
++++ b/Limelight/Limelight-Info.plist
+@@ -9,7 +9,7 @@
+ 	<key>CFBundleDevelopmentRegion</key>
+ 	<string>en</string>
+ 	<key>CFBundleDisplayName</key>
+-	<string>${PRODUCT_NAME}</string>
++	<string>Solinear</string>
+ 	<key>CFBundleExecutable</key>
+ 	<string>${EXECUTABLE_NAME}</string>
+ 	<key>CFBundleIdentifier</key>
+@@ -53,7 +53,7 @@
+ 		<string>_nvstream._tcp</string>
+ 	</array>
+ 	<key>NSLocalNetworkUsageDescription</key>
+-	<string>Moonlight uses the local network to connect to your gaming PC for streaming.</string>
++	<string>Solinear uses the local network to reach your computers directly when they are on the same network.</string>
+ 	<key>UIApplicationSupportsIndirectInputEvents</key>
+ 	<true/>
+ 	<key>UILaunchStoryboardName</key>

@@ -2,3 +2,5 @@
 apollo-patches/*.patch -text
 moonlight-patches/*.patch -text
 android-patches/*.patch -text
+ios/*.patch -text
+ios/*.sh text eol=lf

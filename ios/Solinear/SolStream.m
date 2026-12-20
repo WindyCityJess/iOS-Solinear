@@ -1,0 +1,308 @@
+//
+//  SolStream.m
+//  Solinear for iOS
+//
+//  The stream settings below follow MainFrameViewController's prepareToStreamApp (Moonlight, GPL-3.0).
+//
+
+#import "SolStream.h"
+
+#import "CryptoManager.h"
+#import "HttpManager.h"
+#import "PairManager.h"
+#import "Utils.h"
+#import "DataManager.h"
+#import "TemporarySettings.h"
+#import "TemporaryApp.h"
+#import "TemporaryHost.h"
+#import "AppListResponse.h"
+#import "ServerInfoResponse.h"
+#import "StreamConfiguration.h"
+#import "StreamFrameViewController.h"
+#import "ControllerSupport.h"
+
+#import <AVFoundation/AVFoundation.h>
+#import <VideoToolbox/VideoToolbox.h>
+
+#include <Limelight.h>
+
+// The helper's forwarder: IPv6 loopback, Solinear's own base port (app/CONTRACT.md "Ports")
+static NSString* const SOL_ADDRESS = @"[::1]:57989";
+static NSString* const SOL_CERT_PREFIX = @"solinear.cert.";
+
+@interface SolPairWaiter : NSObject <PairCallback>
+@property (copy) void (^pinHandler)(NSString*);
+@property (atomic) BOOL done;
+@property (atomic) BOOL paired;
+@property (atomic, nullable) NSData* cert;
+@property (atomic, nullable) NSString* message;
+@end
+
+@implementation SolPairWaiter
+
+- (void)startPairing:(NSString*)PIN {
+    if (PIN != nil && self.pinHandler != nil) {
+        self.pinHandler(PIN);
+    }
+}
+
+- (void)pairSuccessful:(NSData*)serverCert {
+    self.cert = serverCert;
+    self.paired = YES;
+    self.done = YES;
+}
+
+- (void)pairFailed:(NSString*)message {
+    self.message = message ?: @"Pairing failed.";
+    self.done = YES;
+}
+
+- (void)alreadyPaired {
+    self.paired = YES;
+    self.done = YES;
+}
+
+@end
+
+@implementation SolStream {
+    NSString* _hostKey;
+    TemporaryHost* _host;
+}
+
+- (instancetype)initWithHostKey:(NSString*)hostKey {
+    self = [super init];
+    _hostKey = hostKey;
+    _host = [[TemporaryHost alloc] init];
+    _host.address = SOL_ADDRESS;
+    _host.activeAddress = SOL_ADDRESS;
+    _host.name = hostKey;
+    _host.uuid = hostKey;
+    _host.serverCert = [[NSUserDefaults standardUserDefaults] dataForKey:[SOL_CERT_PREFIX stringByAppendingString:hostKey]];
+    return self;
+}
+
++ (void)forgetHostKey:(NSString*)hostKey {
+    [[NSUserDefaults standardUserDefaults] removeObjectForKey:[SOL_CERT_PREFIX stringByAppendingString:hostKey]];
+}
+
+- (BOOL)waitForServer:(NSTimeInterval)timeout {
+    // An HTTP answer, not a TCP connect: the forwarder accepts connections even while the host is down
+    NSURL* url = [NSURL URLWithString:@"http://[::1]:57989/serverinfo"];
+    NSDate* end = [NSDate dateWithTimeIntervalSinceNow:timeout];
+    NSURLSessionConfiguration* cfg = [NSURLSessionConfiguration ephemeralSessionConfiguration];
+    cfg.timeoutIntervalForRequest = 3;
+    NSURLSession* session = [NSURLSession sessionWithConfiguration:cfg];
+    BOOL up = NO;
+    while (!up && [end timeIntervalSinceNow] > 0) {
+        dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+        __block BOOL answered = NO;
+        [[session dataTaskWithURL:url completionHandler:^(NSData* data, NSURLResponse* response, NSError* error) {
+            answered = [response isKindOfClass:[NSHTTPURLResponse class]];
+            dispatch_semaphore_signal(sem);
+        }] resume];
+        dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(4 * NSEC_PER_SEC)));
+        up = answered;
+        if (!up) {
+            [NSThread sleepForTimeInterval:0.5];
+        }
+    }
+    [session invalidateAndCancel];
+    return up;
+}
+
+- (SolPairState)askPairState {
+    HttpManager* hMan = [[HttpManager alloc] initWithHost:_host];
+    ServerInfoResponse* resp = [[ServerInfoResponse alloc] init];
+    [hMan executeRequestSynchronously:[HttpRequest requestForResponse:resp
+                                                       withUrlRequest:[hMan newServerInfoRequest:false]
+                                                        fallbackError:401
+                                                      fallbackRequest:[hMan newHttpServerInfoRequest]]];
+    if (![resp isStatusOk]) {
+        return SolPairStateUnreachable;
+    }
+    [resp populateHost:_host];
+    // populateHost may learn other addresses: this host is only ever reached through the forwarder
+    _host.activeAddress = SOL_ADDRESS;
+    return [[resp getStringTag:TAG_PAIR_STATUS] isEqualToString:@"1"] ? SolPairStatePaired : SolPairStateUnpaired;
+}
+
+- (SolPairState)pairState {
+    SolPairState state = [self askPairState];
+    if (state == SolPairStateUnreachable && _host.serverCert != nil) {
+        // The saved certificate may be from before the host's server was set up again: ask without it
+        _host.serverCert = nil;
+        _host.httpsPort = 0;
+        state = [self askPairState];
+        if (state != SolPairStateUnreachable) {
+            [SolStream forgetHostKey:_hostKey];
+        }
+    }
+    return state;
+}
+
+- (NSString*)pairWithPinHandler:(void (^)(NSString*))pinHandler {
+    [CryptoManager generateKeyPairUsingSSL];
+    NSData* clientCert = [CryptoManager readCertFromFile];
+    if (clientCert == nil) {
+        return @"This device could not make its pairing key.";
+    }
+
+    SolPairWaiter* waiter = [[SolPairWaiter alloc] init];
+    waiter.pinHandler = pinHandler;
+
+    HttpManager* hMan = [[HttpManager alloc] initWithHost:_host];
+    PairManager* pMan = [[PairManager alloc] initWithManager:hMan clientCert:clientCert callback:waiter];
+    // A plain NSOperation: start runs it here, on this thread, and returns when it is finished
+    [pMan start];
+
+    if (!waiter.paired) {
+        return waiter.message ?: @"Pairing failed.";
+    }
+    if (waiter.cert != nil) {
+        _host.serverCert = waiter.cert;
+        [[NSUserDefaults standardUserDefaults] setObject:waiter.cert forKey:[SOL_CERT_PREFIX stringByAppendingString:_hostKey]];
+    }
+    return nil;
+}
+
+- (id)desktopConfigForWindow:(UIWindow*)window error:(NSString**)error {
+    HttpManager* hMan = [[HttpManager alloc] initWithHost:_host];
+    AppListResponse* appListResp = [[AppListResponse alloc] init];
+    [hMan executeRequestSynchronously:[HttpRequest requestForResponse:appListResp withUrlRequest:[hMan newAppListRequest]]];
+    if (![appListResp isStatusOk]) {
+        if (error) {
+            *error = @"That PC did not send its app list.";
+        }
+        return nil;
+    }
+
+    TemporaryApp* desktop = nil;
+    for (TemporaryApp* app in [appListResp getAppList]) {
+        if (desktop == nil || [app.name caseInsensitiveCompare:@"Desktop"] == NSOrderedSame) {
+            desktop = app;
+        }
+        if ([app.name caseInsensitiveCompare:@"Desktop"] == NSOrderedSame) {
+            break;
+        }
+    }
+    if (desktop == nil) {
+        if (error) {
+            *error = @"That PC has nothing to stream.";
+        }
+        return nil;
+    }
+
+    __block StreamConfiguration* config = nil;
+    void (^build)(void) = ^{
+        config = [self configForApp:desktop window:window];
+    };
+    // Screen, window and audio session questions belong on the main thread
+    if ([NSThread isMainThread]) {
+        build();
+    } else {
+        dispatch_sync(dispatch_get_main_queue(), build);
+    }
+    return config;
+}
+
+- (StreamConfiguration*)configForApp:(TemporaryApp*)app window:(UIWindow*)window {
+    StreamConfiguration* streamConfig = [[StreamConfiguration alloc] init];
+    streamConfig.host = _host.activeAddress;
+    streamConfig.httpsPort = _host.httpsPort;
+    streamConfig.appID = app.id;
+    streamConfig.appName = app.name;
+    streamConfig.serverCert = _host.serverCert;
+
+    DataManager* dataMan = [[DataManager alloc] init];
+    TemporarySettings* streamSettings = [dataMan getSettings];
+
+    streamConfig.frameRate = [streamSettings.framerate intValue];
+    // Don't stream more FPS than the display can show
+    UIScreen* screen = window.windowScene.screen ?: [UIScreen mainScreen];
+    if (streamConfig.frameRate > screen.maximumFramesPerSecond) {
+        streamConfig.frameRate = (int)screen.maximumFramesPerSecond;
+    }
+
+    if (streamSettings.resolutionMode == RESOLUTION_MODE_FULL ||
+        streamSettings.resolutionMode == RESOLUTION_MODE_SAFE_AREA) {
+        // Match the display we're about to stream on
+        CGSize displayResolution = [Utils getDisplayResolutionForWindow:window
+                                                               safeArea:streamSettings.resolutionMode == RESOLUTION_MODE_SAFE_AREA];
+        streamConfig.width = displayResolution.width;
+        streamConfig.height = displayResolution.height;
+    }
+    else {
+        streamConfig.height = [streamSettings.height intValue];
+        streamConfig.width = [streamSettings.width intValue];
+    }
+
+    streamConfig.bitRate = [streamSettings.bitrate intValue];
+    streamConfig.optimizeGameSettings = streamSettings.optimizeGames;
+    streamConfig.playAudioOnPC = streamSettings.playAudioOnPC;
+    streamConfig.useFramePacing = streamSettings.useFramePacing;
+    streamConfig.swapABXYButtons = streamSettings.swapABXYButtons;
+
+    // multiController must be set before calling getConnectedGamepadMask
+    streamConfig.multiController = streamSettings.multiController;
+    streamConfig.gamepadMask = [ControllerSupport getConnectedGamepadMask:streamConfig];
+
+    // Probe for supported channel configurations
+    int physicalOutputChannels = (int)[AVAudioSession sharedInstance].maximumOutputNumberOfChannels;
+    int numberOfChannels = MIN([streamSettings.audioConfig intValue], physicalOutputChannels);
+    if (numberOfChannels >= 8) {
+        streamConfig.audioConfiguration = AUDIO_CONFIGURATION_71_SURROUND;
+    }
+    else if (numberOfChannels >= 6) {
+        streamConfig.audioConfiguration = AUDIO_CONFIGURATION_51_SURROUND;
+    }
+    else {
+        streamConfig.audioConfiguration = AUDIO_CONFIGURATION_STEREO;
+    }
+
+    streamConfig.serverCodecModeSupport = _host.serverCodecModeSupport;
+
+    switch (streamSettings.preferredCodec) {
+        case CODEC_PREF_AV1:
+            if (VTIsHardwareDecodeSupported(kCMVideoCodecType_AV1)) {
+                streamConfig.supportedVideoFormats |= VIDEO_FORMAT_AV1_MAIN8;
+            }
+            // Fall-through
+
+        case CODEC_PREF_AUTO:
+        case CODEC_PREF_HEVC:
+            if (VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC)) {
+                streamConfig.supportedVideoFormats |= VIDEO_FORMAT_H265;
+            }
+            // Fall-through
+
+        case CODEC_PREF_H264:
+            streamConfig.supportedVideoFormats |= VIDEO_FORMAT_H264;
+            break;
+    }
+
+    // HEVC is supported if the user wants it (or it's required by the chosen resolution) and the SoC supports it
+    if ((streamConfig.width > 4096 || streamConfig.height > 4096 || streamSettings.enableHdr) && VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC)) {
+        streamConfig.supportedVideoFormats |= VIDEO_FORMAT_H265;
+
+        // HEVC Main10 is supported if the user wants it and the display supports it
+        if (streamSettings.enableHdr && (AVPlayer.availableHDRModes & AVPlayerHDRModeHDR10) != 0) {
+            streamConfig.supportedVideoFormats |= VIDEO_FORMAT_H265_MAIN10;
+        }
+    }
+
+    // Add the AV1 Main10 format if AV1 and HDR are both enabled and supported
+    if ((streamConfig.supportedVideoFormats & VIDEO_FORMAT_MASK_AV1) && streamSettings.enableHdr &&
+        VTIsHardwareDecodeSupported(kCMVideoCodecType_AV1) && (AVPlayer.availableHDRModes & AVPlayerHDRModeHDR10) != 0) {
+        streamConfig.supportedVideoFormats |= VIDEO_FORMAT_AV1_MAIN10;
+    }
+
+    return streamConfig;
+}
+
++ (UIViewController*)streamControllerForConfig:(id)config {
+    StreamFrameViewController* controller = [[StreamFrameViewController alloc] init];
+    controller.streamConfig = (StreamConfiguration*)config;
+    return controller;
+}
+
+@end

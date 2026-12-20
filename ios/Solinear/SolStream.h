@@ -1,0 +1,47 @@
+//
+//  SolStream.h
+//  Solinear for iOS
+//
+//  Moonlight's side of one connection: the host's streaming server as seen through the helper's forwarder on
+//  [::1] (after POST /connect). Every method except +streamControllerFor... blocks: call them off the main thread.
+//
+
+#import <UIKit/UIKit.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+typedef NS_ENUM(NSInteger, SolPairState) {
+    SolPairStateUnreachable = -1,
+    SolPairStateUnpaired = 0,
+    SolPairStatePaired = 1,
+};
+
+@interface SolStream : NSObject
+
+/// hostKey names the host in the saved pairings (its tailnet IP).
+- (instancetype)initWithHostKey:(NSString*)hostKey;
+
+/// YES once the streaming server answers HTTP through the forwarder (it takes a few seconds to start).
+- (BOOL)waitForServer:(NSTimeInterval)timeout;
+
+/// Asks the server whether this device is paired.
+- (SolPairState)pairState;
+
+/// Pairs. pinHandler gets the PIN Moonlight made up as soon as pairing starts: hand it to the host's agent
+/// (POST /pair) until this returns. Returns nil when paired, else why not.
+- (nullable NSString*)pairWithPinHandler:(void (^)(NSString* pin))pinHandler;
+
+/// The stream settings for the host's "Desktop" app (the first app if there is no Desktop), sized for `window`.
+/// nil and `error` when the app list cannot be read.
+- (nullable id)desktopConfigForWindow:(nullable UIWindow*)window error:(NSString* _Nullable * _Nullable)error;
+
+/// Moonlight's stream screen for a config from desktopConfigForWindow. Push it on a navigation controller:
+/// it pops to the root when the stream ends. Main thread.
++ (UIViewController*)streamControllerForConfig:(id)config;
+
+/// Forgets the saved pairing certificate for a host.
++ (void)forgetHostKey:(NSString*)hostKey;
+
+@end
+
+NS_ASSUME_NONNULL_END

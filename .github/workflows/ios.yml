@@ -1,0 +1,33 @@
+name: iOS app
+
+on:
+  push:
+    paths: ["ios/**", "app/helper/**", ".github/workflows/ios.yml"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    # Solinear for iPhone and iPad (ios/): patched moonlight-ios + the network helper as a Go library + SwiftTerm
+    runs-on: macos-latest
+    env:
+      SOLINEAR_BUILD: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: app/helper/go.mod
+          cache-dependency-path: app/helper/go.sum
+
+      - name: xcodeproj gem
+        run: gem list -i xcodeproj || sudo gem install xcodeproj
+
+      - name: Build (simulator, then an unsigned .ipa)
+        run: sh ios/build.sh "$RUNNER_TEMP/solinear-ios"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Solinear-ios
+          path: |
+            ${{ runner.temp }}/solinear-ios/Solinear-unsigned.ipa
+            ${{ runner.temp }}/solinear-ios/Solinear-simulator.zip
