@@ -66,7 +66,7 @@ index 1efea67..42ec810 100644
          [onScreenControls setLevel:OnScreenControlsLevelOff];
      }
 diff --git a/Limelight/Limelight-Info.plist b/Limelight/Limelight-Info.plist
-index d3b1463..82c93d7 100644
+index d3b1463..bcfad8d 100644
 --- a/Limelight/Limelight-Info.plist
 +++ b/Limelight/Limelight-Info.plist
 @@ -9,7 +9,7 @@
@@ -78,16 +78,20 @@ index d3b1463..82c93d7 100644
  	<key>CFBundleExecutable</key>
  	<string>${EXECUTABLE_NAME}</string>
  	<key>CFBundleIdentifier</key>
-@@ -53,7 +53,7 @@
+@@ -53,7 +53,11 @@
  		<string>_nvstream._tcp</string>
  	</array>
  	<key>NSLocalNetworkUsageDescription</key>
 -	<string>Moonlight uses the local network to connect to your gaming PC for streaming.</string>
 +	<string>Solinear uses the local network to reach your computers directly when they are on the same network.</string>
++	<key>UIFileSharingEnabled</key>
++	<true/>
++	<key>LSSupportsOpeningDocumentsInPlace</key>
++	<true/>
  	<key>UIApplicationSupportsIndirectInputEvents</key>
  	<true/>
  	<key>UILaunchStoryboardName</key>
-@@ -89,11 +89,13 @@
+@@ -89,11 +93,13 @@
  	<true/>
  	<key>UISupportedInterfaceOrientations</key>
  	<array>
@@ -101,6 +105,30 @@ index d3b1463..82c93d7 100644
  		<string>UIInterfaceOrientationLandscapeLeft</string>
  		<string>UIInterfaceOrientationLandscapeRight</string>
  	</array>
+diff --git a/Limelight/Stream/Connection.m b/Limelight/Stream/Connection.m
+index cad9938..4a38a48 100644
+--- a/Limelight/Stream/Connection.m
++++ b/Limelight/Stream/Connection.m
+@@ -7,6 +7,7 @@
+ //
+ 
+ #import "Connection.h"
++#import "SolStream.h"
+ #import "Utils.h"
+ 
+ #import <VideoToolbox/VideoToolbox.h>
+@@ -292,6 +293,11 @@ void ArCleanup(void)
+ void ArDecodeAndPlaySample(char* sampleData, int sampleLength)
+ {
+     int decodeLen;
++
++    // Solinear: the stream menu's Sound switch
++    if (SolStreamMuted()) {
++        return;
++    }
+     
+     // Don't queue if there's already more than 30 ms of audio data waiting
+     // in Moonlight's audio queue.
 diff --git a/Limelight/ViewControllers/StreamFrameViewController.m b/Limelight/ViewControllers/StreamFrameViewController.m
 index ae3b970..ee826a8 100644
 --- a/Limelight/ViewControllers/StreamFrameViewController.m

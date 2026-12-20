@@ -4,12 +4,12 @@ Worked through in this order. An item is done when it builds and its row here sa
 
 | # | Item | Status |
 |---|---|---|
-| 1 | On-screen game pad and controller in the stream | written (`SolGamePad.swift`), build pending; not yet tried on a device |
-| 2 | Two-way file transfer (send files to the computer, receive files from it) | queued |
-| 3 | Mute the stream's sound | queued |
-| 4 | Stream menu: switch stream resolution | queued |
-| 5 | Stream menu: switch stream frame rate | queued |
-| 6 | Stream menu: switch stream quality | queued |
+| 1 | On-screen game pad and controller in the stream | done: builds (`SolGamePad.swift`); not yet tried on a device |
+| 2 | Two-way file transfer (send files to the computer, receive files from it) | written (`SolFiles.swift`), build pending. Sending uses the host's file call. Getting reads through the host's run-a-command call: it needs AI control with commands on, and is slow |
+| 3 | Mute the stream's sound | written (Sound tile in the stream menu), build pending |
+| 4 | Stream menu: switch stream resolution | written (Phone / 1080p / 1440p / 4K; restarts the stream), build pending |
+| 5 | Stream menu: switch stream frame rate | written (30 / 60 / 120 fps; restarts the stream), build pending |
+| 6 | Stream menu: switch stream quality | written (Smooth / Auto / Sharp = 0.6x / 1x / 1.6x of the default bitrate; restarts the stream), build pending |
 
 Also waiting, not in the queue yet: a first run on a simulator or a device (nothing has been run so far),
 screenshots, the controller screen (phone as a desk controller), Peek, the activity log, agent mode, guests and

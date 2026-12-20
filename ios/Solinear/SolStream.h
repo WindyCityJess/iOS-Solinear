@@ -72,6 +72,18 @@ typedef NS_ENUM(NSInteger, SolPairState) {
 /// Its gyro, degrees a second.
 + (void)controllerGyroX:(float)x y:(float)y z:(float)z;
 
+/// The stream's sound on this phone: muted sound is dropped, not played (the host keeps playing or not as set).
++ (void)setMuted:(BOOL)muted;
++ (BOOL)muted;
+
+/// Moonlight's stream settings that Solinear's menu changes: @"width", @"height" (the fixed size),
+/// @"match" (YES = the stream is as big as this screen), @"fps", @"bitrate" (kbps).
++ (NSDictionary<NSString*, NSNumber*>*)videoSettings;
+/// Saves them (every other Moonlight setting stays). They apply to the next stream.
++ (void)setVideoWidth:(int)width height:(int)height match:(BOOL)match fps:(int)fps bitrate:(int)kbps;
+/// Moonlight's default bitrate (kbps) for a picture size and frame rate.
++ (int)defaultBitrateForWidth:(int)width height:(int)height fps:(int)fps;
+
 @end
 
 /// Solinear's Swift stream controls (StreamControls.swift), as Moonlight's stream screen sees them.
@@ -87,6 +99,8 @@ extern "C" {
 /// YES between SolStream's streamControllerForConfig and that stream screen loading: this stream is Solinear's,
 /// so Moonlight leaves its own touch extras (zoom scroll view, on-screen gamepad) off.
 BOOL SolStreamPending(void);
+/// YES while the stream's sound is muted (asked by Moonlight's audio code for every packet).
+BOOL SolStreamMuted(void);
 /// Called by Moonlight's stream screen once its views exist. YES = Solinear's controls are on it and own the
 /// picture's size and position.
 BOOL SolStreamAttach(UIViewController* _Nonnull controller, UIView* _Nonnull streamView, int width, int height);

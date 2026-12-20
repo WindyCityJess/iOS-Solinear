@@ -36,6 +36,12 @@ BOOL SolStreamPending(void) {
     return solStreamPending;
 }
 
+static volatile BOOL solStreamMuted = NO;
+
+BOOL SolStreamMuted(void) {
+    return solStreamMuted;
+}
+
 BOOL SolStreamAttach(UIViewController* controller, UIView* streamView, int width, int height) {
     if (!solStreamPending) {
         return NO; // a stream started from Moonlight's own PC list: unchanged
@@ -97,6 +103,72 @@ BOOL SolStreamAttach(UIViewController* controller, UIView* streamView, int width
 
 + (void)controllerGyroX:(float)x y:(float)y z:(float)z {
     LiSendControllerMotionEvent(0, LI_MOTION_TYPE_GYRO, x, y, z);
+}
+
++ (void)setMuted:(BOOL)muted {
+    solStreamMuted = muted;
+}
+
++ (BOOL)muted {
+    return solStreamMuted;
+}
+
++ (NSDictionary<NSString*, NSNumber*>*)videoSettings {
+    TemporarySettings* s = [[[DataManager alloc] init] getSettings];
+    return @{@"width": s.width ?: @1920, @"height": s.height ?: @1080,
+             @"match": @(s.resolutionMode != RESOLUTION_MODE_FIXED),
+             @"fps": s.framerate ?: @60, @"bitrate": s.bitrate ?: @10000};
+}
+
++ (void)setVideoWidth:(int)width height:(int)height match:(BOOL)match fps:(int)fps bitrate:(int)kbps {
+    DataManager* dataMan = [[DataManager alloc] init];
+    TemporarySettings* s = [dataMan getSettings];
+    // matching the screen keeps the kind of matching Moonlight's own settings chose (whole screen or safe area)
+    ResolutionMode mode = !match ? RESOLUTION_MODE_FIXED
+        : (s.resolutionMode == RESOLUTION_MODE_SAFE_AREA ? RESOLUTION_MODE_SAFE_AREA : RESOLUTION_MODE_FULL);
+    [dataMan saveSettingsWithBitrate:kbps
+                           framerate:fps
+                              height:match ? [s.height integerValue] : height
+                               width:match ? [s.width integerValue] : width
+                      resolutionMode:mode
+                         audioConfig:[s.audioConfig integerValue]
+                    onscreenControls:[s.onscreenControls integerValue]
+                       optimizeGames:s.optimizeGames
+                     multiController:s.multiController
+                     swapABXYButtons:s.swapABXYButtons
+                           audioOnPC:s.playAudioOnPC
+                      preferredCodec:(uint32_t)s.preferredCodec
+                      useFramePacing:s.useFramePacing
+                           enableHdr:s.enableHdr
+                   absoluteTouchMode:s.absoluteTouchMode
+                        statsOverlay:s.statsOverlay
+                    videoScalingMode:(uint32_t)s.videoScalingMode];
+}
+
++ (int)defaultBitrateForWidth:(int)width height:(int)height fps:(int)fps {
+    // Moonlight's table (the values the Shield used), interpolated between sizes
+    static const int pixelVals[] = {640 * 360, 854 * 480, 1280 * 720, 1920 * 1080, 2560 * 1440, 3840 * 2160};
+    static const int factorVals[] = {1, 2, 5, 10, 20, 40};
+    // Don't scale bitrate linearly beyond 60 FPS
+    double frameRateFactor = (fps <= 60 ? fps : (sqrt(fps / 60.0) * 60.0)) / 30.0;
+    double resolutionFactor = factorVals[5];
+    int pixels = width * height;
+    for (int i = 0; i < 6; i++) {
+        if (pixels == pixelVals[i]) {
+            resolutionFactor = factorVals[i];
+            break;
+        }
+        if (pixels < pixelVals[i]) {
+            if (i == 0) {
+                resolutionFactor = factorVals[0];
+            } else {
+                resolutionFactor = (double)(pixels - pixelVals[i - 1]) / (pixelVals[i] - pixelVals[i - 1])
+                    * (factorVals[i] - factorVals[i - 1]) + factorVals[i - 1];
+            }
+            break;
+        }
+    }
+    return (int)lround(resolutionFactor * frameRateFactor) * 1000;
 }
 
 @end

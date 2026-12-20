@@ -14,8 +14,11 @@ import UIKit
 enum SolStreamSession {
     static var host: SolHost?
     /// Work to do after this stream closes and before connecting to the same computer again (a screen switch that
-    /// restarts the host's streaming server). Runs off the main thread; returns what went wrong, or nil.
+    /// restarts the host's streaming server, or nothing at all for a new picture size). Runs off the main thread;
+    /// returns what went wrong, or nil.
     static var restart: (() -> String?)?
+    /// What the device list says while that happens.
+    static var restartText: String?
 }
 
 /// Solinear's controls sit in this view. A finger that lands between them goes through to the picture.
@@ -49,6 +52,11 @@ final class StreamControls: NSObject, SolViewportListener, SolKeyBarListener, So
     private let ctl = SolGamePad(kind: .controller) // the Deck-style controller, sent as a real (DualShock) controller
     private var gpFlags = 0, gpLt = 0, gpRt = 0, lsx = 0, lsy = 0, rsx = 0, rsy = 0
     private var gpArrived = false
+    private let chip = UILabel()       // file transfer progress and result
+    private let chipBox = SolGlass(radius: 24, dark: true)
+    private var hideChip: DispatchWorkItem?
+    private var sender: SolFileSender?
+    private var soundLabel: UILabel?
     private let bar = SolGlass(radius: 16, dark: true)
     private var barBottom: NSLayoutConstraint!
     private let scrim = UIControl()
@@ -110,8 +118,10 @@ final class StreamControls: NSObject, SolViewportListener, SolKeyBarListener, So
         overlay.addSubview(keyBar)
 
         buildToolbar()
+        buildChip()
         buildSheet()
         buildGestures()
+        SolInput.setMuted(false)
 
         NSLayoutConstraint.activate([
             keyBar.leadingAnchor.constraint(equalTo: overlay.leadingAnchor),
@@ -494,6 +504,12 @@ final class StreamControls: NSObject, SolViewportListener, SolKeyBarListener, So
         if !shared {
             top.append(tile("⇄", Sol.s("sol_sc_screen"), danger: false, closing { [weak self] in self?.pickScreen() }))
         }
+        let sound = tile("♪", Sol.s("sol_sc_sound_on"), danger: false) { [weak self] in
+            SolInput.setMuted(!SolInput.muted())
+            self?.soundLabel?.text = Sol.s(SolInput.muted() ? "sol_sc_sound_off" : "sol_sc_sound_on").uppercased()
+        }
+        soundLabel = sound.viewWithTag(77) as? UILabel
+        top.append(sound)
         top.append(tile("✕", Sol.s("sol_sc_quit"), danger: true) { [weak self] in self?.quit() })
         panel.setCustomSpacing(10, after: panel.arrangedSubviews.last!)
         panel.addArrangedSubview(grid(top))
@@ -515,6 +531,10 @@ final class StreamControls: NSObject, SolViewportListener, SolKeyBarListener, So
             acts.append(tile("⚙", Sol.s("sol_sc_pc_settings"), danger: false, closing { [weak self] in self?.hostAction("control") }))
             acts.append(tile("▤", Sol.s("sol_sc_task_mgr"), danger: false, closing { [weak self] in self?.hostAction("taskmgr") }))
             acts.append(tile("▦", Sol.s("sol_sc_files"), danger: false, closing { [weak self] in self?.hostAction("explorer") }))
+        }
+        if !shared {
+            acts.append(tile("⇪", Sol.s("sol_sc_send_files"), danger: false, closing { [weak self] in self?.sendFiles() }))
+            acts.append(tile("⇩", Sol.s("sol_files_get"), danger: false, closing { [weak self] in self?.getFiles() }))
         }
         if mac {
             acts.append(tile("⌘", Sol.s("sol_sc_force_quit"), danger: false, closing { [weak self] in self?.combo(0xA4, 0x5B, 0x1B) })) // ⌥⌘Esc
@@ -556,6 +576,117 @@ final class StreamControls: NSObject, SolViewportListener, SolKeyBarListener, So
             self?.prefs.set(on, forKey: "sol.autocorrect")
             self?.keyBar.restartKeyboard()
         })
+
+        buildPicture()
+    }
+
+    // MARK: - Picture: quality, resolution, frame rate (each restarts the stream)
+
+    private static let sizes: [(Int, Int)] = [(0, 0), (1920, 1080), (2560, 1440), (3840, 2160)] // (0, 0) = this phone's screen
+    private static let rates = [30, 60, 120]
+
+    private func buildPicture() {
+        let now = SolInput.videoSettings()
+        let match = now["match"]?.boolValue ?? true
+        let w = now["width"]?.intValue ?? 1920, h = now["height"]?.intValue ?? 1080
+        let fps = now["fps"]?.intValue ?? 60
+        section(Sol.s("sol_sc_picture"))
+        panel.addArrangedSubview(segmented([Sol.s("sol_sc_smooth"), Sol.s("sol_sc_auto"), Sol.s("sol_sc_sharp")],
+                                           prefs.object(forKey: "sol.quality") as? Int ?? 1) { [weak self] i in
+            self?.applyStream(quality: i, size: nil, fps: nil)
+        })
+        panel.setCustomSpacing(6, after: panel.arrangedSubviews.last!)
+        let size = match ? 0 : (StreamControls.sizes.firstIndex { $0.0 == w && $0.1 == h } ?? -1)
+        panel.addArrangedSubview(segmented([Sol.s("sol_sc_phone"), "1080p", "1440p", "4K"], size) { [weak self] i in
+            self?.applyStream(quality: nil, size: i, fps: nil)
+        })
+        panel.setCustomSpacing(6, after: panel.arrangedSubviews.last!)
+        panel.addArrangedSubview(segmented(["30 fps", "60 fps", "120 fps"], StreamControls.rates.firstIndex(of: fps) ?? -1) { [weak self] i in
+            self?.applyStream(quality: nil, size: nil, fps: StreamControls.rates[i])
+        })
+    }
+
+    /// The screen's real size, sideways, even numbers.
+    private func screenPixels() -> (Int, Int) {
+        let b = UIScreen.main.nativeBounds
+        return (Int(max(b.width, b.height)) & ~1, Int(min(b.width, b.height)) & ~1)
+    }
+
+    /// Writes Moonlight's settings, then restarts the stream (the device list connects again and reads them).
+    private func applyStream(quality: Int?, size: Int?, fps: Int?) {
+        let now = SolInput.videoSettings()
+        let q = quality ?? (prefs.object(forKey: "sol.quality") as? Int ?? 1)
+        var match = now["match"]?.boolValue ?? true
+        var w = now["width"]?.intValue ?? 1920, h = now["height"]?.intValue ?? 1080
+        if let size = size {
+            match = size == 0
+            if !match {
+                w = StreamControls.sizes[size].0
+                h = StreamControls.sizes[size].1
+            }
+        }
+        let f = fps ?? (now["fps"]?.intValue ?? 60)
+        let pixels = match ? screenPixels() : (w, h)
+        let factor = q == 0 ? 0.6 : q == 2 ? 1.6 : 1.0
+        let kbps = Int(Double(SolInput.defaultBitrate(forWidth: Int32(pixels.0), height: Int32(pixels.1), fps: Int32(f))) * factor)
+        prefs.set(q, forKey: "sol.quality")
+        SolInput.setVideoWidth(Int32(w), height: Int32(h), match: match, fps: Int32(f), bitrate: Int32(kbps))
+        SolStreamSession.restartText = Sol.s("sol_stream_restarting")
+        SolStreamSession.restart = { nil }
+        quit()
+    }
+
+    // MARK: - Files
+
+    private func buildChip() {
+        chip.font = Sol.sans(12)
+        chip.textColor = Sol.text
+        chip.textAlignment = .center
+        chip.numberOfLines = 0
+        chip.translatesAutoresizingMaskIntoConstraints = false
+        chipBox.content.addSubview(chip)
+        chipBox.isHidden = true
+        chipBox.translatesAutoresizingMaskIntoConstraints = false
+        overlay.addSubview(tap(chipBox) { [weak self] in self?.chipBox.isHidden = true })
+        NSLayoutConstraint.activate([
+            chip.topAnchor.constraint(equalTo: chipBox.topAnchor, constant: 8),
+            chip.bottomAnchor.constraint(equalTo: chipBox.bottomAnchor, constant: -8),
+            chip.leadingAnchor.constraint(equalTo: chipBox.leadingAnchor, constant: 14),
+            chip.trailingAnchor.constraint(equalTo: chipBox.trailingAnchor, constant: -14),
+            chipBox.heightAnchor.constraint(greaterThanOrEqualToConstant: 48),
+            chipBox.topAnchor.constraint(equalTo: overlay.safeAreaLayoutGuide.topAnchor, constant: 36),
+            chipBox.centerXAnchor.constraint(equalTo: overlay.centerXAnchor),
+            chipBox.widthAnchor.constraint(lessThanOrEqualTo: overlay.widthAnchor, constant: -24),
+        ])
+    }
+
+    /// One chip, updated in place. A finished one closes on tap; success also closes by itself, a failure stays.
+    private func showChip(_ text: String, finished: Bool, failed: Bool) {
+        hideChip?.cancel()
+        chip.text = finished ? text + "  ✕" : text
+        chipBox.isUserInteractionEnabled = finished
+        chipBox.isHidden = false
+        if finished && !failed {
+            let work = DispatchWorkItem { [weak self] in self?.chipBox.isHidden = true }
+            hideChip = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: work)
+        }
+        if finished {
+            UIAccessibility.post(notification: .announcement, argument: text)
+        }
+    }
+
+    private func sendFiles() {
+        guard let c = controller else { return }
+        let s = SolFileSender(host: host) { [weak self] text, finished, failed in
+            self?.showChip(text, finished: finished, failed: failed)
+        }
+        sender = s
+        s.pick(from: c)
+    }
+
+    private func getFiles() {
+        controller?.present(SolFilesViewController.sheet(for: host), animated: true)
     }
 
     /// Top of the menu: Direct or Relayed (through where) and the round trip, from the helper's /ping.
@@ -700,6 +831,7 @@ final class StreamControls: NSObject, SolViewportListener, SolKeyBarListener, So
         // and let the device list connect again
         let ip = host.ip
         let prefs = self.prefs
+        SolStreamSession.restartText = Sol.s("sol_sc_switching")
         SolStreamSession.restart = {
             let r = SolNet.shared.agent("POST", ip, "/screen", body: ["id": id], timeout: 30)
             if !r.ok {

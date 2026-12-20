@@ -33,8 +33,16 @@ yet.** Expect things to fix on the first real run.
    - **Keyboard** (`SolKeyBar`): the phone's keyboard (any language, autocorrect optional) with Solinear's bar on
      top (Custom, Shortcut, Ctrl, Shift, Alt, Win, •••, ✕). Any bar key swaps in Solinear's own keys (real key
      down/up, several at once); Mac names and shortcuts on a Mac host.
-   - **Toolbar and menu:** keyboard, switch screen, menu, quit; the menu adds Desktop, Lock, Rotate, PC settings,
-     Task Manager, Files, Ctrl+Alt+Del / Force quit, Power, and the mouse and keyboard switches.
+   - **Game pad and controller** (`SolGamePad`): sticks, buttons and touch areas you can move, resize, add and
+     re-map, with named presets; the controller is sent as a DualShock on player 1 (analog sticks, triggers,
+     touchpad, gyro).
+   - **Toolbar and menu:** keyboard, game pad, switch screen, menu, quit; the menu adds Sound on/off, Desktop,
+     Lock, Rotate, PC settings, Task Manager, Files, Send files, Get files, Ctrl+Alt+Del / Force quit, Power, the
+     mouse and keyboard switches, and Quality / resolution / frame rate (each restarts the stream).
+   - **Files** (`SolFiles`): sending uses the host's `POST /file/put`. Getting a file from the computer has no
+     host call of its own, so it reads through `POST /ai/run` (AI control with running commands must be on
+     there) in small pieces: fine for documents, slow for anything big. Received files are in the Files app
+     under Solinear → Received.
    - A hardware mouse, trackpad, pencil or keyboard still goes to Moonlight as before.
 6. A computer's ⋮ menu: Terminal, Restart, Shut down, Sleep, Pair again.
 7. **Terminal** (`TerminalViewController`, SwiftTerm): a command line on one of your own computers. Each line goes
@@ -43,9 +51,8 @@ yet.** Expect things to fix on the first real run.
    (editors, `ssh`, a REPL) don't work. The folder is remembered between commands.
 8. **Settings:** theme, the two privacy switches, Advanced (Moonlight's own PC list and settings), About, Sign out.
 
-Not there yet: the on-screen game pad and controller, sending files, screenshots, sound on/off and
-quality/resolution/frame rate in the stream menu, the controller screen, Peek, the activity log, agent mode,
-guests and pairing codes, wake, and the updater.
+Not there yet: screenshots, the controller screen (phone as a desk controller), Peek, the activity log, agent
+mode, guests and pairing codes, wake, and the updater. `TODO.md` has the queue.
 
 ## Layout
 
@@ -66,7 +73,8 @@ the space it has and takes margins, card columns, key sizes and sheet sizes from
 | `Solinear/SolLayout.swift` | Device list and layout templates |
 | `Solinear/DevicesViewController.swift` | Sign in, the cards, Play |
 | `Solinear/SolSettingsViewController.swift` | Settings |
-| `Solinear/StreamControls.swift`, `SolViewport.swift`, `SolVirtualMouse.swift`, `SolKeyBar.swift` | The stream controls |
+| `Solinear/StreamControls.swift`, `SolViewport.swift`, `SolVirtualMouse.swift`, `SolKeyBar.swift`, `SolGamePad.swift` | The stream controls |
+| `Solinear/SolFiles.swift` | Files to and from a computer |
 | `Solinear/TerminalViewController.swift` | The Terminal screen |
 | `Solinear/SolRes`, `Solinear/SolAssets.xcassets`, `AppIcon.appiconset` | Fonts and strings, icons, the app icon |
 | `project.rb` | Adds all of it, the Go framework and the SwiftTerm package to Moonlight's Xcode project |

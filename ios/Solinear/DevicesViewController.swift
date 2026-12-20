@@ -35,6 +35,7 @@ final class DevicesViewController: UIViewController {
     private var pinging = Set<String>()
     private var connectId: Int?
     private var lastHost: SolHost?
+    private var lastHost: SolHost?
     private var working = false
     private var cancelled = SolFlag()
     private var shownSize = CGSize.zero
@@ -224,6 +225,23 @@ final class DevicesViewController: UIViewController {
             SolStreamSession.restart = nil
             working = true
             setBusy(Sol.s("sol_sc_switching"))
+            DispatchQueue.global(qos: .userInitiated).async {
+                let problem = again()
+                DispatchQueue.main.async {
+                    self.working = false
+                    self.setBusy(nil)
+                    if let problem = problem {
+                        self.showResult(problem)
+                    }
+                    self.connect(host) // reconnect either way, so a failed switch doesn't leave you with no stream
+                }
+            }
+        }
+        // ...unless the stream closed only to switch screens: do that, then connect to the same computer again
+        if let again = SolStreamSession.restart, let host = lastHost, !working {
+            SolStreamSession.restart = nil
+            working = true
+            setBusy(SolStreamSession.restartText ?? Sol.s("sol_sc_switching"))
             DispatchQueue.global(qos: .userInitiated).async {
                 let problem = again()
                 DispatchQueue.main.async {
@@ -672,6 +690,9 @@ final class DevicesViewController: UIViewController {
     private func menu(_ host: SolHost, from source: UIView) {
         let sheet = UIAlertController(title: host.name, message: nil, preferredStyle: .actionSheet)
         if !host.shared {
+            sheet.addAction(UIAlertAction(title: Sol.s("sol_files_title"), style: .default) { _ in
+                self.present(SolFilesViewController.sheet(for: host), animated: true)
+            })
             sheet.addAction(UIAlertAction(title: "Terminal", style: .default) { _ in
                 self.navigationController?.pushViewController(TerminalViewController(host: host), animated: true)
             })
@@ -911,6 +932,9 @@ final class DevicesViewController: UIViewController {
             if flag.isSet {
                 return
             }
+            SolStreamSession.host = host
+            SolStreamSession.restart = nil
+            self.lastHost = host
             SolStreamSession.host = host
             SolStreamSession.restart = nil
             self.lastHost = host
