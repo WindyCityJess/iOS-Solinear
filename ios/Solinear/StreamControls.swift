@@ -6,8 +6,6 @@
 //  keyboard (SolKeyBar), a floating toolbar and the menu sheet. Only on streams started from Solinear's device
 //  list; a stream started from Moonlight's own PC list is unchanged.
 //
-//  Not here yet: the game pad and the controller, sending files, screenshots, sound on/off, and changing quality,
-//  resolution or frame rate from the menu (those are in Settings → Advanced for now).
 //
 
 import UIKit
@@ -36,7 +34,7 @@ private final class SolStreamOverlay: UIView {
 }
 
 @objc(SolStreamControls)
-final class StreamControls: NSObject, SolViewportListener, SolKeyBarListener {
+final class StreamControls: NSObject, SolViewportListener, SolKeyBarListener, SolGamePadListener {
     private static var key = 0
 
     private weak var controller: UIViewController?
@@ -47,6 +45,10 @@ final class StreamControls: NSObject, SolViewportListener, SolKeyBarListener {
     private let prefs = UserDefaults.standard
     private var viewport: SolViewport!
     private let keyBar = SolKeyBar()
+    private let pad = SolGamePad(kind: .pad)
+    private let ctl = SolGamePad(kind: .controller) // the Deck-style controller, sent as a real (DualShock) controller
+    private var gpFlags = 0, gpLt = 0, gpRt = 0, lsx = 0, lsy = 0, rsx = 0, rsy = 0
+    private var gpArrived = false
     private let bar = SolGlass(radius: 16, dark: true)
     private var barBottom: NSLayoutConstraint!
     private let scrim = UIControl()
@@ -91,6 +93,15 @@ final class StreamControls: NSObject, SolViewportListener, SolKeyBarListener {
 
         viewport = SolViewport(root: root, overlay: overlay, streamView: streamView, width: width, height: height, listener: self)
         viewport.setTouchMode((prefs.string(forKey: "sol.touch_mode") ?? "cursor") != "cursor")
+
+        for p in [pad, ctl] {
+            p.listener = self
+            p.host = controller
+            p.usePc(host.name)
+            p.frame = overlay.bounds
+            p.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            overlay.addSubview(p)
+        }
 
         keyBar.listener = self
         keyBar.host = controller
@@ -186,6 +197,7 @@ final class StreamControls: NSObject, SolViewportListener, SolKeyBarListener {
         let keyboard = SolKeyboardGlyph()
         keyboard.accessibilityLabel = Sol.s("sol_sc_keyboard")
         var tools: [UIView] = [tap(keyboard) { [weak self] in self?.openKeyboard() }]
+        tools.append(tool("✚", Sol.s("sol_sc_game_pad"), red: false) { [weak self] in self?.openPad() })
         if !shared {
             tools.append(tool("⇄", Sol.s("sol_sc_screen"), red: false) { [weak self] in self?.pickScreen() })
         }
@@ -240,9 +252,102 @@ final class StreamControls: NSObject, SolViewportListener, SolKeyBarListener {
         return tap(t, action)
     }
 
-    /// The toolbar makes way for the keyboard.
+    /// The toolbar makes way for the keyboard and for a pad, which has its own small bar.
     private func syncBar() {
-        bar.isHidden = keyBar.isOpen
+        bar.isHidden = keyBar.isOpen || !pad.isHidden || !ctl.isHidden
+    }
+
+    // MARK: - Game pad and controller
+
+    private func openPad() {
+        ctl.hide()
+        pad.show()
+        syncBar()
+    }
+
+    /// Announces player 1 as a DualShock the first time, then shows the controller.
+    private func openController() {
+        if !gpArrived {
+            gpArrived = true
+            SolInput.controllerArrived()
+        }
+        pad.hide()
+        ctl.show()
+        syncBar()
+    }
+
+    private func sendPad() {
+        SolInput.controllerButtons(Int32(gpFlags), leftTrigger: Int32(gpLt), rightTrigger: Int32(gpRt),
+                                   leftX: Int32(lsx), leftY: Int32(lsy), rightX: Int32(rsx), rightY: Int32(rsy))
+    }
+
+    func padKey(_ vk: Int, down: Bool) {
+        sendKey(vk, down)
+    }
+
+    func padMouseButton(_ button: Int, down: Bool) {
+        SolInput.mouseButton(Int32(button), down: down)
+    }
+
+    func padScroll(_ notches: Int) {
+        SolInput.scroll(Int32(notches * 120))
+    }
+
+    func padMouseMove(_ dx: Int, _ dy: Int) {
+        SolInput.mouseMoveX(Int32(dx), y: Int32(dy))
+    }
+
+    func padClose(_ pad: SolGamePad) {
+        pad.hide()
+        syncBar()
+    }
+
+    func padExit() {
+        quit()
+    }
+
+    func padKeyboard() {
+        openKeyboard()
+    }
+
+    /// Win+Space on Windows, Ctrl+Space on a Mac.
+    func padLanguage() {
+        if mac { combo(0xA2, 0x20) } else { combo(0x5B, 0x20) }
+    }
+
+    func padDelay() -> Int {
+        return Int(SolInput.roundTripMs())
+    }
+
+    func padButton(_ flag: Int, down: Bool) {
+        gpFlags = down ? gpFlags | flag : gpFlags & ~flag
+        sendPad()
+    }
+
+    func padTrigger(right: Bool, down: Bool) {
+        if right { gpRt = down ? 255 : 0 } else { gpLt = down ? 255 : 0 }
+        sendPad()
+    }
+
+    func padStick(right: Bool, x: CGFloat, y: CGFloat) {
+        let sx = Int((x * 32767).rounded()), sy = Int((y * 32767).rounded())
+        if right {
+            rsx = sx
+            rsy = sy
+        } else {
+            lsx = sx
+            lsy = sy
+        }
+        sendPad()
+    }
+
+    func padTouch(_ phase: Int, x: CGFloat, y: CGFloat) {
+        SolInput.controllerTouch(Int32(phase), x: Float(x), y: Float(y))
+    }
+
+    func padGyro(x: Double, y: Double, z: Double) {
+        let deg = 180 / Double.pi
+        SolInput.controllerGyroX(Float(x * deg), y: Float(y * deg), z: Float(z * deg))
     }
 
     private func openKeyboard() {
@@ -252,6 +357,8 @@ final class StreamControls: NSObject, SolViewportListener, SolKeyBarListener {
     }
 
     private func quit() {
+        pad.hide()
+        ctl.hide()
         keyBar.close()
         viewport.detach()
         // Moonlight's own way out of the stream (it tears the connection down and pops this screen)
@@ -436,10 +543,14 @@ final class StreamControls: NSObject, SolViewportListener, SolKeyBarListener {
         })
 
         section(Sol.s("sol_sc_keyboard"))
-        panel.addArrangedSubview(grid([tile("✎", Sol.s("sol_sc_custom"), danger: false) { [weak self] in
-            self?.openKeyboard()
-            self?.keyBar.openCustom()
-        }]))
+        panel.addArrangedSubview(grid([
+            tile("✎", Sol.s("sol_sc_custom"), danger: false) { [weak self] in
+                self?.openKeyboard()
+                self?.keyBar.openCustom()
+            },
+            tile("✚", Sol.s("sol_sc_game_pad"), danger: false, closing { [weak self] in self?.openPad() }),
+            tile("◎", Sol.s("sol_sc_controller"), danger: false, closing { [weak self] in self?.openController() }),
+        ]))
         panel.addArrangedSubview(toggle(Sol.s("sol_sc_autocorrect"), Sol.s("sol_sc_autocorrect_hint"),
                                         prefs.object(forKey: "sol.autocorrect") as? Bool ?? true) { [weak self] on in
             self?.prefs.set(on, forKey: "sol.autocorrect")

@@ -62,6 +62,16 @@ typedef NS_ENUM(NSInteger, SolPairState) {
 /// Moonlight's round trip estimate in ms; 0 before the stream is up.
 + (int)roundTripMs;
 
+/// The on-screen controller is player 1, announced once as a DualShock (touchpad, gyro, analog triggers).
++ (void)controllerArrived;
+/// Its whole state: button flags, triggers 0...255, sticks -32767...32767 (y up positive).
++ (void)controllerButtons:(int)buttons leftTrigger:(int)lt rightTrigger:(int)rt
+                  leftX:(int)lsx leftY:(int)lsy rightX:(int)rsx rightY:(int)rsy;
+/// Its touchpad: phase 0 down, 1 move, 2 up; x, y 0...1.
++ (void)controllerTouch:(int)phase x:(float)x y:(float)y;
+/// Its gyro, degrees a second.
++ (void)controllerGyroX:(float)x y:(float)y z:(float)z;
+
 @end
 
 /// Solinear's Swift stream controls (StreamControls.swift), as Moonlight's stream screen sees them.

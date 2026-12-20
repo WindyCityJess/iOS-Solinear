@@ -79,6 +79,26 @@ BOOL SolStreamAttach(UIViewController* controller, UIView* streamView, int width
     return LiGetEstimatedRttInfo(&rtt, &variance) ? (int)rtt : 0;
 }
 
++ (void)controllerArrived {
+    uint32_t buttons = A_FLAG | B_FLAG | X_FLAG | Y_FLAG | UP_FLAG | DOWN_FLAG | LEFT_FLAG | RIGHT_FLAG | LB_FLAG | RB_FLAG
+        | PLAY_FLAG | BACK_FLAG | LS_CLK_FLAG | RS_CLK_FLAG | SPECIAL_FLAG | TOUCHPAD_FLAG;
+    LiSendControllerArrivalEvent(0, 1, LI_CTYPE_PS, buttons, LI_CCAP_ANALOG_TRIGGERS | LI_CCAP_TOUCHPAD | LI_CCAP_GYRO);
+}
+
++ (void)controllerButtons:(int)buttons leftTrigger:(int)lt rightTrigger:(int)rt
+                  leftX:(int)lsx leftY:(int)lsy rightX:(int)rsx rightY:(int)rsy {
+    LiSendMultiControllerEvent(0, 1, buttons, (unsigned char)lt, (unsigned char)rt, (short)lsx, (short)lsy, (short)rsx, (short)rsy);
+}
+
++ (void)controllerTouch:(int)phase x:(float)x y:(float)y {
+    uint8_t type = phase == 0 ? LI_TOUCH_EVENT_DOWN : phase == 1 ? LI_TOUCH_EVENT_MOVE : LI_TOUCH_EVENT_UP;
+    LiSendControllerTouchEvent(0, type, 0, x, y, 1.0f);
+}
+
++ (void)controllerGyroX:(float)x y:(float)y z:(float)z {
+    LiSendControllerMotionEvent(0, LI_MOTION_TYPE_GYRO, x, y, z);
+}
+
 @end
 
 @interface SolPairWaiter : NSObject <PairCallback>
