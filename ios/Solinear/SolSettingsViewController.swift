@@ -2,7 +2,7 @@
 //  SolSettingsViewController.swift
 //  Solinear for iOS
 //
-//  Solinear's own options, laid out like the Android client's SettingsActivity / SettingsPage: a heading, kickers,
+//  Solinear's own options: a heading, kickers,
 //  and glass lists of rows (label + value, switch, or a few choices side by side), with the tab bar over the end.
 //  Rows for things iOS does not have yet (drag speed, pad presets, phone approval, the updater) are left out.
 //
@@ -16,6 +16,14 @@ final class SolSettingsViewController: UIViewController {
     private var toggles: [(Bool) -> Void] = []
     private var themeCells: [UILabel] = []
     private let tabs = SolTabBar(selected: 1)
+    // set from the layout template (SolLayout) whenever the space changes
+    private var shownSize = CGSize.zero
+    private var rootWidth: NSLayoutConstraint!
+    private var rootTop: NSLayoutConstraint!
+    private var rootBottom: NSLayoutConstraint!
+    private var tabsLeading: NSLayoutConstraint!
+    private var tabsTrailing: NSLayoutConstraint!
+    private var tabsBottom: NSLayoutConstraint!
     private static let themes = ["", "light", "dark"]
 
     override func viewDidLoad() {
@@ -44,21 +52,40 @@ final class SolSettingsViewController: UIViewController {
         view.addSubview(tabs)
 
         let safe = view.safeAreaLayoutGuide
+        rootTop = root.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor)
+        rootBottom = root.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor) // the tab bar floats over the end
+        rootWidth = root.widthAnchor.constraint(equalToConstant: 300)
+        tabsLeading = tabs.leadingAnchor.constraint(equalTo: safe.leadingAnchor)
+        tabsTrailing = tabs.trailingAnchor.constraint(equalTo: safe.trailingAnchor)
+        tabsBottom = tabs.bottomAnchor.constraint(equalTo: safe.bottomAnchor)
         NSLayoutConstraint.activate([
             scroll.topAnchor.constraint(equalTo: safe.topAnchor),
             scroll.leadingAnchor.constraint(equalTo: safe.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: safe.trailingAnchor),
             scroll.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            root.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 16),
-            root.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor, constant: 16),
-            root.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor, constant: -16),
-            root.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -96), // the tab bar floats over the end
-            root.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -32),
-            tabs.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 14),
-            tabs.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -14),
-            tabs.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -14),
+            scroll.contentLayoutGuide.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor),
+            root.centerXAnchor.constraint(equalTo: scroll.contentLayoutGuide.centerXAnchor),
+            rootTop, rootBottom, rootWidth, tabsLeading, tabsTrailing, tabsBottom,
         ])
         build()
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        if view.bounds.size == shownSize {
+            return
+        }
+        shownSize = view.bounds.size
+        let layout = SolLayout.current(for: view)
+        let room = view.safeAreaLayoutGuide.layoutFrame.width
+        // a list of settings reads badly when very wide: the template's page width, at most 720
+        let wide = min(room, layout.pageMaxWidth > 0 ? min(layout.pageMaxWidth, 720) : 720)
+        rootWidth.constant = max(200, wide - 2 * layout.pageMargin)
+        rootTop.constant = layout.pageMargin
+        rootBottom.constant = -(layout.pageEndRoom - 54) // only the tab bar floats here, no status strip
+        tabsLeading.constant = layout.dockMargin
+        tabsTrailing.constant = -layout.dockMargin
+        tabsBottom.constant = -layout.dockMargin
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -84,7 +111,9 @@ final class SolSettingsViewController: UIViewController {
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0"
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
         row(Sol.s("sol_about", build), "›") { [weak self] in
-            let alert = UIAlertController(title: "Solinear", message: Sol.s("sol_build_line", build) + "\n" + version, preferredStyle: .alert)
+            let size = self?.view.bounds.size ?? .zero
+            let about = Sol.s("sol_build_line", build) + "\n" + version + "\n" + SolDevices.current.name + " · " + SolLayout.current(for: size).name
+            let alert = UIAlertController(title: "Solinear", message: about, preferredStyle: .alert)
             alert.addAction(UIAlertAction(title: Sol.s("sol_ok"), style: .default))
             self?.present(alert, animated: true)
         }
@@ -212,7 +241,7 @@ final class SolSettingsViewController: UIViewController {
         toggles[sender.tag](sender.isOn)
     }
 
-    /// The Theme row: its three choices side by side in a soft well, the selected cell raised (Sol.segmented).
+    /// The Theme row: its three choices side by side in a soft well, the selected cell raised.
     private func segmented(_ label: String, _ names: [String], selected: Int) {
         let well = UIStackView()
         well.axis = .horizontal

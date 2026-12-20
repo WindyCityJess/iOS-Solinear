@@ -40,6 +40,31 @@ index 1b2cb5d..f6aeec0 100644
 +#import <UIKit/UIKit.h>
 +#import "SolNode.h"
 +#import "SolStream.h"
+diff --git a/Limelight/Input/StreamView.m b/Limelight/Input/StreamView.m
+index 1efea67..42ec810 100644
+--- a/Limelight/Input/StreamView.m
++++ b/Limelight/Input/StreamView.m
+@@ -7,6 +7,7 @@
+ //
+ 
+ #import "StreamView.h"
++#import "SolStream.h"
+ #include <Limelight.h>
+ #import <AVFoundation/AVFoundation.h>
+ #import <objc/runtime.h>
+@@ -81,7 +82,11 @@
+     
+     onScreenControls = [[OnScreenControls alloc] initWithView:self controllerSup:controllerSupport streamConfig:streamConfig];
+     OnScreenControlsLevel level = (OnScreenControlsLevel)[settings.onscreenControls integerValue];
+-    if (settings.absoluteTouchMode) {
++    if (SolStreamPending()) {
++        // Solinear's own controls take the fingers on this stream
++        [onScreenControls setLevel:OnScreenControlsLevelOff];
++    }
++    else if (settings.absoluteTouchMode) {
+         Log(LOG_I, @"On-screen controls disabled in absolute touch mode");
+         [onScreenControls setLevel:OnScreenControlsLevelOff];
+     }
 diff --git a/Limelight/Limelight-Info.plist b/Limelight/Limelight-Info.plist
 index d3b1463..82c93d7 100644
 --- a/Limelight/Limelight-Info.plist
@@ -76,3 +101,56 @@ index d3b1463..82c93d7 100644
  		<string>UIInterfaceOrientationLandscapeLeft</string>
  		<string>UIInterfaceOrientationLandscapeRight</string>
  	</array>
+diff --git a/Limelight/ViewControllers/StreamFrameViewController.m b/Limelight/ViewControllers/StreamFrameViewController.m
+index ae3b970..ee826a8 100644
+--- a/Limelight/ViewControllers/StreamFrameViewController.m
++++ b/Limelight/ViewControllers/StreamFrameViewController.m
+@@ -7,6 +7,7 @@
+ //
+ 
+ #import "StreamFrameViewController.h"
++#import "SolStream.h"
+ #import "MainFrameViewController.h"
+ #import "VideoDecoderRenderer.h"
+ #import "StreamManager.h"
+@@ -38,6 +39,7 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
+ #endif
+ 
+ @implementation StreamFrameViewController {
++    BOOL _solinear; // Solinear's stream controls are on this screen and own the picture's size and position
+     ControllerSupport *_controllerSupport;
+     StreamManager *_streamMan;
+     TemporarySettings *_settings;
+@@ -200,7 +202,7 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
+ #endif
+     
+     // Only enable scroll and zoom in absolute touch mode
+-    if (_settings.absoluteTouchMode) {
++    if (_settings.absoluteTouchMode && !SolStreamPending()) {
+         _scrollView = [[UIScrollView alloc] initWithFrame:self.view.frame];
+ #if !TARGET_OS_TV
+         [_scrollView.panGestureRecognizer setMinimumNumberOfTouches:2];
+@@ -222,6 +224,14 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
+     [self.view addSubview:_stageLabel];
+     [self.view addSubview:_spinner];
+     [self.view addSubview:_tipLabel];
++
++#if !TARGET_OS_TV
++    // Solinear: its ring mouse, keyboard bar and menu, for streams started from its device list
++    _solinear = SolStreamAttach(self, _streamView, self.streamConfig.width, self.streamConfig.height);
++    if (_solinear) {
++        _tipLabel.hidden = YES;
++    }
++#endif
+ }
+ 
+ - (void)viewDidLayoutSubviews {
+@@ -239,7 +249,7 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
+             _scrollView.contentSize = bounds.size;
+         }
+     }
+-    else if (!CGRectEqualToRect(_streamView.frame, bounds)) {
++    else if (!_solinear && !CGRectEqualToRect(_streamView.frame, bounds)) {
+         _streamView.frame = bounds;
+     }
+ 

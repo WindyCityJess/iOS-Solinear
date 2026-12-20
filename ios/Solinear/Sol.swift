@@ -2,16 +2,16 @@
 //  Sol.swift
 //  Solinear for iOS
 //
-//  Solinear's look, ported from the Android client's com.solinear.ui.Sol: the website's off-white or near-black,
+//  Solinear's look: the website's off-white or near-black,
 //  Geist, one red accent, glass panels. Palette, fonts, words and small view factories for the native screens.
-//  The fonts, strings and icons themselves come from the Android client (ios/tools/import_android.py).
+//  The fonts and strings are in SolRes, the icons in SolAssets.
 //
 
 import UIKit
 import CoreText
 
 enum Sol {
-    // MARK: - Palette (Sol.java palette())
+    // MARK: - Palette
 
     static let red = UIColor(hex: 0xFFFF3B24)
     static let red2 = UIColor(hex: 0xFFFF7A1A)
@@ -57,7 +57,7 @@ enum Sol {
         }
     }
 
-    // MARK: - Words (SolRes/<lang>.lproj/Sol.strings, the Android client's sol_* strings)
+    // MARK: - Words (SolRes/<lang>.lproj/Sol.strings)
 
     static let resources: Bundle = {
         if let path = Bundle.main.path(forResource: "SolRes", ofType: nil), let b = Bundle(path: path) {
@@ -66,7 +66,7 @@ enum Sol {
         return Bundle.main
     }()
 
-    /// The string for an Android resource name, e.g. Sol.s("sol_connecting", host.name).
+    /// The string for a key of Sol.strings, e.g. Sol.s("sol_connecting", host.name).
     static func s(_ key: String, _ args: CVarArg...) -> String {
         let format = resources.localizedString(forKey: key, value: key, table: "Sol")
         if args.isEmpty {
@@ -157,14 +157,14 @@ enum Sol {
 }
 
 extension UIColor {
-    /// 0xAARRGGBB, as Android writes colours.
+    /// 0xAARRGGBB.
     convenience init(hex: UInt32) {
         self.init(red: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
                   blue: CGFloat(hex & 0xFF) / 255, alpha: CGFloat((hex >> 24) & 0xFF) / 255)
     }
 }
 
-/// A pill of small mono text on the soft "pressed" fill (Sol.tag).
+/// A pill of small mono text on the soft "pressed" fill.
 final class SolPill: UIView {
     let label = UILabel()
 
@@ -229,8 +229,8 @@ final class SolButton: UIButton {
     }
 }
 
-/// A glass panel (Sol.glass): a see-through fill from top left to bottom right, a hairline edge and a highlight
-/// along the top. With `frost` it also blurs what is behind it (Sol.Frost).
+/// A glass panel : a see-through fill from top left to bottom right, a hairline edge and a highlight
+/// along the top. With `frost` it also blurs what is behind it.
 class SolGlass: UIView {
     private let fill = CAGradientLayer()
     private let hi = CAGradientLayer()
@@ -240,7 +240,7 @@ class SolGlass: UIView {
     /// Put content here, not on the panel itself.
     let content = UIView()
 
-    /// dark: over the stream picture or a wallpaper, the same in either theme (Sol.glassDark).
+    /// dark: over the stream picture or a wallpaper, the same in either theme.
     init(radius: CGFloat, frost: Bool = false, dark: Bool = false) {
         self.radius = radius
         self.dark = dark
@@ -295,7 +295,7 @@ class SolGlass: UIView {
     }
 }
 
-/// The page background (Sol.backdrop): the theme colour with a warm glow top right and bottom left, for the glass to sit on.
+/// The page background : the theme colour with a warm glow top right and bottom left, for the glass to sit on.
 final class SolBackdrop: UIView {
     private let top = CAGradientLayer()
     private let bottom = CAGradientLayer()
@@ -336,7 +336,7 @@ final class SolBackdrop: UIView {
     }
 }
 
-/// The glass tab bar under Devices and Settings (Tabs.java).
+/// The glass tab bar under Devices and Settings.
 final class SolTabBar: UIView {
     /// 0 = Devices, 1 = Settings.
     var onPick: ((Int) -> Void)?

@@ -30,6 +30,57 @@
 static NSString* const SOL_ADDRESS = @"[::1]:57989";
 static NSString* const SOL_CERT_PREFIX = @"solinear.cert.";
 
+static BOOL solStreamPending = NO;
+
+BOOL SolStreamPending(void) {
+    return solStreamPending;
+}
+
+BOOL SolStreamAttach(UIViewController* controller, UIView* streamView, int width, int height) {
+    if (!solStreamPending) {
+        return NO; // a stream started from Moonlight's own PC list: unchanged
+    }
+    solStreamPending = NO;
+    Class<SolStreamAttaching> controls = NSClassFromString(@"SolStreamControls");
+    return controls != nil && [controls attachToController:controller streamView:streamView width:width height:height];
+}
+
+@implementation SolInput
+
++ (void)mouseX:(int)x y:(int)y width:(int)width height:(int)height {
+    LiSendMousePositionEvent((short)x, (short)y, (short)width, (short)height);
+}
+
++ (void)mouseMoveX:(int)dx y:(int)dy {
+    LiSendMouseMoveEvent((short)dx, (short)dy);
+}
+
++ (void)mouseButton:(int)button down:(BOOL)down {
+    LiSendMouseButtonEvent(down ? BUTTON_ACTION_PRESS : BUTTON_ACTION_RELEASE, button);
+}
+
++ (void)scroll:(int)amount {
+    LiSendHighResScrollEvent((short)amount);
+}
+
++ (void)key:(int)vk down:(BOOL)down modifiers:(int)modifiers {
+    LiSendKeyboardEvent((short)(0x8000 | (vk & 0xFF)), down ? KEY_ACTION_DOWN : KEY_ACTION_UP, (char)modifiers);
+}
+
++ (void)text:(NSString*)text {
+    const char* utf8 = [text UTF8String];
+    if (utf8 != NULL) {
+        LiSendUtf8TextEvent(utf8, (unsigned int)strlen(utf8));
+    }
+}
+
++ (int)roundTripMs {
+    uint32_t rtt = 0, variance = 0;
+    return LiGetEstimatedRttInfo(&rtt, &variance) ? (int)rtt : 0;
+}
+
+@end
+
 @interface SolPairWaiter : NSObject <PairCallback>
 @property (copy) void (^pinHandler)(NSString*);
 @property (atomic) BOOL done;
@@ -300,6 +351,7 @@ static NSString* const SOL_CERT_PREFIX = @"solinear.cert.";
 }
 
 + (UIViewController*)streamControllerForConfig:(id)config {
+    solStreamPending = YES;
     StreamFrameViewController* controller = [[StreamFrameViewController alloc] init];
     controller.streamConfig = (StreamConfiguration*)config;
     return controller;

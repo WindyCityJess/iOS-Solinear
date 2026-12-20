@@ -44,4 +44,42 @@ typedef NS_ENUM(NSInteger, SolPairState) {
 
 @end
 
+/// What Solinear's stream controls send to the host (Moonlight's C library underneath). Any thread.
+@interface SolInput : NSObject
+
+/// The pointer to an absolute spot of a picture `width` x `height` host pixels big.
++ (void)mouseX:(int)x y:(int)y width:(int)width height:(int)height;
+/// A relative move, in host mouse counts.
++ (void)mouseMoveX:(int)dx y:(int)dy;
+/// button: 1 = left, 2 = middle, 3 = right.
++ (void)mouseButton:(int)button down:(BOOL)down;
+/// 120 = one wheel notch up, -120 = one down.
++ (void)scroll:(int)amount;
+/// A Windows virtual-key code; modifiers: 1 Shift, 2 Ctrl, 4 Alt, 8 Win.
++ (void)key:(int)vk down:(BOOL)down modifiers:(int)modifiers;
+/// Text as typed on the phone keyboard (any language).
++ (void)text:(NSString*)text;
+/// Moonlight's round trip estimate in ms; 0 before the stream is up.
++ (int)roundTripMs;
+
+@end
+
+/// Solinear's Swift stream controls (StreamControls.swift), as Moonlight's stream screen sees them.
+@protocol SolStreamAttaching <NSObject>
++ (BOOL)attachToController:(UIViewController*)controller streamView:(UIView*)streamView width:(int)width height:(int)height;
+@end
+
 NS_ASSUME_NONNULL_END
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+/// YES between SolStream's streamControllerForConfig and that stream screen loading: this stream is Solinear's,
+/// so Moonlight leaves its own touch extras (zoom scroll view, on-screen gamepad) off.
+BOOL SolStreamPending(void);
+/// Called by Moonlight's stream screen once its views exist. YES = Solinear's controls are on it and own the
+/// picture's size and position.
+BOOL SolStreamAttach(UIViewController* _Nonnull controller, UIView* _Nonnull streamView, int width, int height);
+#ifdef __cplusplus
+}
+#endif

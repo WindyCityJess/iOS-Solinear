@@ -6,7 +6,8 @@
 #import "SolRoot.h"
 #import "StreamFrameViewController.h"
 
-/// Solinear's screens turn with the phone; Moonlight's stream screen stays sideways, as upstream has it.
+/// Solinear's screens turn with the phone. The stream follows its menu's Rotate setting
+/// ("sol.rotation": 0 = follows the phone, 1 = upright, 2 = sideways).
 @interface SolNavigationController : UINavigationController
 @end
 
@@ -14,7 +15,11 @@
 
 - (UIInterfaceOrientationMask)supportedInterfaceOrientations {
     if ([self.topViewController isKindOfClass:[StreamFrameViewController class]]) {
-        return UIInterfaceOrientationMaskLandscape;
+        switch ([[NSUserDefaults standardUserDefaults] integerForKey:@"sol.rotation"]) {
+            case 1: return UIInterfaceOrientationMaskPortrait;
+            case 2: return UIInterfaceOrientationMaskLandscape;
+            default: break;
+        }
     }
     return UIInterfaceOrientationMaskAll;
 }

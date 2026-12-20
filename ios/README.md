@@ -1,58 +1,88 @@
-# Solinear for iOS (first milestone, not yet compiled)
+# Solinear for iOS
 
 Solinear's iPhone and iPad client: upstream [moonlight-ios](https://github.com/moonlight-stream/moonlight-ios)
 (GPL-3.0) at commit `58c88dc`, a small patch (`moonlight-ios.patch`), Solinear's own screens (`Solinear/`), the
-network helper built into the app as a Go library (`app/helper/mobile`, via gomobile, the same package the Android
-app uses), and [SwiftTerm](https://github.com/GalaxNet-Ltd/SwiftTerm) (MIT) for the Terminal screen. Like Android,
-iOS is a client: it streams your PCs and Macs, it can't be streamed.
+network helper built into the app as a Go library (`app/helper/mobile`, via gomobile), and
+[SwiftTerm](https://github.com/GalaxNet-Ltd/SwiftTerm) (MIT) for the Terminal screen. iOS is a client: it streams
+your PCs and Macs, it can't be streamed.
 
-**Status: written on Windows, never built.** Nothing here has been through a compiler or run on a device yet. The
-first macOS build (GitHub Actions, `.github/workflows/ios.yml`) will show what needs fixing.
+**Status: it builds (GitHub Actions, `.github/workflows/ios.yml`); it has not been run on a simulator or a device
+yet.** Expect things to fix on the first real run.
 
 ## What it does
 
-1. Starts the node in the app (`SolNode`: `MobileStart(stateDir, hostname)` → `"<port> <token>"`, the control API in
-   `app/CONTRACT.md` "Network helper"). No Tailscale app and no VPN slot.
-2. Not signed in: **Sign in with Tailscale** opens the login link from `POST /login` in the browser.
-3. Signed in: lists the account's online computers whose agent answers `GET /info`.
-4. Tap one (`DevicesViewController.connect`): `POST /connect`, `POST /session`, pair if needed (Moonlight's
-   `PairManager` makes the PIN, the app posts it to the agent's `/pair`; `/cancel` on failure),
-   `POST /keys {"client_os": "mac"}` (an Apple keyboard: Cmd+C copies on a Windows host, the Mac client's mapping in
-   `app/src-tauri/src/keys.rs`), then Moonlight's stream screen on the host's "Desktop" app through `[::1]:57989`.
-   The paired server certificate is kept per host IP.
-5. A computer's ••• menu: Play, Terminal, Lock, Sleep, Pair again. The list's ••• menu: Refresh, Moonlight PCs
-   (advanced), Sign out.
-6. **Terminal** (`TerminalViewController`, SwiftTerm): a command line on one of your own computers. Each line goes
+1. Starts the network node in the app (`SolNode`: `MobileStart(stateDir, hostname)` → `"<port> <token>"`, the
+   control API in `app/CONTRACT.md` "Network helper"). No Tailscale app and no VPN slot.
+2. Not signed in: **Sign in** opens the login link from `POST /login` in the browser.
+3. Signed in: a glass card for each of the account's online computers whose agent answers `GET /info`: its
+   wallpaper, address and name, how it is connected, and the red Play button.
+4. Play (`DevicesViewController.run`): `POST /connect`, `POST /session` (with the privacy picks from Settings), pair
+   if needed (Moonlight's `PairManager` makes the PIN, the app posts it to the agent's `/pair`; `/cancel` on
+   failure), `POST /keys {"client_os": "mac"}` (an Apple keyboard: Cmd+C copies on a Windows host, the Mac client's
+   mapping in `app/src-tauri/src/keys.rs`), then Moonlight's stream screen on the host's "Desktop" app through
+   `[::1]:57989`. The paired server certificate is kept per host IP.
+5. On the stream (`StreamControls`, only for streams started from the device list):
+   - **Ring mouse** (`SolVirtualMouse`, view logic in `SolViewport`): the host pointer's tip is fixed to the grey
+     mouse's top-left corner. Drag the centre pad to move it; left/right arcs = tap to click, hold or drag = drag
+     with that button; hold the top dot and circle it = scroll, tap = middle click; bottom striped dot = menu;
+     padlock pins it; x shrinks it to a dot docked at the edge. Pinch zooms 1x-4x; zoomed, the view follows the mouse.
+   - **Touch mode** (or the mouse shrunk or off): a drag within 0.3 s slides the picture (scrolls when it all
+     fits), a drag after 0.3 s drags with the left button, a still finger clicks when it lifts and right-clicks
+     from 0.75 s. Two fingers scroll or pinch, two-finger tap = right click, three-finger tap = keyboard.
+   - **Gaming mode:** drags only move the mouse; a quick tap clicks.
+   - **Keyboard** (`SolKeyBar`): the phone's keyboard (any language, autocorrect optional) with Solinear's bar on
+     top (Custom, Shortcut, Ctrl, Shift, Alt, Win, •••, ✕). Any bar key swaps in Solinear's own keys (real key
+     down/up, several at once); Mac names and shortcuts on a Mac host.
+   - **Toolbar and menu:** keyboard, switch screen, menu, quit; the menu adds Desktop, Lock, Rotate, PC settings,
+     Task Manager, Files, Ctrl+Alt+Del / Force quit, Power, and the mouse and keyboard switches.
+   - A hardware mouse, trackpad, pencil or keyboard still goes to Moonlight as before.
+6. A computer's ⋮ menu: Terminal, Restart, Shut down, Sleep, Pair again.
+7. **Terminal** (`TerminalViewController`, SwiftTerm): a command line on one of your own computers. Each line goes
    to the host's `POST /ai/run`, so the host needs This PC → AI control with running commands on. A command runs to
    its end (25 s at most) and then shows its output; there is no live session, so programs that wait for typing
    (editors, `ssh`, a REPL) don't work. The folder is remembered between commands.
+8. **Settings:** theme, the two privacy switches, Advanced (Moonlight's own PC list and settings), About, Sign out.
 
-Not there yet (Android has them): Solinear's stream controls (ring mouse, keyboard bar, game pad, menu), screen
-switching, wake, guests and pairing codes, clipboard and files, wallpapers, the updater, portrait. The stream screen
-is stock Moonlight.
+Not there yet: the on-screen game pad and controller, sending files, screenshots, sound on/off and
+quality/resolution/frame rate in the stream menu, the controller screen, Peek, the activity log, agent mode,
+guests and pairing codes, wake, and the updater.
+
+## Layout
+
+`SolLayout.swift` holds the device list (`SolDevices`: every iPhone and iPad screen size) and the layout templates
+(`SolLayout`: phone upright, phone sideways, iPad upright, iPad sideways). A screen asks for the template that fits
+the space it has and takes margins, card columns, key sizes and sheet sizes from it.
 
 ## Files
 
 | File | What |
 |---|---|
-| `moonlight-ios.patch` | The scene shows Solinear's list first; the bridging header; the app's name |
+| `moonlight-ios.patch` | The scene shows Solinear's list first; the stream screen lets Solinear's controls on; the bridging header; the app's name; portrait allowed |
 | `Solinear/SolNode.*` | Starts the Go node |
-| `Solinear/SolStream.*` | Moonlight's side of a connection: server check, pairing, stream settings, stream screen |
+| `Solinear/SolStream.*` | Moonlight's side of a connection (server check, pairing, stream settings, stream screen) and `SolInput` (mouse, keys, text to the host) |
+| `Solinear/SolRoot.*` | The app's navigation controller |
 | `Solinear/SolNet.swift` | The helper's control API and the host agent through it |
-| `Solinear/DevicesViewController.swift` | Sign in, the list, Play |
+| `Solinear/Sol.swift` | The look: palette, fonts, words, glass, buttons, tab bar |
+| `Solinear/SolLayout.swift` | Device list and layout templates |
+| `Solinear/DevicesViewController.swift` | Sign in, the cards, Play |
+| `Solinear/SolSettingsViewController.swift` | Settings |
+| `Solinear/StreamControls.swift`, `SolViewport.swift`, `SolVirtualMouse.swift`, `SolKeyBar.swift` | The stream controls |
 | `Solinear/TerminalViewController.swift` | The Terminal screen |
+| `Solinear/SolRes`, `Solinear/SolAssets.xcassets`, `AppIcon.appiconset` | Fonts and strings, icons, the app icon |
 | `project.rb` | Adds all of it, the Go framework and the SwiftTerm package to Moonlight's Xcode project |
 | `build.sh` | The whole build on a Mac |
 
 ## Build
 
-Needs a Mac (or a macOS runner): Xcode, Go (the version in `app/helper/go.mod`), Python 3, the `xcodeproj` gem.
+Needs a Mac (or a macOS runner) with Xcode 27 (moonlight-ios uses iOS 27 APIs), Go (the version in
+`app/helper/go.mod`), Python 3, the `xcodeproj` gem.
 
 ```sh
 sh ios/build.sh            # -> _ios-build/Solinear-unsigned.ipa and Solinear-simulator.zip
 ```
 
-Don't `go mod tidy` in `app/helper` (see `android-patches/README.md`).
+Don't `go mod tidy` in `app/helper`: nothing there imports `golang.org/x/mobile`, so tidy drops it and
+`gomobile bind` fails.
 
 ## Install on an iPhone or iPad
 

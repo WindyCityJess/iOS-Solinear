@@ -2,10 +2,10 @@
 //  DevicesViewController.swift
 //  Solinear for iOS
 //
-//  The first screen, laid out like the Android client's DevicesActivity: the kicker and "Play" heading, the
+//  The first screen: the kicker and "Play" heading, the
 //  account line, a glass card per computer (its wallpaper, address and name on frosted chips, pills, the red Play
 //  button), and over the page's end a status strip and the Devices / Settings tab bar.
-//  Tapping a card connects the same way as Android (android-patches/README.md).
+//  Tapping a card connects: forward, session, pair if needed, keys, stream (see connect below).
 //
 
 import UIKit
@@ -34,9 +34,18 @@ final class DevicesViewController: UIViewController {
     private var conns: [String: (direct: Bool, relay: String, ms: Int)] = [:]
     private var pinging = Set<String>()
     private var connectId: Int?
+    private var lastHost: SolHost?
     private var working = false
     private var cancelled = SolFlag()
-    private var shownWidth: CGFloat = 0
+    private var shownSize = CGSize.zero
+    // the layout template in use (SolLayout) and the constraints it sets
+    private var layout = SolLayout.phoneUpright
+    private var pageWidth: NSLayoutConstraint!
+    private var pageTop: NSLayoutConstraint!
+    private var pageBottom: NSLayoutConstraint!
+    private var dockLeading: NSLayoutConstraint!
+    private var dockTrailing: NSLayoutConstraint!
+    private var dockBottom: NSLayoutConstraint!
 
     // the strip's braille spinner (like .spin on the desktop)
     private static let spin = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇"]
@@ -134,16 +143,21 @@ final class DevicesViewController: UIViewController {
         view.addSubview(dock)
 
         let safe = view.safeAreaLayoutGuide
+        pageTop = page.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor)
+        pageBottom = page.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor) // the strip and the tab bar float over the end
+        pageWidth = page.widthAnchor.constraint(equalToConstant: 300)
+        dockLeading = dock.leadingAnchor.constraint(equalTo: safe.leadingAnchor)
+        dockTrailing = dock.trailingAnchor.constraint(equalTo: safe.trailingAnchor)
+        dockBottom = dock.bottomAnchor.constraint(equalTo: safe.bottomAnchor)
         NSLayoutConstraint.activate([
             scroll.topAnchor.constraint(equalTo: safe.topAnchor),
             scroll.leadingAnchor.constraint(equalTo: safe.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: safe.trailingAnchor),
             scroll.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            page.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 16),
-            page.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor, constant: 16),
-            page.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor, constant: -16),
-            page.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -150), // the strip and the tab bar float over the end
-            page.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -32),
+            // the page: centred, as wide and with the margins the layout template says (applyLayout)
+            scroll.contentLayoutGuide.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor),
+            page.centerXAnchor.constraint(equalTo: scroll.contentLayoutGuide.centerXAnchor),
+            pageTop, pageBottom, pageWidth,
             refresh.widthAnchor.constraint(equalToConstant: 44),
             refresh.heightAnchor.constraint(equalToConstant: 44),
             emptyButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 48),
@@ -152,9 +166,7 @@ final class DevicesViewController: UIViewController {
             statusRow.leadingAnchor.constraint(equalTo: statusBar.leadingAnchor, constant: 14),
             statusRow.trailingAnchor.constraint(equalTo: statusBar.trailingAnchor, constant: -12),
             statusAct.heightAnchor.constraint(greaterThanOrEqualToConstant: 28),
-            dock.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 14),
-            dock.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -14),
-            dock.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -14),
+            dockLeading, dockTrailing, dockBottom,
         ])
 
         NotificationCenter.default.addObserver(self, selector: #selector(cameBack), name: UIApplication.didBecomeActiveNotification, object: nil)
@@ -172,11 +184,25 @@ final class DevicesViewController: UIViewController {
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        // as many columns as fit: lay the cards out again when the width changes (turning, split view)
-        if abs(view.bounds.width - shownWidth) > 1 {
-            shownWidth = view.bounds.width
+        // the space changed (turning, split view): pick the layout template for it and lay the cards out again
+        if view.bounds.size != shownSize {
+            shownSize = view.bounds.size
+            applyLayout()
             render()
         }
+    }
+
+    private func applyLayout() {
+        layout = SolLayout.current(for: view)
+        let room = view.safeAreaLayoutGuide.layoutFrame.width
+        let wide = layout.pageMaxWidth > 0 ? min(room, layout.pageMaxWidth) : room
+        pageWidth.constant = max(200, wide - 2 * layout.pageMargin)
+        pageTop.constant = layout.pageMargin
+        pageBottom.constant = -layout.pageEndRoom
+        dockLeading.constant = layout.dockMargin
+        dockTrailing.constant = -layout.dockMargin
+        dockBottom.constant = -layout.dockMargin
+        cards.spacing = layout.cardGap
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -192,6 +218,23 @@ final class DevicesViewController: UIViewController {
         if let id = connectId, !working {
             connectId = nil
             work.async { _ = SolNet.shared.call("POST", "/disconnect", body: ["id": id]) }
+        }
+        // ...unless the stream closed only to switch screens: do that, then connect to the same computer again
+        if let again = SolStreamSession.restart, let host = lastHost, !working {
+            SolStreamSession.restart = nil
+            working = true
+            setBusy(Sol.s("sol_sc_switching"))
+            DispatchQueue.global(qos: .userInitiated).async {
+                let problem = again()
+                DispatchQueue.main.async {
+                    self.working = false
+                    self.setBusy(nil)
+                    if let problem = problem {
+                        self.showResult(problem)
+                    }
+                    self.connect(host) // reconnect either way, so a failed switch doesn't leave you with no stream
+                }
+            }
         }
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 4, repeats: true) { [weak self] _ in self?.refresh() }
@@ -389,7 +432,7 @@ final class DevicesViewController: UIViewController {
         return connLine(host)
     }
 
-    /// A PC's own wallpaper (never a shared PC's) is fetched when its id changes and kept, like the Android client's Wallpapers.
+    /// A PC's own wallpaper (never a shared PC's) is fetched when its id changes and kept (SolWallpapers).
     private func fetchWallpaper(_ host: SolHost) {
         if host.shared || host.wallpaper.isEmpty || SolWallpapers.id(host.ip) == host.wallpaper || SolWallpapers.busy.contains(host.ip) {
             return
@@ -412,8 +455,7 @@ final class DevicesViewController: UIViewController {
     /// The cards: as many columns as fit (one on a phone held upright).
     private func render() {
         cards.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        let width = view.bounds.width
-        let cols = max(1, Int(width / 340))
+        let cols = layout.columns(for: view.safeAreaLayoutGuide.layoutFrame.width)
         var row: UIStackView?
         var inRow = 0
         var sharedHeaderShown = false
@@ -447,7 +489,7 @@ final class DevicesViewController: UIViewController {
                 closeRow()
                 let r = UIStackView()
                 r.axis = .horizontal
-                r.spacing = 12
+                r.spacing = layout.cardGap
                 r.distribution = .fillEqually
                 r.alignment = .top
                 cards.addArrangedSubview(r)
@@ -869,6 +911,9 @@ final class DevicesViewController: UIViewController {
             if flag.isSet {
                 return
             }
+            SolStreamSession.host = host
+            SolStreamSession.restart = nil
+            self.lastHost = host
             let screen = SolStream.streamController(forConfig: config)
             self.navigationController?.pushViewController(screen, animated: true)
         }
@@ -876,7 +921,7 @@ final class DevicesViewController: UIViewController {
     }
 }
 
-/// The red round Play button with a white triangle (DevicesActivity.playButton).
+/// The red round Play button with a white triangle.
 final class SolPlayButton: UIControl {
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -904,7 +949,7 @@ final class SolPlayButton: UIControl {
     }
 }
 
-/// Each own PC's last wallpaper, kept on the phone so the card shows it at once (the Android client's Wallpapers).
+/// Each own PC's last wallpaper, kept on the phone so the card shows it at once.
 enum SolWallpapers {
     static var busy = Set<String>()
     private static var cache: [String: UIImage] = [:]

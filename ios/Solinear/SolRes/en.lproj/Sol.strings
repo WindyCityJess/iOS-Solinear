@@ -1,4 +1,4 @@
-/* Solinear's own words, from the Android client's sol_*.xml (ios/tools/import_android.py). */
+/* Solinear's own words. */
 "sol_activity" = "Activity";
 "sol_activity_loading" = "Loading…";
 "sol_activity_empty" = "Nothing yet.";
@@ -66,7 +66,6 @@
 "sol_you_have" = "You have build %1$d · What's new";
 "sol_downloading" = "Downloading build %1$d";
 "sol_installing" = "Installing build %1$d";
-"sol_confirm_installer" = "Confirm in the Android installer";
 "sol_upd_failed" = "Update failed";
 "sol_retry" = "Retry";
 "sol_upd_not_github" = "Not a GitHub download.";

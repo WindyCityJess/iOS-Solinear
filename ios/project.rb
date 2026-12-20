@@ -20,7 +20,7 @@ Dir[File.join(root, 'Solinear', '*.{h,m,swift}')].sort.each do |file|
   target.add_file_references([ref]) unless file.end_with?('.h')
 end
 
-# 1b. What came over from the Android client (ios/tools/import_android.py): the icons as an asset catalog, and
+# 1b. Solinear's own resources: the icons as an asset catalog, and
 #     the fonts and strings as a folder copied into the app as it is
 catalog = group.new_file('SolAssets.xcassets')
 target.resources_build_phase.add_file_reference(catalog)
