@@ -26,8 +26,11 @@ jobs:
         run: sh ios/build.sh "$RUNNER_TEMP/solinear-ios"
 
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: Solinear-ios
+          if-no-files-found: ignore
           path: |
             ${{ runner.temp }}/solinear-ios/Solinear-unsigned.ipa
             ${{ runner.temp }}/solinear-ios/Solinear-simulator.zip
+            ${{ runner.temp }}/solinear-ios/*.log

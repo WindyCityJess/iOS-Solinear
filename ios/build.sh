@@ -36,10 +36,19 @@ rm -rf Solinear/Mobile.xcframework
 cp -R "$work/Mobile.xcframework" Solinear/
 ruby "$here/project.rb" "$ml"
 
-# 3. Build: the simulator first (quick, catches compile errors), then the phone build without signing
+# 3. Build: the simulator first (quick, catches compile errors), then the phone build without signing.
+#    No -sdk: it would also build SwiftTerm's build-time tool for the phone instead of this Mac.
 common="-project Moonlight.xcodeproj -scheme Solinear -configuration Release -skipPackagePluginValidation -skipMacroValidation CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="
-xcodebuild $common -sdk iphonesimulator -derivedDataPath "$work/dd-sim" -destination 'generic/platform=iOS Simulator' build
-xcodebuild $common -sdk iphoneos -derivedDataPath "$work/dd" -destination 'generic/platform=iOS' build
+build() { # build <log name> <derived data> <destination>: the full log goes to a file, errors to the screen
+  if ! xcodebuild $common -derivedDataPath "$2" -destination "$3" build > "$work/$1.log" 2>&1; then
+    grep -E "error:|error :|Undefined symbol|ld: |BUILD FAILED" "$work/$1.log" | sort -u | head -150
+    tail -30 "$work/$1.log"
+    exit 1
+  fi
+  grep -E "BUILD SUCCEEDED" "$work/$1.log"
+}
+build xcodebuild-sim "$work/dd-sim" 'generic/platform=iOS Simulator'
+build xcodebuild-ios "$work/dd" 'generic/platform=iOS'
 
 # 4. An unsigned .ipa
 app=$(find "$work/dd/Build/Products/Release-iphoneos" -maxdepth 1 -name '*.app' | head -1)
