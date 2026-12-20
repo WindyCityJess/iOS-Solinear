@@ -5,7 +5,7 @@ Worked through in this order. An item is done when it builds and its row here sa
 | # | Item | Status |
 |---|---|---|
 | 1 | On-screen game pad and controller in the stream | done: builds (`SolGamePad.swift`); not yet tried on a device |
-| 2 | Two-way file transfer (send files to the computer, receive files from it) | written (`SolFiles.swift`); builds. Sending uses the host's file call. Getting reads through the host's run-a-command call: it needs AI control with commands on, and is slow |
+| 2 | Two-way file transfer (send files to the computer, receive files from it) | written (`SolFiles.swift`); builds. Sending uses the host's file call. Getting uses the host's new `/file/list` and `/file/get` (a switch in that computer's Settings → Files, off by default; host tests pass, the call has not been used from a phone yet); a host without them is read through the run-a-command call, which is slow |
 | 3 | Mute the stream's sound | written (Sound tile in the stream menu); builds |
 | 4 | Stream menu: switch stream resolution | written (Phone / 1080p / 1440p / 4K; restarts the stream); builds |
 | 5 | Stream menu: switch stream frame rate | written (30 / 60 / 120 fps; restarts the stream); builds |

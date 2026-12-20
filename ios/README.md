@@ -39,10 +39,12 @@ yet.** Expect things to fix on the first real run.
    - **Toolbar and menu:** keyboard, game pad, switch screen, menu, quit; the menu adds Sound on/off, Desktop,
      Lock, Rotate, PC settings, Task Manager, Files, Send files, Get files, Ctrl+Alt+Del / Force quit, Power, the
      mouse and keyboard switches, and Quality / resolution / frame rate (each restarts the stream).
-   - **Files** (`SolFiles`): sending uses the host's `POST /file/put`. Getting a file from the computer has no
-     host call of its own, so it reads through `POST /ai/run` (AI control with running commands must be on
-     there) in small pieces: fine for documents, slow for anything big. Received files are in the Files app
-     under Solinear → Received.
+   - **Files** (`SolFiles`): sending uses the host's `POST /file/put`. Getting uses the host's `POST /file/list`
+     and `/file/get` (512 KB a piece) when that computer has Settings → Files → "Let my other devices get files
+     from this computer" on; that call is new in this fork's host app (`app/CONTRACT.md` "Clipboard and files").
+     A host without it is read through `POST /ai/run` (AI control with running commands must be on there) in
+     small pieces: fine for documents, slow for anything big. Received files are in the Files app under
+     Solinear → Received.
    - A hardware mouse, trackpad, pencil or keyboard still goes to Moonlight as before.
 6. A computer's ⋮ menu: Terminal, Restart, Shut down, Sleep, Pair again.
 7. **Terminal** (`TerminalViewController`, SwiftTerm): a command line on one of your own computers. Each line goes

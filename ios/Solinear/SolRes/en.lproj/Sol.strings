@@ -400,7 +400,7 @@
 "sol_files_reading" = "Reading the folder…";
 "sol_files_empty" = "Nothing in this folder.";
 "sol_files_more" = "Only the first 250 are shown.";
-"sol_files_needs" = "Getting files from a computer needs This PC → AI control with running commands switched on there.";
+"sol_files_needs" = "Getting files from a computer needs Settings → Files → \"Let my other devices get files from this computer\" switched on there. On an older Solinear it needs This PC → AI control with running commands instead.";
 "sol_files_denied" = "Denied on that computer.";
 "sol_files_not_approved" = "Not approved in time.";
 "sol_files_no_answer" = "That computer did not answer.";

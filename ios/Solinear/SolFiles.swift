@@ -7,9 +7,11 @@
 //  To the computer: the host agent's POST /file/put (app/CONTRACT.md "Clipboard and files"), one chunk of at most
 //  512 KB at a time; files land in that computer's Settings → Files folder.
 //
-//  From the computer: the host has no call that hands a file out, so this reads it through POST /ai/run (the same
-//  call the Terminal uses): a folder listing, then the file in small pieces of text. That needs This PC → AI control
-//  with running commands on, and it is slow (tens of KB a second), so it suits documents, not videos.
+//  From the computer: the host agent's POST /file/list and /file/get (512 KB a piece), if that computer has
+//  Settings → Files → "Let my other devices get files from this computer" on. A host without those calls, or with
+//  the switch off, is read through POST /ai/run instead (the same call the Terminal uses): a folder listing, then
+//  the file in small pieces of text. That needs This PC → AI control with running commands on, and it is slow
+//  (tens of KB a second), so it suits documents, not videos.
 //  Received files go to this app's folder in the Files app ("On My iPhone → Solinear → Received").
 //
 
@@ -123,8 +125,49 @@ enum SolFiles {
         return "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 
+    /// Hosts asked so far: true = its own file calls answer, false = they are missing or switched off.
+    private static var direct: [String: Bool] = [:]
+    private static let directLock = NSLock()
+
+    /// Whether files from this host come through its own file calls (fast) and not through commands (slow).
+    static func isDirect(_ ip: String) -> Bool {
+        directLock.lock()
+        defer { directLock.unlock() }
+        return direct[ip] ?? false
+    }
+
+    private static func setDirect(_ ip: String, _ on: Bool) {
+        directLock.lock()
+        direct[ip] = on
+        directLock.unlock()
+    }
+
     /// What is in `path` on the host ("" = the user's home folder). Blocks.
     static func list(_ ip: String, mac: Bool, path: String) -> (path: String, items: [Item], more: Bool, error: String?) {
+        let r = SolNet.shared.agent("POST", ip, "/file/list", body: ["path": path], timeout: 30)
+        if r.ok, let entries = r.dict["entries"] as? [[String: Any]] {
+            setDirect(ip, true)
+            let items = entries.map {
+                Item(name: $0["name"] as? String ?? "", folder: $0["dir"] as? Bool ?? false, size: ($0["size"] as? NSNumber)?.int64Value ?? 0)
+            }
+            return (r.dict["path"] as? String ?? path, items, r.dict["more"] as? Bool ?? false, nil)
+        }
+        if r.status == 0 {
+            return (path, [], false, Sol.s("sol_files_no_answer"))
+        }
+        if r.status == 400 {
+            return (path, [], false, r.error ?? Sol.s("sol_files_cant_read")) // the call is there; this folder can't be read
+        }
+        // an older host (404) or the switch is off there (403): the slow way, if that computer allows commands
+        setDirect(ip, false)
+        let slow = listByCommand(ip, mac: mac, path: path)
+        if slow.error != nil && r.status == 403, let off = r.error {
+            return (path, [], false, off)
+        }
+        return slow
+    }
+
+    private static func listByCommand(_ ip: String, mac: Bool, path: String) -> (path: String, items: [Item], more: Bool, error: String?) {
         if mac {
             let cd = path.isEmpty ? "cd" : "cd -- " + shQuote(path)
             let (out, err) = run(ip, cd + " && pwd && ls -1Ap | head -n 251")
@@ -185,6 +228,9 @@ enum SolFiles {
     /// Fetches one file to `to`. Blocks. `cancelled` is asked between pieces. nil = fetched, else what went wrong.
     static func fetch(_ ip: String, mac: Bool, path: String, size: Int64, to: URL, cancelled: @escaping () -> Bool,
                       progress: @escaping (Int64, Int64) -> Void) -> String? {
+        if isDirect(ip) {
+            return fetchDirect(ip, path: path, size: size, to: to, cancelled: cancelled, progress: progress)
+        }
         var total = size
         if total < 0 {
             let (out, err) = run(ip, "stat -f %z " + shQuote(path))
@@ -255,6 +301,39 @@ enum SolFiles {
         if failure == nil && cancelled() {
             failure = Sol.s("sol_files_stopped")
         }
+        if failure != nil {
+            try? FileManager.default.removeItem(at: to)
+        }
+        return failure
+    }
+
+    /// One file through the host's /file/get, a piece after the other.
+    private static func fetchDirect(_ ip: String, path: String, size: Int64, to: URL, cancelled: @escaping () -> Bool,
+                                    progress: @escaping (Int64, Int64) -> Void) -> String? {
+        FileManager.default.createFile(atPath: to.path, contents: nil)
+        guard let out = try? FileHandle(forWritingTo: to) else {
+            return Sol.s("sol_files_cant_save")
+        }
+        var offset: Int64 = 0
+        var failure: String?
+        while true {
+            if cancelled() {
+                failure = Sol.s("sol_files_stopped")
+                break
+            }
+            let r = SolNet.shared.agent("POST", ip, "/file/get", body: ["path": path, "offset": offset], timeout: 60)
+            guard r.ok, let text = r.dict["data"] as? String, let bytes = Data(base64Encoded: text) else {
+                failure = r.status == 0 ? Sol.s("sol_files_no_answer") : (r.error ?? Sol.s("sol_files_cant_read"))
+                break
+            }
+            out.write(bytes)
+            offset += Int64(bytes.count)
+            progress(offset, (r.dict["size"] as? NSNumber)?.int64Value ?? max(size, offset))
+            if bytes.isEmpty || (r.dict["last"] as? Bool ?? true) {
+                break
+            }
+        }
+        try? out.close()
         if failure != nil {
             try? FileManager.default.removeItem(at: to)
         }
@@ -456,8 +535,8 @@ final class SolFilesViewController: UITableViewController {
     }
 
     private func fetch(_ it: SolFiles.Item, _ full: String) {
-        // fair warning: this way of reading is slow
-        if it.size > 20 << 20 {
+        // fair warning: reading through commands is slow
+        if it.size > 20 << 20 && !SolFiles.isDirect(host.ip) {
             let ask = UIAlertController(title: it.name, message: Sol.s("sol_files_big", SolFiles.size(it.size)), preferredStyle: .alert)
             ask.addAction(UIAlertAction(title: Sol.s("sol_files_get_anyway"), style: .default) { _ in self.start(it, full) })
             ask.addAction(UIAlertAction(title: Sol.s("sol_cancel"), style: .cancel))
