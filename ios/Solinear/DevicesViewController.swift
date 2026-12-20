@@ -35,7 +35,6 @@ final class DevicesViewController: UIViewController {
     private var pinging = Set<String>()
     private var connectId: Int?
     private var lastHost: SolHost?
-    private var lastHost: SolHost?
     private var working = false
     private var cancelled = SolFlag()
     private var shownSize = CGSize.zero
@@ -219,23 +218,6 @@ final class DevicesViewController: UIViewController {
         if let id = connectId, !working {
             connectId = nil
             work.async { _ = SolNet.shared.call("POST", "/disconnect", body: ["id": id]) }
-        }
-        // ...unless the stream closed only to switch screens: do that, then connect to the same computer again
-        if let again = SolStreamSession.restart, let host = lastHost, !working {
-            SolStreamSession.restart = nil
-            working = true
-            setBusy(Sol.s("sol_sc_switching"))
-            DispatchQueue.global(qos: .userInitiated).async {
-                let problem = again()
-                DispatchQueue.main.async {
-                    self.working = false
-                    self.setBusy(nil)
-                    if let problem = problem {
-                        self.showResult(problem)
-                    }
-                    self.connect(host) // reconnect either way, so a failed switch doesn't leave you with no stream
-                }
-            }
         }
         // ...unless the stream closed only to switch screens: do that, then connect to the same computer again
         if let again = SolStreamSession.restart, let host = lastHost, !working {
@@ -932,9 +914,6 @@ final class DevicesViewController: UIViewController {
             if flag.isSet {
                 return
             }
-            SolStreamSession.host = host
-            SolStreamSession.restart = nil
-            self.lastHost = host
             SolStreamSession.host = host
             SolStreamSession.restart = nil
             self.lastHost = host
