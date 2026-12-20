@@ -8,7 +8,7 @@
 
 · [solinear.stream](https://www.solinear.stream)
 
-**[Download the latest release](../../releases/latest)** for Windows, Mac and Android
+**[Download the latest release](../../releases/latest)** for Windows, Mac iOS, and Android
 
 <img src="docs/images/devices.png" width="760" alt="Solinear's device list: each PC's card shows its own wallpaper, with a Play button, the connection type and the delay">
 
