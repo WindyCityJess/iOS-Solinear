@@ -8,7 +8,8 @@ on:
 jobs:
   build:
     # Solinear for iPhone and iPad (ios/): patched moonlight-ios + the network helper as a Go library + SwiftTerm
-    runs-on: macos-latest
+    # moonlight-ios needs the iOS 27 SDK; this is the runner its own CI uses
+    runs-on: xcode-27
     env:
       SOLINEAR_BUILD: ${{ github.run_number }}
     steps:
@@ -18,6 +19,11 @@ jobs:
         with:
           go-version-file: app/helper/go.mod
           cache-dependency-path: app/helper/go.sum
+
+      - name: Xcode and the iOS platform
+        run: |
+          xcodebuild -version
+          xcodebuild -downloadPlatform iOS
 
       - name: xcodeproj gem
         run: gem list -i xcodeproj || sudo gem install xcodeproj
