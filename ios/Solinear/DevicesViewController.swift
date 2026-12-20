@@ -428,7 +428,7 @@ final class DevicesViewController: UIViewController, UITableViewDataSource, UITa
         if cancelled { return "Cancelled." }
 
         let stream = SolStream(hostKey: host.ip)
-        guard stream.waitForServer(25) else {
+        guard stream.wait(forServer: 25) else {
             return "Its streaming part is not answering. Is “Let my other devices stream this PC” on, and Solinear open there?"
         }
         if cancelled { return "Cancelled." }
@@ -475,7 +475,7 @@ final class DevicesViewController: UIViewController, UITableViewDataSource, UITa
             let keys = net.agent("POST", host.ip, "/keys", body: ["client_os": "mac"], timeout: 30)
             if (keys.dict["restarted"] as? Bool) == true {
                 step("Getting the stream ready…")
-                guard stream.waitForServer(25) else {
+                guard stream.wait(forServer: 25) else {
                     return "Its streaming part did not come back after a restart."
                 }
             }
