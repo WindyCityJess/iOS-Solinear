@@ -9,6 +9,7 @@
 //
 
 import UIKit
+import SafariServices
 
 @objc(SolDevicesViewController)
 final class DevicesViewController: UIViewController {
@@ -27,6 +28,8 @@ final class DevicesViewController: UIViewController {
 
     private let work = DispatchQueue(label: "solinear.devices")
     private var timer: Timer?
+    private var signInPage: SFSafariViewController?
+    private var signInTimer: Timer?
     private var refreshing = false
     private var status: SolStatus?
     private var hosts: [SolHost] = []
@@ -377,11 +380,40 @@ final class DevicesViewController: UIViewController {
             DispatchQueue.main.async {
                 self.signInButton.isEnabled = true
                 if let link = link, link.scheme == "https" {
-                    UIApplication.shared.open(link)
+                    self.openSignIn(link)
                 } else if reply.ok {
                     self.refresh() // already signed in
                 } else {
                     self.showResult(Sol.s("sol_signin_fail"))
+                }
+            }
+        }
+    }
+
+    /// The sign-in page inside the app. In the browser app instead, iOS stops this app, and the network node in
+    /// it, while you sign in, so the node never hears that the sign-in went through.
+    private func openSignIn(_ link: URL) {
+        let page = SFSafariViewController(url: link)
+        page.modalPresentationStyle = .pageSheet
+        signInPage = page
+        present(page, animated: true)
+        signInTimer?.invalidate()
+        signInTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] t in
+            guard let self = self, let page = self.signInPage, page.presentingViewController != nil else {
+                t.invalidate() // closed by hand
+                self?.signInPage = nil
+                self?.refresh()
+                return
+            }
+            self.work.async {
+                let reply = SolNet.shared.call("GET", "/status", timeout: 6)
+                let running = reply.ok && SolStatus(reply).state == "Running"
+                DispatchQueue.main.async {
+                    if running, self.signInPage === page {
+                        t.invalidate()
+                        self.signInPage = nil
+                        page.dismiss(animated: true) { self.refresh() }
+                    }
                 }
             }
         }
