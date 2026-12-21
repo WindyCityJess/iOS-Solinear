@@ -15,8 +15,14 @@ MOBILE_VERSION=v0.0.0-20261117202452-47699113848a            # golang.org/x/mobi
 export GOBIN="$work/gobin"
 export PATH="$GOBIN:$PATH"
 go install "golang.org/x/mobile/cmd/gomobile@$MOBILE_VERSION" "golang.org/x/mobile/cmd/gobind@$MOBILE_VERSION"
+# A Go library has no build info, so Tailscale would report its version as "<version>-ERR-BuildInfo" (seen in the
+# Tailscale admin console). Stamp the version from go.mod instead.
+ts_version=$(cd "$repo/app/helper" && go list -m -f '{{.Version}}' tailscale.com | sed 's/^v//')
+[ -n "$ts_version" ] || { echo "could not read the tailscale.com version from go.mod" >&2; exit 1; }
 (cd "$repo/app/helper" && gomobile init && \
-  gomobile bind -target=ios,iossimulator -iosversion=15.0 -trimpath -ldflags='-s -w' -o "$work/Mobile.xcframework" ./mobile)
+  gomobile bind -target=ios,iossimulator -iosversion=15.0 -trimpath \
+    -ldflags="-s -w -X tailscale.com/version.longStamp=$ts_version -X tailscale.com/version.shortStamp=$ts_version" \
+    -o "$work/Mobile.xcframework" ./mobile)
 
 # 2. Moonlight at the commit the patch was made on, its prebuilt libraries, our patch and sources
 ml="$work/moonlight-ios"
