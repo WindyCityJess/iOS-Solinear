@@ -43,6 +43,27 @@ Not there yet: screenshots, the phone-as-controller screen, Peek, the activity l
 
 Known issue: after signing in to Tailscale in the browser, the app sometimes does not see that the sign-in went through. Close the app and open it again.
 
+### On the stream: the toolbar
+
+A small glass toolbar floats at the bottom center of the stream. It hides while the keyboard or the game pad is open.
+
+| Button | What it does |
+|---|---|
+| ⌨ Keyboard | Opens the device's keyboard (any language) with Solinear's bar on top: Custom, Shortcut, Ctrl, Shift, Alt, Win and more. A bar key swaps in Solinear's own keys, which can be held several at once. A Mac host gets Mac names and shortcuts. |
+| ✚ Game pad | An on-screen game pad: sticks, buttons and touch areas you can move, resize, add and re-map, saved as named presets. The computer sees a DualShock controller. |
+| ⇄ Switch screen | Picks which of the computer's screens you see (your own computers only). |
+| ⇩ Get files | Browse the computer's folders and tap a file to copy it to the device. It lands in the Files app under On My iPhone (or iPad) → Solinear → Received. The computer needs this fork's build with **Settings → Files → Let my other devices get files from this computer** switched on (your own computers only). |
+| ••• Menu | Everything else: Sound on/off, Desktop, Lock, Rotate, PC settings, Task Manager, Files (opens the computer's file manager), Send files, Get files, Ctrl+Alt+Del or Force quit, Power, the mouse and keyboard switches, and Quality, resolution and frame rate (each of these three restarts the stream). The top of the menu says whether the connection is direct or relayed, and the round trip in ms. |
+| ✕ Quit (red) | Ends the stream and goes back to the device list. |
+
+### On the stream: mouse and touch
+
+- **Ring mouse.** A grey ring you move around the picture; the computer's pointer sits at its top-left corner. Drag the center to move it. Tap the left or right arc to click, hold or drag an arc to drag with that button. Hold the top dot and circle it to scroll, tap it for a middle click. The bottom striped dot opens the menu, the padlock pins the ring in place, and x shrinks it to a dot at the edge of the screen.
+- **Touch mode** (or with the ring shrunk or off). Tap to click, hold still for about a second to right-click. A quick drag slides the picture; a drag that starts after a short hold drags with the left button. Two fingers scroll or pinch, a two-finger tap is a right click, a three-finger tap opens the keyboard.
+- **Gaming mode.** Drags only move the mouse, a quick tap clicks.
+- **Zoom.** Pinch to zoom from 1x to 4x; zoomed in, the picture follows the mouse.
+- A hardware mouse, trackpad, Apple Pencil or keyboard works as in Moonlight. An Apple keyboard maps the way the Mac client does (Cmd+C copies on a Windows host).
+
 The details, file by file, are in [`ios/README.md`](../../blob/ios/ios/README.md) on the `ios` branch.
 
 ### Build it
