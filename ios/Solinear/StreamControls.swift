@@ -210,6 +210,7 @@ final class StreamControls: NSObject, SolViewportListener, SolKeyBarListener, So
         tools.append(tool("✚", Sol.s("sol_sc_game_pad"), red: false) { [weak self] in self?.openPad() })
         if !shared {
             tools.append(tool("⇄", Sol.s("sol_sc_screen"), red: false) { [weak self] in self?.pickScreen() })
+            tools.append(tool("⇩", Sol.s("sol_files_get"), red: false) { [weak self] in self?.getFiles() })
         }
         // the menu stays here, so it is reachable with the ring mouse shrunk or off
         tools.append(tool("•••", Sol.s("sol_sc_menu"), red: false) { [weak self] in self?.openSheet() })

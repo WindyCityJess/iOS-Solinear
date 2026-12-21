@@ -40,7 +40,7 @@ the iPad have not been tried on a device yet.** Expect things to fix as they are
    - **Game pad and controller** (`SolGamePad`): sticks, buttons and touch areas you can move, resize, add and
      re-map, with named presets; the controller is sent as a DualShock on player 1 (analog sticks, triggers,
      touchpad, gyro).
-   - **Toolbar and menu:** keyboard, game pad, switch screen, menu, quit; the menu adds Sound on/off, Desktop,
+   - **Toolbar and menu:** keyboard, game pad, switch screen, get files, menu, quit; the menu adds Sound on/off, Desktop,
      Lock, Rotate, PC settings, Task Manager, Files, Send files, Get files, Ctrl+Alt+Del / Force quit, Power, the
      mouse and keyboard switches, and Quality / resolution / frame rate (each restarts the stream).
    - **Files** (`SolFiles`): sending uses the host's `POST /file/put`. Getting uses the host's `POST /file/list`
