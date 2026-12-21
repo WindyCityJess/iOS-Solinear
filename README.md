@@ -12,9 +12,9 @@
 
 ---
 
-This repository is a fork of [v7ren/solinear](https://github.com/v7ren/solinear) that adds an iOS client. Everything else here (the Windows and Mac app, the Android client, the Waker) is upstream's work, kept in step with upstream.
+This repository is a fork of [v7ren/solinear](https://github.com/v7ren/solinear) that adds an iOS client and two-way file sharing in the Windows and Mac app. Everything else here (the rest of the Windows and Mac app, the Android client, the Waker) is upstream's work, kept in step with upstream.
 
-> **Status of the iOS client:** it builds on GitHub Actions, and it has **not been run on a simulator or a device yet**. There is no iOS release. The code is on the [`ios` branch](../../tree/ios/ios); the work list is in [TODO.md](TODO.md).
+> **Status of the iOS client:** it builds on GitHub Actions and has had its first run on an iPhone (2026-12-20, sideloaded): it signs in, shows the PC as a card, pairs, streams, and keyboard typing reaches the PC. Getting files, the mouse and touch modes and the iPad have not been tried on a device yet. A preview build is on the [Releases page](../../releases). The code is on the [`ios` branch](../../tree/ios/ios); the work list is in [TODO.md](TODO.md).
 >
 > For Windows, Mac and Android, download from [upstream's latest release](https://github.com/v7ren/solinear/releases/latest).
 
@@ -28,16 +28,20 @@ Solinear puts the three together in one app. Install it, sign in once, and every
 
 iOS is a client: it streams your PCs and Macs, it can't be streamed. It is upstream [moonlight-ios](https://github.com/moonlight-stream/moonlight-ios) with a small patch, Solinear's own screens, the Solinear network helper built into the app (no Tailscale app and no VPN slot needed), and [SwiftTerm](https://github.com/GalaxNet-Ltd/SwiftTerm) for the Terminal screen.
 
-Written so far (it compiles; none of it has been tested on a device):
+Written so far (it compiles; on a device only sign-in, the device list, pairing, the stream and keyboard typing have been tried):
 
 - **Sign in and device list.** A card for each of your online computers, with its wallpaper, how it is connected, and Play.
 - **One-tap connect.** Pairing happens by itself; an Apple keyboard maps the way the Mac client does (Cmd+C copies on a Windows host).
-- **Stream controls.** A ring mouse, touch mode, gaming mode, pinch to zoom, Solinear's keyboard bar, and a toolbar and menu (switch screen, Desktop, Lock, Task Manager, Ctrl+Alt+Del, Power and more).
+- **Sign-in inside the app.** The Tailscale sign-in page opens in the app, so the app keeps running while you sign in.
+- **Stream controls.** A ring mouse, touch mode, gaming mode, pinch to zoom, Solinear's keyboard bar, an on-screen game pad and controller, and a toolbar and menu (switch screen, get files, Desktop, Lock, Task Manager, Ctrl+Alt+Del, Power, sound on/off, quality, resolution, frame rate and more).
+- **Files, both ways.** Send files from the phone to a computer, and browse a computer's folders and get files from it (the ⇩ button on the stream toolbar, or the menu). They land in the Files app under On My iPhone → Solinear → Received. Getting files needs this fork's host build on that computer, see below.
 - **A computer's menu.** Terminal, Restart, Shut down, Sleep, Pair again.
 - **Terminal.** Runs one command at a time on one of your own computers (the host needs AI control with running commands switched on).
 - **Settings.** Theme, the two privacy switches, Moonlight's own settings under Advanced.
 
-Not there yet: the on-screen game pad and controller, sending files, screenshots, sound on/off and quality, resolution and frame rate in the stream menu, the phone-as-controller screen, Peek, the activity log, agent mode, guests and pairing codes, wake, and the updater.
+Not there yet: screenshots, the phone-as-controller screen, Peek, the activity log, agent mode, guests and pairing codes, wake, and the updater.
+
+Known issue: after signing in to Tailscale in the browser, the app sometimes does not see that the sign-in went through. Close the app and open it again.
 
 The details, file by file, are in [`ios/README.md`](../../blob/ios/ios/README.md) on the `ios` branch.
 
@@ -57,7 +61,15 @@ The build is unsigned, and iOS only runs signed apps:
 - **Free Apple ID:** sign and install the `.ipa` from a Windows PC or a Mac with Sideloadly or AltStore. It works for 7 days, then has to be signed again. The device needs Developer Mode on (Settings → Privacy & Security).
 - **Apple Developer Program (paid, yearly):** sign with your own certificate and profile; the app then lasts a year, or goes out through TestFlight.
 
-A release will be posted here once the app has been run and tested on a device.
+The unsigned `.ipa` of the latest preview is on the [Releases page](../../releases).
+
+## Two-way files in the Windows and Mac app
+
+Upstream's app sends files to your other devices. This fork adds the other direction and a dialog for each. The code is on the `ios` branch ([`app/`](../../tree/ios/app)); it is not in upstream's releases, so build the app from that branch to get it. The host calls are covered by tests and the dialogs have been checked in the app's browser mock; a transfer between two computers has not been tried yet.
+
+- **Get files from another of your computers.** A device card has **Get files**: browse that computer's folders and drives, tick files and folders, and they come into this computer's Received files folder (a folder with everything in it, never over an existing file).
+- **Send files dialog.** **Send files** on a device card opens a list: add files and folders as often as you like, remove any, see the total, then send. Dropping files on a card still works.
+- **The host side.** Two new owner-only calls, `/file/list` and `/file/get`, serve the phone and the desktop app. They are off by default: turn on **Settings → Files → Let my other devices get files from this computer** on the computer that has the files. Guests never get them. Each file taken is written to the activity log. See [`app/CONTRACT.md`](../../blob/ios/app/CONTRACT.md).
 
 ## What Solinear gives you
 
@@ -108,7 +120,7 @@ flowchart LR
 
 ## Install the host and the other clients
 
-To use the iOS client you need Solinear on the computer you stream **from**. These builds come from upstream.
+To use the iOS client you need Solinear on the computer you stream **from**. These builds come from upstream (they stream fine; getting files from the computer needs this fork's build, see above).
 
 > Solinear is early software. Builds aren't code-signed yet, so Windows SmartScreen and macOS Gatekeeper will warn the first time.
 
@@ -131,7 +143,7 @@ Download `Solinear.apk` from [upstream's latest release](https://github.com/v7re
 
 ### iOS
 
-No release yet; see [Install it on an iPhone or iPad](#install-it-on-an-iphone-or-ipad) above.
+Download `Solinear-unsigned.ipa` from the [Releases page](../../releases), then sign and install it; see [Install it on an iPhone or iPad](#install-it-on-an-iphone-or-ipad) above.
 
 ### Solinear Waker (optional)
 
@@ -175,7 +187,7 @@ The design notes are in [app/CONTRACT.md](app/CONTRACT.md).
 
 ## Status
 
-Upstream Solinear is early and moving fast; it is used daily on Windows, macOS and Android, but expect rough edges. The iOS client in this fork is earlier still: it compiles and is waiting for its first run on a device. Bug reports and pull requests are welcome.
+Upstream Solinear is early and moving fast; it is used daily on Windows, macOS and Android, but expect rough edges. The iOS client in this fork is earlier still: it has had a first run on an iPhone, and much of it is still untried on a device. Bug reports and pull requests are welcome.
 
 ## License
 
