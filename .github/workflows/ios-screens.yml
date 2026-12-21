@@ -1,0 +1,55 @@
+name: iOS screenshots
+
+# Screenshots of the released simulator build on an iPhone and an iPad simulator, for the README.
+# The simulator is not on anyone's tailnet, so these only show the screens before sign-in.
+on:
+  push:
+    paths: [".github/workflows/ios-screens.yml"]
+  workflow_dispatch:
+
+jobs:
+  shots:
+    runs-on: xcode-27
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE: ios-preview-1
+    steps:
+      - name: The released simulator build
+        run: |
+          mkdir -p sim shots
+          gh release download "$RELEASE" -R "$GITHUB_REPOSITORY" -p Solinear-simulator.zip
+          unzip -q Solinear-simulator.zip -d sim
+          ls sim
+
+      - name: Run it and take the pictures
+        run: |
+          APP=$(ls -d sim/*.app | head -1)
+          ID=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP/Info.plist")
+          xcrun simctl list devices available
+          pick() {
+            xcrun simctl list devices available | grep -E "$1" | head -1 | grep -oE '[0-9A-F]{8}-([0-9A-F]{4}-){3}[0-9A-F]{12}'
+          }
+          shot() {
+            udid="$1"; out="$2"
+            xcrun simctl boot "$udid"
+            xcrun simctl bootstatus "$udid" -b
+            xcrun simctl status_bar "$udid" override --time 9:41 --batteryState charged --batteryLevel 100 || true
+            xcrun simctl ui "$udid" appearance dark || true
+            xcrun simctl install "$udid" "$APP"
+            xcrun simctl launch "$udid" "$ID"
+            sleep 25
+            xcrun simctl io "$udid" screenshot "shots/$out-1.png"
+            sleep 35
+            xcrun simctl io "$udid" screenshot "shots/$out-2.png"
+            xcrun simctl shutdown "$udid"
+          }
+          PHONE=$(pick 'iPhone [0-9]+ Pro \(' || true); [ -n "$PHONE" ] || PHONE=$(pick 'iPhone')
+          PAD=$(pick 'iPad Pro' || true); [ -n "$PAD" ] || PAD=$(pick 'iPad')
+          shot "$PHONE" iphone
+          shot "$PAD" ipad
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Solinear-ios-screens
+          path: shots/*.png
