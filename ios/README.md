@@ -60,6 +60,13 @@ the iPad have not been tried on a device yet.** Expect things to fix as they are
 Not there yet: screenshots, the controller screen (phone as a desk controller), Peek, the activity log, agent
 mode, guests and pairing codes, wake, and the updater. `TODO.md` has the queue.
 
+## Known issues
+
+- **Sign-in sometimes needs an app restart.** After you sign in to Tailscale in the browser, the app sometimes does
+  not notice that the sign-in went through. Close the app (swipe it away in the app switcher) and open it again; it
+  then shows as signed in. Builds from 2026-12-20 on open the sign-in page inside the app to avoid this; whether that
+  fixes it on a device is not confirmed yet.
+
 ## Layout
 
 `SolLayout.swift` holds the device list (`SolDevices`: every iPhone and iPad screen size) and the layout templates
