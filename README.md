@@ -28,6 +28,14 @@ Solinear puts the three together in one app. Install it, sign in once, and every
 
 iOS is a client: it streams your PCs and Macs, it can't be streamed. It is upstream [moonlight-ios](https://github.com/moonlight-stream/moonlight-ios) with a small patch, Solinear's own screens, the Solinear network helper built into the app (no Tailscale app and no VPN slot needed), and [SwiftTerm](https://github.com/GalaxNet-Ltd/SwiftTerm) for the Terminal screen.
 
+<p>
+  <img src="https://raw.githubusercontent.com/WindyCityJess/iOS-Solinear/ios/ios/screenshots/iphone-signin.png" alt="Solinear on an iPhone: the Devices screen before sign-in" height="420">
+  &nbsp;
+  <img src="https://raw.githubusercontent.com/WindyCityJess/iOS-Solinear/ios/ios/screenshots/ipad-signin.png" alt="Solinear on an iPad: the Devices screen before sign-in" height="420">
+</p>
+
+*The first screen on an iPhone and an iPad. These two pictures come from the iOS Simulator, which is not on anyone's network, so they stop at sign-in; pictures of the device list and a stream from real devices are still to come.*
+
 Written so far (it compiles; on a device only sign-in, the device list, pairing, the stream and keyboard typing have been tried):
 
 - **Sign in and device list.** A card for each of your online computers, with its wallpaper, how it is connected, and Play.
