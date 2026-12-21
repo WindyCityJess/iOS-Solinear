@@ -66,7 +66,7 @@ device yet.** Expect things to fix as they are.
    (editors, `ssh`, a REPL) don't work. The folder is remembered between commands.
 8. **Settings:** theme, the two privacy switches, Advanced (Moonlight's own PC list and settings), About, Sign out.
 
-Not there yet: screenshots, the controller screen (phone as a desk controller), Peek, the activity log, agent
+Not there yet: saving a picture of the stream (Screenshot in the stream menu), the controller screen (phone as a desk controller), Peek, the activity log, agent
 mode, guests and pairing codes, wake, and the updater. `TODO.md` has the queue.
 
 ## Known issues

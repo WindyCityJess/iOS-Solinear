@@ -18,5 +18,5 @@ cause not known yet), the stream plays and keyboard typing reaches the PC. Also 
 iPadOS 27.4), with the build that has Get files on the toolbar. Not tried on a device yet: getting files, the mouse
 and touch modes, the stream menu.
 
-Also waiting, not in the queue yet: screenshots, the controller screen (phone as a desk controller), Peek, the activity log, agent mode, guests and
+Also waiting, not in the queue yet: saving a picture of the stream (Screenshot in the stream menu), the controller screen (phone as a desk controller), Peek, the activity log, agent mode, guests and
 pairing codes, wake, the updater.
