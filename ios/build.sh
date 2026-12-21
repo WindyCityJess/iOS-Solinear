@@ -30,6 +30,8 @@ git clean -q -fd -e libs
 git submodule update -q --init --recursive
 [ -d libs ] || python3 setup-deps.py
 git apply "$here/moonlight-ios.patch"
+# Screenshot in the stream menu saves to Photos (add only, never read)
+/usr/libexec/PlistBuddy -c "Add :NSPhotoLibraryAddUsageDescription string 'Solinear saves the screenshots you take of a stream to your photos.'" Limelight/Limelight-Info.plist
 mkdir -p Solinear
 cp -R "$here"/Solinear/* Solinear/
 # Solinear's app icon in place of Moonlight's

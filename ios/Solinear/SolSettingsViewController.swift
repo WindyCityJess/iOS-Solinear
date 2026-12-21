@@ -93,6 +93,27 @@ final class SolSettingsViewController: UIViewController {
         navigationController?.setNavigationBarHidden(true, animated: animated)
     }
 
+    /// Asks the Releases page for a newer build. This app is signed and installed by hand, so it can only say
+    /// that one exists and open its page.
+    private func checkForUpdates() {
+        let wait = UIAlertController(title: nil, message: Sol.s("sol_upd_checking"), preferredStyle: .alert)
+        present(wait, animated: true)
+        SolUpdate.check { [weak self] offer, failed in
+            wait.dismiss(animated: true) {
+                let text = offer.map { Sol.s("sol_build_ready", $0.build) + "\n\n" + Sol.s("sol_upd_ios_how") }
+                    ?? Sol.s(failed ? "sol_upd_cant_check" : "sol_upd_latest", SolUpdate.build)
+                let alert = UIAlertController(title: nil, message: text, preferredStyle: .alert)
+                if let offer = offer {
+                    alert.addAction(UIAlertAction(title: Sol.s("sol_update"), style: .default) { _ in UIApplication.shared.open(offer.page) })
+                    alert.addAction(UIAlertAction(title: Sol.s("sol_later"), style: .cancel))
+                } else {
+                    alert.addAction(UIAlertAction(title: Sol.s("sol_ok"), style: .default))
+                }
+                self?.present(alert, animated: true)
+            }
+        }
+    }
+
     // MARK: - The rows
 
     private func build() {
@@ -117,6 +138,8 @@ final class SolSettingsViewController: UIViewController {
             alert.addAction(UIAlertAction(title: Sol.s("sol_ok"), style: .default))
             self?.present(alert, animated: true)
         }
+
+        row(Sol.s("sol_check_upd"), "›") { [weak self] in self?.checkForUpdates() }
 
         kicker(Sol.s("sol_kicker_account"))
         row(Sol.s("sol_sign_out"), "›") { [weak self] in

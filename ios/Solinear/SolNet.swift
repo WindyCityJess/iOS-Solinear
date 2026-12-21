@@ -97,6 +97,8 @@ struct SolHost {
     let aiControl: Bool
     let sleepOk: Bool        // /info "sleep": 1
     let wallpaper: String    // /info "wallpaper": its wallpaper's id, "" if none or not told
+    var asleep = false       // known, but its Solinear does not answer
+    var wakeable = false     // asleep, and a Solinear Waker is online to wake it
 }
 
 struct SolStatus {

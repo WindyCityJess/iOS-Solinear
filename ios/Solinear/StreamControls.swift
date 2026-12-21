@@ -536,6 +536,7 @@ final class StreamControls: NSObject, SolViewportListener, SolKeyBarListener, So
         if !shared {
             acts.append(tile("⇪", Sol.s("sol_sc_send_files"), danger: false, closing { [weak self] in self?.sendFiles() }))
             acts.append(tile("⇩", Sol.s("sol_files_get"), danger: false, closing { [weak self] in self?.getFiles() }))
+            acts.append(tile("▢", Sol.s("sol_sc_screenshot"), danger: false, closing { [weak self] in self?.screenshot() }))
         }
         if mac {
             acts.append(tile("⌘", Sol.s("sol_sc_force_quit"), danger: false, closing { [weak self] in self?.combo(0xA4, 0x5B, 0x1B) })) // ⌥⌘Esc
@@ -688,6 +689,29 @@ final class StreamControls: NSObject, SolViewportListener, SolKeyBarListener, So
 
     private func getFiles() {
         controller?.present(SolFilesViewController.sheet(for: host), animated: true)
+    }
+
+    /// Saves a picture of the computer's screen to Photos. The stream's own picture can't be read back from the
+    /// video layer, so the computer takes it (its GET /peek, at most 1280 px wide): your own computers only.
+    private func screenshot() {
+        let ip = host.ip
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 0.3) { [weak self] in
+            let got = SolPeek.fetch(ip)
+            DispatchQueue.main.async {
+                guard let self = self else {
+                    return
+                }
+                guard let image = got.image else {
+                    self.showChip(Sol.s("sol_ss_failed"), finished: true, failed: true)
+                    return
+                }
+                UIImageWriteToSavedPhotosAlbum(image, self, #selector(self.screenshotSaved(_:didFinishSavingWithError:contextInfo:)), nil)
+            }
+        }
+    }
+
+    @objc private func screenshotSaved(_ image: UIImage, didFinishSavingWithError error: Error?, contextInfo: UnsafeRawPointer) {
+        showChip(Sol.s(error == nil ? "sol_ss_saved" : "sol_ss_failed"), finished: true, failed: error != nil)
     }
 
     /// Top of the menu: Direct or Relayed (through where) and the round trip, from the helper's /ping.

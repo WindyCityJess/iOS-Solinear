@@ -59,6 +59,7 @@
 "sol_check_upd" = "Check for updates";
 "sol_upd_checking" = "Checking for updates…";
 "sol_upd_latest" = "You have the newest build (%1$d).";
+"sol_upd_ios_how" = "Get the new .ipa from the release page, then sign and install it the way you installed this one.";
 "sol_upd_cant_check" = "Couldn't check for updates. Check your internet connection and try again.";
 "sol_build_ready_beta" = "Beta build %1$d is ready";
 "sol_beta" = "Beta updates: try new features early. Beta builds may be less stable.";

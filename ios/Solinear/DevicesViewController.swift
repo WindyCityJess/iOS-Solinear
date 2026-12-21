@@ -309,7 +309,7 @@ final class DevicesViewController: UIViewController {
                 if changed {
                     self.render()
                 }
-                for host in hosts {
+                for host in hosts where !host.asleep {
                     self.ping(host)
                     self.fetchWallpaper(host)
                 }
@@ -318,7 +318,7 @@ final class DevicesViewController: UIViewController {
     }
 
     private func signature(_ hosts: [SolHost]) -> String {
-        return hosts.map { "\($0.ip)|\($0.name)|\($0.os)|\($0.shared)|\($0.wallpaper)" }.joined(separator: ";")
+        return hosts.map { "\($0.ip)|\($0.name)|\($0.os)|\($0.shared)|\($0.wallpaper)|\($0.asleep)|\($0.wakeable)" }.joined(separator: ";")
     }
 
     /// The online computers whose Solinear agent answers: the ones that can be streamed. Your own first, then shared ones.
@@ -344,12 +344,33 @@ final class DevicesViewController: UIViewController {
                                aiControl: d["ai_control"] as? Bool ?? false,
                                sleepOk: (d["sleep"] as? Int ?? 0) == 1,
                                wallpaper: d["wallpaper"] as? String ?? "")
+            if !host.shared, let macs = d["macs"] as? [String], !macs.isEmpty {
+                SolWake.remember(ip: ip, name: host.name, os: host.os, macs: macs) // to wake it once it sleeps
+            }
             lock.lock()
             found[i] = host
             lock.unlock()
         }
         let all = found.compactMap { $0 }
-        return all.filter { !$0.shared } + all.filter { $0.shared }
+        // your own computers that were seen before and don't answer now are asleep: Tailscale still calls a
+        // computer online for minutes after it sleeps
+        let waker = online.contains { SolWake.isWaker($0) }
+        var asleep: [SolHost] = []
+        for peer in status.peers {
+            let ip = peer["ip"] as? String ?? ""
+            if ip.isEmpty || SolWake.isWaker(peer) || (peer["shared"] as? Bool) == true || all.contains(where: { $0.ip == ip }) {
+                continue
+            }
+            guard let saved = SolWake.saved(ip) else {
+                continue
+            }
+            var host = SolHost(name: saved.name, ip: ip, os: saved.os, direct: false, relayName: nil, shared: false, owner: "",
+                               aiControl: false, sleepOk: false, wallpaper: SolWallpapers.id(ip) ?? "")
+            host.asleep = true
+            host.wakeable = waker
+            asleep.append(host)
+        }
+        return all.filter { !$0.shared } + asleep + all.filter { $0.shared }
     }
 
     private func show(netFailed: Bool) {
@@ -363,6 +384,9 @@ final class DevicesViewController: UIViewController {
             header.text = Sol.s("sol_starting")
         } else {
             header.text = Sol.s("sol_signed_in_as", status?.login ?? "")
+        }
+        if state == "Running" {
+            checkForNewerBuild()
         }
         let none = state == "Running" && hosts.isEmpty
         empty.isHidden = !none
@@ -560,7 +584,9 @@ final class DevicesViewController: UIViewController {
             p.setContentCompressionResistancePriority(.required, for: .horizontal)
             pills.addArrangedSubview(p)
         }
-        if let sub = subtitle(host) {
+        if host.asleep {
+            pills.addArrangedSubview(Sol.tag(Sol.s("sol_asleep")))
+        } else if let sub = subtitle(host) {
             // the green dot: this PC answers
             let p = Sol.tag("")
             let text = NSMutableAttributedString(string: "● ", attributes: [.foregroundColor: Sol.green])
@@ -587,6 +613,20 @@ final class DevicesViewController: UIViewController {
         play.addTarget(self, action: #selector(playTapped(_:)), for: .touchUpInside)
 
         let row = UIStackView(arrangedSubviews: [words, more, play])
+        if host.asleep {
+            // no menu and no Play: Wake, when a Solinear Waker is online to do it
+            more.isHidden = true
+            play.isHidden = true
+            if host.wakeable {
+                let wake = Sol.outlineButton(Sol.s("sol_wake"))
+                wake.tag = index
+                wake.addTarget(self, action: #selector(playTapped(_:)), for: .touchUpInside)
+                wake.setContentCompressionResistancePriority(.required, for: .horizontal)
+                wake.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+                row.addArrangedSubview(wake)
+            }
+            card.alpha = 0.8
+        }
         row.axis = .horizontal
         row.alignment = .center
         row.isLayoutMarginsRelativeArrangement = true
@@ -602,7 +642,7 @@ final class DevicesViewController: UIViewController {
         let tap = UITapGestureRecognizer(target: self, action: #selector(cardTapped(_:)))
         card.tag = index
         card.addGestureRecognizer(tap)
-        if !host.shared {
+        if !host.shared && !host.asleep {
             card.addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(cardHeld(_:))))
         }
         return card
@@ -677,7 +717,63 @@ final class DevicesViewController: UIViewController {
 
     @objc private func cardTapped(_ g: UITapGestureRecognizer) {
         if let i = g.view?.tag, i < hosts.count {
-            connect(hosts[i])
+            open(hosts[i])
+        }
+    }
+
+    /// Play, or for a sleeping computer: wake it.
+    private func open(_ host: SolHost) {
+        if !host.asleep {
+            connect(host)
+        } else if host.wakeable {
+            wake(host)
+        } else if !working {
+            showResult(Sol.s("sol_asleep_toast", host.name))
+        }
+    }
+
+    private func wake(_ host: SolHost) {
+        if working {
+            return
+        }
+        working = true
+        setBusy(Sol.s("sol_waking", host.name))
+        DispatchQueue.global(qos: .userInitiated).async {
+            let result = SolWake.wakeAndWait(host)
+            DispatchQueue.main.async {
+                self.working = false
+                self.showResult(result.text)
+                self.refresh()
+            }
+        }
+    }
+
+    // MARK: - A newer build
+
+    private var askedForBuild: Date? {
+        get { return UserDefaults.standard.object(forKey: "sol.upd.asked") as? Date }
+        set { UserDefaults.standard.set(newValue, forKey: "sol.upd.asked") }
+    }
+
+    /// Twice a day at most: is a newer build on the Releases page? Each build is offered once here; Settings has
+    /// "Check for updates" for later.
+    private func checkForNewerBuild() {
+        if let last = askedForBuild, Date().timeIntervalSince(last) < 12 * 3600 {
+            return
+        }
+        askedForBuild = Date()
+        SolUpdate.check { [weak self] offer, _ in
+            guard let self = self, let offer = offer, !self.working, self.statusBar.isHidden,
+                  UserDefaults.standard.integer(forKey: "sol.upd.offered") != offer.build else {
+                return
+            }
+            UserDefaults.standard.set(offer.build, forKey: "sol.upd.offered")
+            self.showResult(Sol.s("sol_build_ready", offer.build))
+            self.statusAct.setTitle(Sol.s("sol_update"), for: .normal)
+            self.onStatusAct = { [weak self] in
+                self?.setBusy(nil)
+                UIApplication.shared.open(offer.page)
+            }
         }
     }
 
@@ -689,7 +785,7 @@ final class DevicesViewController: UIViewController {
 
     @objc private func playTapped(_ sender: UIControl) {
         if sender.tag < hosts.count {
-            connect(hosts[sender.tag])
+            open(hosts[sender.tag])
         }
     }
 
@@ -706,6 +802,12 @@ final class DevicesViewController: UIViewController {
         if !host.shared {
             sheet.addAction(UIAlertAction(title: Sol.s("sol_files_title"), style: .default) { _ in
                 self.present(SolFilesViewController.sheet(for: host), animated: true)
+            })
+            sheet.addAction(UIAlertAction(title: Sol.s("sol_peek"), style: .default) { _ in
+                self.present(SolPeekViewController.sheet(for: host), animated: true)
+            })
+            sheet.addAction(UIAlertAction(title: Sol.s("sol_activity"), style: .default) { _ in
+                self.present(SolActivityViewController.sheet(for: host), animated: true)
             })
             sheet.addAction(UIAlertAction(title: "Terminal", style: .default) { _ in
                 self.navigationController?.pushViewController(TerminalViewController(host: host), animated: true)
