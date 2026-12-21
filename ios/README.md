@@ -14,6 +14,14 @@ device yet.** Expect things to fix as they are.
 
 ## What it does
 
+<p>
+  <img src="screenshots/iphone-signin.png" alt="Solinear on an iPhone: the Devices screen before sign-in" height="420">
+  &nbsp;
+  <img src="screenshots/ipad-signin.png" alt="Solinear on an iPad: the Devices screen before sign-in" height="420">
+</p>
+
+*The first screen on an iPhone and an iPad. These two pictures come from the iOS Simulator, which is not on anyone's network, so they stop at sign-in; pictures of the device list and a stream from real devices are still to come.*
+
 1. Starts the network node in the app (`SolNode`: `MobileStart(stateDir, hostname)` → `"<port> <token>"`, the
    control API in `app/CONTRACT.md` "Network helper"). No Tailscale app and no VPN slot.
 2. Not signed in: **Sign in** opens the login link from `POST /login` on a page inside the app (in the browser
