@@ -4,16 +4,21 @@ The work list for the iOS client. It changes as the work goes on. The iOS code i
 [`ios` branch](../../tree/ios/ios); what the app does today is in
 [`ios/README.md`](../../blob/ios/ios/README.md).
 
-An item is done when it builds **and** has been seen working on a simulator or a device. Until the first run
-(item 1), nothing below counts as tested.
+An item is done when it builds **and** has been seen working on a simulator or a device.
+
+Seen working on an iPhone and an iPad Pro (2026-12-20): signing in, the device list, pairing, the stream, keyboard
+typing. Everything else below that says "written" builds and has not been tried on a device yet.
 
 ## 1. First run
 
-1. **Run it.** Start the app on a simulator, then on an iPhone and an iPad. Sign in, list the computers, pair,
-   stream, use the stream controls, the Terminal and Settings. Fix what breaks.
-2. **A signed build.** Sign the `.ipa` (a free Apple ID through Sideloadly or AltStore first; the Apple Developer
-   Program later) and install it on a device. Write down the steps that worked.
-3. **First release.** Post the tested `.ipa` as a release of this repository and point the README at it.
+1. **Run it.** Done in part: it runs on an iPhone and an iPad Pro (iPadOS 27.4) and signs in, lists the
+   computers, pairs and streams, and keyboard typing works. Still to try on a device: the mouse and touch modes,
+   the stream menu, getting and sending files, the game pad, the Terminal, Settings, and everything written on
+   2026-12-21 (section 3). Known issue: after signing in, the app sometimes has to be restarted to see it.
+2. **A signed build.** Done with a free Apple ID through Sideloadly on Windows (lasts 7 days; the device needs
+   Developer Mode on). The Apple Developer Program is for later.
+3. **First release.** Done: the preview `.ipa` is on the [Releases page](../../releases). The next release's title
+   must say `build N` (the CI run number) for the app's update notice to find it.
 
 ## 2. Enhancement queue
 
@@ -21,33 +26,34 @@ Worked through in this order.
 
 | # | Item | Status |
 |---|---|---|
-| 4 | On-screen game pad and controller in the stream (the editable pad the Android client has) | queued |
-| 5 | Two-way file transfer: send files to the computer, receive files from it | queued |
-| 6 | Mute the stream's sound | queued |
-| 7 | Stream menu: switch the stream's resolution | queued |
-| 8 | Stream menu: switch the stream's frame rate | queued |
-| 9 | Stream menu: switch the stream's quality | queued |
+| 4 | On-screen game pad and controller in the stream (the editable pad the Android client has) | written |
+| 5 | Two-way file transfer: send files to the computer, receive files from it | written; getting files uses new host calls in this fork's desktop app, which also got Get files and Send files dialogs |
+| 6 | Mute the stream's sound | written |
+| 7 | Stream menu: switch the stream's resolution | written |
+| 8 | Stream menu: switch the stream's frame rate | written |
+| 9 | Stream menu: switch the stream's quality | written |
 
 ## 3. The rest of what the Android client does
 
-The goal is everything upstream's Android client does. Not in the queue yet, in no fixed order:
+The goal is everything upstream's Android client does. In no fixed order; "written 2026-12-21" builds and has not
+been tried on a device:
 
-| # | Item | Upstream has it in |
+| # | Item | Upstream has it in, and where iOS is |
 |---|---|---|
 | 10 | **Drag speed slider** for gaming mode and the mouse stick: snaps to the 4 presets (0.75 / 1.5 / 2.5 / 4) and goes past them, up to 10 | Android Settings |
 | 11 | **Bitrate slider** (Mbps) in Solinear's own Settings, not only under Advanced | Android Settings |
 | 12 | **Clipboard both ways**: text copied on the host lands on the phone, and the other way around | Android, desktop |
-| 13 | **Wake** a sleeping PC through a Solinear Waker, and list it as Asleep | Android, desktop |
-| 14 | **Guests**: Connect with a code, Invite a friend, the Shared with you section | Android, desktop |
-| 15 | **Phone as a desk controller**: trackpad, numpad, macro pad, and the Deck-style controller with gyro | Android |
+| 13 | **Wake** a sleeping PC through a Solinear Waker, and list it as Asleep | Android, desktop. **iOS: written 2026-12-21** |
+| 14 | **Guests**: Connect with a code, Invite a friend, the Shared with you section | Android, desktop. **iOS: written 2026-12-21** (Connect with a code and pasted invites; Invite a friend is the host's side) |
+| 15 | **Phone as a desk controller**: trackpad, numpad, macro pad, and the Deck-style controller with gyro | Android. **iOS: written 2026-12-21** (the controller sends keys and the mouse) |
 | 16 | **Approve from the phone**: Allow / Deny for an AI's commands and for a guest connecting | Android |
-| 17 | **Agent mode** ("Do it for me"): give a task to an AI agent on the host and watch it work | Android |
-| 18 | **Peek** and the **activity log** | Android |
-| 19 | **Screenshots** from the stream menu | Android |
+| 17 | **Agent mode** ("Do it for me"): give a task to an AI agent on the host and watch it work | Android. **iOS: written 2026-12-21** |
+| 18 | **Peek** and the **activity log** | Android. **iOS: written 2026-12-21** |
+| 19 | **Screenshots** from the stream menu | Android. **iOS: written 2026-12-21** (the computer takes the picture, up to 1280 px wide; saved to Photos) |
 | 20 | **Connection line in plain words** ("Direct, 14 ms"), the connect pre-check with specific errors, copy diagnostics | Android |
 | 21 | **App language**: System, English, Traditional Chinese | Android |
 | 22 | **Home screen shortcuts** for a PC (connect, wake, lock, sleep) | Android |
-| 23 | **Updater**: an update strip and beta updates. On iOS this depends on how the app is installed (TestFlight updates itself; a sideloaded build can only say a newer one exists) | Android, desktop |
+| 23 | **Updater**: an update strip and beta updates. On iOS this depends on how the app is installed (TestFlight updates itself; a sideloaded build can only say a newer one exists) | Android, desktop. **iOS: written 2026-12-21** (says a newer build is out and opens its page; no beta switch) |
 
 "Upstream has it in" was read from the patch subjects in [`android-patches/`](android-patches/) and from
 [app/CONTRACT.md](app/CONTRACT.md) on 2026-12-19. It was not re-tested here.

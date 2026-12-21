@@ -77,11 +77,20 @@ Written so far (it compiles; on a device only sign-in, the device list, pairing,
 - **Sign-in inside the app.** The Tailscale sign-in page opens in the app, so the app keeps running while you sign in.
 - **Stream controls.** A ring mouse, touch mode, gaming mode, pinch to zoom, Solinear's keyboard bar, an on-screen game pad and controller, and a toolbar and menu (switch screen, get files, Desktop, Lock, Task Manager, Ctrl+Alt+Del, Power, sound on/off, quality, resolution, frame rate and more).
 - **Files, both ways.** Send files from the phone to a computer, and browse a computer's folders and get files from it (the ⇩ button on the stream toolbar, or the menu). They land in the Files app under On My iPhone → Solinear → Received. Getting files needs this fork's host build on that computer, see below.
-- **A computer's menu.** Terminal, Restart, Shut down, Sleep, Pair again.
+- **A computer's menu.** Files, Use as controller, Do it for me, Peek, Activity, Terminal, Restart, Shut down, Sleep, Pair again.
+- **Wake.** One of your computers that is asleep shows as Asleep, with a Wake button when a Solinear Waker is online at home.
+- **Connect with a code.** Join a friend's PC with its 9-digit code and password, or paste their invite. It then shows under Shared with you.
+- **Phone as a controller.** With no stream: a trackpad, a numpad, the macro pad and the controller. The controller sends keys and the mouse (tilt to aim), because the computer has no virtual game controller on this path.
+- **Do it for me.** Give a task in plain words to an AI agent on one of your computers (Agent mode switched on there), follow what it does, allow or deny what it asks, and tap Watch to see the screen.
+- **Peek and Activity.** One still picture of a computer's screen without starting a stream, and its activity log.
+- **Screenshot.** A tile in the stream menu saves a picture of the computer's screen to Photos (the computer takes it, up to 1280 px wide; your own computers only).
+- **A newer build.** The app says when a newer build is on the Releases page and opens it. It is signed and installed by hand, so it cannot install the build itself.
 - **Terminal.** Runs one command at a time on one of your own computers (the host needs AI control with running commands switched on).
 - **Settings.** Theme, the two privacy switches, Moonlight's own settings under Advanced.
 
-Todo: Features of the other Solinear clients that the iOS app does not have yet: saving a picture of the stream (Screenshot in the stream menu), using the phone as a controller for a computer, Peek, the activity log, agent mode, guests and pairing codes, waking a sleeping computer, and updating itself.
+Todo: Wake, Connect with a code, the controller screen, Do it for me, Peek, Activity, Screenshot and the update notice were written on 2026-12-21. They build, and none of them has been tried on a device yet; they are not in the preview release's `.ipa`.
+
+Features of the other Solinear clients that the iOS app does not have yet: approving an AI's commands or a guest from the phone, the clipboard both ways, the app language switch, home screen shortcuts, and the drag speed and bitrate sliders in Solinear's own Settings.
 
 Known issue: after signing in to Tailscale in the browser, the app sometimes does not see that the sign-in went through. Close the app and open it again.
 
@@ -95,7 +104,7 @@ A small glass toolbar floats at the bottom center of the stream. It hides while 
 | ✚ Game pad | An on-screen game pad: sticks, buttons and touch areas you can move, resize, add and re-map, saved as named presets. The computer sees a DualShock controller. |
 | ⇄ Switch screen | Picks which of the computer's screens you see (your own computers only). |
 | ⇩ Get files | Browse the computer's folders and tap a file to copy it to the device. It lands in the Files app under On My iPhone (or iPad) → Solinear → Received. The computer needs this fork's build with **Settings → Files → Let my other devices get files from this computer** switched on (your own computers only). |
-| ••• Menu | Everything else: Sound on/off, Desktop, Lock, Rotate, PC settings, Task Manager, Files (opens the computer's file manager), Send files, Get files, Ctrl+Alt+Del or Force quit, Power, the mouse and keyboard switches, and Quality, resolution and frame rate (each of these three restarts the stream). The top of the menu says whether the connection is direct or relayed, and the round trip in ms. |
+| ••• Menu | Everything else: Sound on/off, Desktop, Lock, Rotate, PC settings, Task Manager, Files (opens the computer's file manager), Send files, Get files, Screenshot, Ctrl+Alt+Del or Force quit, Power, the mouse and keyboard switches, and Quality, resolution and frame rate (each of these three restarts the stream). The top of the menu says whether the connection is direct or relayed, and the round trip in ms. |
 | ✕ Quit (red) | Ends the stream and goes back to the device list. |
 
 ### On the stream: mouse and touch
