@@ -14,7 +14,7 @@
 
 This repository is a fork of [v7ren/solinear](https://github.com/v7ren/solinear) that adds an iOS client and two-way file sharing in the Windows and Mac app. Everything else here (the rest of the Windows and Mac app, the Android client, the Waker) is upstream's work, kept in step with upstream.
 
-> **Status of the iOS client:** it builds on GitHub Actions and has had its first run on an iPhone (2026-12-20, sideloaded): it signs in, shows the PC as a card, pairs, streams, and keyboard typing reaches the PC. Getting files, the mouse and touch modes and the iPad have not been tried on a device yet. A preview build is on the [Releases page](../../releases). The code is on the [`ios` branch](../../tree/ios/ios); the work list is in [TODO.md](TODO.md).
+> **Status of the iOS client:** it builds on GitHub Actions and has had its first run on an iPhone (2026-12-20, sideloaded): it signs in, shows the PC as a card, pairs, streams, and keyboard typing reaches the PC. It also connects and works on an iPad Pro (5th generation, iPadOS 27.4). Getting files and the mouse and touch modes have not been tried on a device yet. A preview build is on the [Releases page](../../releases). The code is on the [`ios` branch](../../tree/ios/ios); the work list is in [TODO.md](TODO.md).
 >
 > For Windows, Mac and Android, download from [upstream's latest release](https://github.com/v7ren/solinear/releases/latest).
 
@@ -187,7 +187,7 @@ The design notes are in [app/CONTRACT.md](app/CONTRACT.md).
 
 ## Status
 
-Upstream Solinear is early and moving fast; it is used daily on Windows, macOS and Android, but expect rough edges. The iOS client in this fork is earlier still: it has had a first run on an iPhone, and much of it is still untried on a device. Bug reports and pull requests are welcome.
+Upstream Solinear is early and moving fast; it is used daily on Windows, macOS and Android, but expect rough edges. The iOS client in this fork is earlier still: it has had first runs on an iPhone and an iPad Pro, and much of it is still untried on a device. Bug reports and pull requests are welcome.
 
 ## License
 
