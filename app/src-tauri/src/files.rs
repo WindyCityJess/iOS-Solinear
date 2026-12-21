@@ -358,9 +358,35 @@ pub fn pick(folder: bool) -> Vec<String> {
     text.lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect()
 }
 
+/// What the send dialog shows for each picked path: `{path, name, dir, size, files}` (a folder: everything in it).
+pub fn describe(paths: &[String]) -> Vec<Value> {
+    paths.iter().filter_map(|p| {
+        let path = Path::new(p);
+        let name = path.file_name()?.to_string_lossy().into_owned();
+        let inside = walk(std::slice::from_ref(p));
+        let size: u64 = inside.iter().map(|(f, _)| std::fs::metadata(f).map(|m| m.len()).unwrap_or(0)).sum();
+        Some(json!({"path": p, "name": name, "dir": path.is_dir(), "size": size, "files": inside.len()}))
+    }).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn picked_paths_are_described_for_the_send_dialog() {
+        let src = tmp();
+        std::fs::create_dir_all(src.join("album/sub")).unwrap();
+        std::fs::write(src.join("album/sub/a.bin"), b"12345").unwrap();
+        std::fs::write(src.join("album/b.txt"), b"hi").unwrap();
+        std::fs::write(src.join("one.txt"), b"one").unwrap();
+        let s = |n: &str| src.join(n).to_string_lossy().into_owned();
+        let v = describe(&[s("album"), s("one.txt"), s("not-there")]);
+        assert_eq!(v.len(), 3);
+        assert_eq!((v[0]["name"].as_str(), v[0]["dir"].as_bool(), v[0]["size"].as_u64(), v[0]["files"].as_u64()), (Some("album"), Some(true), Some(7), Some(2)));
+        assert_eq!((v[1]["name"].as_str(), v[1]["dir"].as_bool(), v[1]["size"].as_u64(), v[1]["files"].as_u64()), (Some("one.txt"), Some(false), Some(3), Some(1)));
+        assert_eq!(v[2]["files"].as_u64(), Some(0)); // nothing to send there
+    }
 
     fn tmp() -> PathBuf {
         let d = std::env::temp_dir().join(format!("solinear-files-{}", uuid::Uuid::new_v4().simple()));

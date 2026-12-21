@@ -37,7 +37,8 @@ app/
 | `set_ai` | `{control: bool, shell: bool}` | settings (shell is only on with control) |
 | `choose_inbox` | - | settings (`inbox`: where received files go; a folder picker) |
 | `send_files` | `{ip, name, paths: [str]}` | `{ok, files}`; sends in the background (`transfer` events `{ip, done, total}`, toasts) |
-| `pick_and_send` | `{ip, name, folder: bool}` | the OS picker, then send_files (`{ok: false}` if cancelled) |
+| `pick_and_send` | `{ip, name, folder: bool}` | the OS picker, then send_files (`{ok: false}` if cancelled); the stream toolbar's Send |
+| `pick_paths` | `{folder: bool}` | the OS picker only: `{items: [{path, name, dir, size, files}]}` (empty if cancelled). For the device card's "Send files" dialog, which lists what was picked (add more, remove) and then calls send_files |
 | `activity` | - | this PC's last 50 activity entries `[{t, kind, who, detail}]`, newest first |
 | `play` | `{ip, name, screen: str|null}` | `{ok, error: str|null}` |
 

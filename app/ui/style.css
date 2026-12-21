@@ -324,6 +324,10 @@ label.opt { display: flex; align-items: center; gap: 8px; margin: 6px 0; font-we
 .gf-row input, .gf-tick { width: 16px; flex: none; margin: 0; }
 .gf-name { flex: 1; min-width: 0; min-height: 34px; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gf-name:disabled { color: inherit; cursor: default; }
+.sf-list { height: 34vh; }
+.sf-list .gf-name { line-height: 34px; }
+.sf-x { flex: none; width: 26px; min-height: 26px; border-radius: 8px; color: var(--muted, inherit); }
+.sf-x:hover { color: var(--red); }
 .gf-name:not(:disabled):hover { color: var(--red); }
 
 /* toasts */

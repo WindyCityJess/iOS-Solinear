@@ -381,12 +381,10 @@ function hostCard(host) {
   const stage = h("div.stage", { "aria-live": "polite", hidden: true }, h("span.spin"), h("span", {}, ""));
   // send files: buttons, or drop files/folders on the card (see the drag-drop listener below)
   const xfer = h("div.stage", { "aria-live": "polite", hidden: true }, h("span.spin"), h("span", {}, ""));
-  const send = (folder) => invoke("pick_and_send", { ip: host.ip, name: host.name, folder }).catch((e) => fail(t("errSend", e)));
   const sendRow = host.online && host.share
     ? h("div.files", {},
         h("span.mono.tiny", {}, t("filesCaps")),
-        Object.assign(h("button.btn-line", { title: t("pickFiles", host.name) }, t("sendFiles")), { onclick: () => send(false) }),
-        Object.assign(h("button.btn-line", { title: t("pickFolder", host.name) }, t("sendFolder")), { onclick: () => send(true) }),
+        Object.assign(h("button.btn-line", { title: t("sendTitle", host.name) }, t("sendFiles")), { onclick: () => sendFilesDlg(host) }),
         !host.shared && Object.assign(h("button.btn-line", { title: t("getFilesTitle", host.name) }, t("getFiles")), { onclick: () => getFilesDlg(host) }),
         h("span.muted.tiny.hint", {}, t("orDrop")))
     : null;
@@ -494,6 +492,48 @@ try {
   });
 } catch (e) { /* the browser mock: no drops */ }
 listen("transfer", (e) => hostUi.get(e.payload.ip)?.transfer?.(e.payload.done, e.payload.total, e.payload.get));
+
+// "Send files": put files and folders from this computer on a list (the OS picker, as often as you like), then send
+// them all to the device; they land in its Received files folder
+function sendFilesDlg(host) {
+  const close = () => back.remove();
+  const picked = new Map();   // full path here -> {path, name, dir, size, files}
+  const listBox = h("div.gf-list.sf-list", { role: "list" });
+  const note = h("p.muted.tiny", {}, "");
+  const go = Object.assign(h("button.btn", {}, t("sendSel", 0)), { disabled: true });
+  const paint = () => {
+    listBox.replaceChildren(...[...picked.values()].map((it) => h("div.gf-row", { role: "listitem" },
+      h("span.gf-name", { title: it.path }, it.name + (it.dir ? (it.path.includes("\\") ? "\\" : "/") : "")),
+      h("span.muted.tiny", {}, it.dir ? t("sfFolder", it.files, mb(it.size)) : mb(it.size)),
+      Object.assign(h("button.sf-x", { title: t("remove"), "aria-label": `${t("remove")} ${it.name}` }, "✕"), { onclick: () => { picked.delete(it.path); paint(); } }))));
+    let files = 0, size = 0;
+    for (const it of picked.values()) { files += it.files; size += it.size; }
+    note.textContent = picked.size ? t("sfTotal", files, mb(size)) : t("sfEmpty");
+    go.textContent = t("sendSel", picked.size);
+    go.disabled = !files;
+  };
+  const add = async (folder, btn) => {
+    btn.disabled = true;
+    try {
+      const v = await invoke("pick_paths", { folder });
+      for (const it of v.items || []) picked.set(it.path, it);
+    } catch (er) { fail(t("errSend", er)); }
+    btn.disabled = false;
+    paint();
+  };
+  const addFiles = h("button.btn-line", {}, t("addFiles")), addFolder = h("button.btn-line", {}, t("addFolder"));
+  addFiles.onclick = () => add(false, addFiles);
+  addFolder.onclick = () => add(true, addFolder);
+  go.onclick = () => {
+    invoke("send_files", { ip: host.ip, name: host.name, paths: [...picked.keys()] }).catch((er) => fail(t("errSend", er)));
+    close();
+  };
+  const back = h("div.modal", {}, h("div.dlg.gf", { role: "dialog", "aria-label": t("sendTitle", host.name) },
+    h("p", {}, h("b", {}, t("sendTitle", host.name))), h("div.gf-drives", {}, addFiles, addFolder), listBox, note,
+    h("div.row", {}, Object.assign(h("button.btn-line", {}, t("cancel")), { onclick: close }), go)));
+  openDlg(back);
+  paint();
+}
 
 // "Get files": another of your computers' folders; tick files or folders and they come to this one's Received files folder
 function getFilesDlg(host) {

@@ -1522,6 +1522,12 @@ impl App {
         Ok(json!({"ok": true, "items": count}))
     }
 
+    /// The OS picker for the send dialog: what was picked, `{items: [{path, name, dir, size, files}]}` (empty if
+    /// cancelled). Nothing is sent; the dialog calls send_files with the paths.
+    pub fn pick_paths(self: &Arc<Self>, folder: bool) -> R {
+        Ok(json!({"items": files::describe(&files::pick(folder))}))
+    }
+
     /// The picker, then send_files. `folder`: pick one folder instead of files.
     pub fn pick_and_send(self: &Arc<Self>, ip: String, name: String, folder: bool) -> R {
         let paths = files::pick(folder);
@@ -2251,6 +2257,7 @@ commands! {
     pair_connect(code: String, password: String, skip: Vec<String>);
     send_files(ip: String, name: String, paths: Vec<String>);
     pick_and_send(ip: String, name: String, folder: bool);
+    pick_paths(folder: bool);
     remote_list(ip: String, path: String);
     get_files(ip: String, name: String, items: Vec<Value>);
 }

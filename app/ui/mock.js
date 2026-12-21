@@ -82,6 +82,8 @@
     save_advanced: ({ adv: a }) => (adv = a),
   choose_inbox: () => (settings = { ...settings, inbox: "C:\\Users\\me\\Downloads\\Solinear" }),
   pick_and_send: () => ({ ok: true, files: 2 }),
+  pick_paths: ({ folder }) => ({ items: folder ? [{ path: "C:\\Users\\me\\Pictures\\Trip", name: "Trip", dir: true, size: 52428800, files: 14 }]
+    : [{ path: "C:\\Users\\me\\notes.txt", name: "notes.txt", dir: false, size: 2048, files: 1 }, { path: "C:\\Users\\me\\video.mp4", name: "video.mp4", dir: false, size: 734003200, files: 1 }] }),
   remote_list: ({ path }) => ({ path: path || "C:\\Users\\me", parent: path && path !== "C:\\" ? "C:\\" : (path ? null : "C:\\Users"), roots: ["C:\\", "D:\\"], more: false,
     entries: [{ name: "Documents", dir: true, size: 0, modified: 1765000000 }, { name: "notes.txt", dir: false, size: 2048, modified: 1765000000 }, { name: "video.mp4", dir: false, size: 734003200, modified: 1765000000 }] }),
   get_files: ({ items }) => ({ ok: true, items: items.length }),
