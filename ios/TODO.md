@@ -14,8 +14,9 @@ Worked through in this order. An item is done when it builds and its row here sa
 First run on an iPhone, 2026-12-20: the app starts and signs in to Tailscale (only after closing and reopening
 it: signing in through the browser app stopped the node; Sign in is now a page inside the app, not yet tried on the
 device). Same day: the PC shows up as a card, pairing goes through (the first time only after restarting the app,
-cause not known yet), the stream plays and keyboard typing reaches the PC. Not tried on a device yet: getting files,
-the mouse and touch modes, the stream menu, an iPad.
+cause not known yet), the stream plays and keyboard typing reaches the PC. Also connects and works on an iPad Pro (5th generation,
+iPadOS 27.4), with the build that has Get files on the toolbar. Not tried on a device yet: getting files, the mouse
+and touch modes, the stream menu.
 
 Also waiting, not in the queue yet: screenshots, the controller screen (phone as a desk controller), Peek, the activity log, agent mode, guests and
 pairing codes, wake, the updater.

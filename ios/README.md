@@ -8,8 +8,9 @@ your PCs and Macs, it can't be streamed.
 
 **Status: it builds (GitHub Actions, `.github/workflows/ios.yml`) and has had its first run on an iPhone
 (2026-12-20, sideloaded): it starts, signs in to Tailscale, shows the PC as a card, pairs (the first time only after
-restarting the app), streams, and typing on the keyboard reaches the PC. Getting files, the mouse and touch modes and
-the iPad have not been tried on a device yet.** Expect things to fix as they are.
+restarting the app), streams, and typing on the keyboard reaches the PC. The same day it also connected and worked
+on an iPad Pro (5th generation, iPadOS 27.4). Getting files and the mouse and touch modes have not been tried on a
+device yet.** Expect things to fix as they are.
 
 ## What it does
 
