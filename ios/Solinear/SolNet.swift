@@ -99,6 +99,8 @@ struct SolHost {
     let wallpaper: String    // /info "wallpaper": its wallpaper's id, "" if none or not told
     var asleep = false       // known, but its Solinear does not answer
     var wakeable = false     // asleep, and a Solinear Waker is online to wake it
+    var agents: [(id: String, label: String)] = []   // /info "agents": the AI agents it can run a task with (Agent mode on)
+    var input = false        // /info "input": 1, it takes the phone as a controller (POST /input)
 }
 
 struct SolStatus {

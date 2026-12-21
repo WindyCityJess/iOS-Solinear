@@ -355,6 +355,7 @@
 "sol_star_yes" = "Star on GitHub";
 "sol_star_no" = "Not now";
 "sol_code_intro" = "Type the 9-digit code and the password the owner gave you, or paste their invite. They must have shared their PC with your Tailscale account first: the invite's link does that.";
+"sol_code_title" = "Connect with a code";
 "sol_code_connect" = "Connect";
 "sol_code_looking" = "Looking for that PC… If its owner has to let you in, this can take a minute.";
 "sol_code_digits" = "Type all 9 digits.";

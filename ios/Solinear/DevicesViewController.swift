@@ -21,6 +21,7 @@ final class DevicesViewController: UIViewController {
     private let emptyButton = Sol.outlineButton(Sol.s("sol_refresh"))
     private let empty = UIStackView()
     private let cards = UIStackView()
+    private let codeButton = Sol.outlineButton(Sol.s("sol_code_title"))
     private let statusBar = UIView()
     private let statusLine = Sol.label("", 13, Sol.text)
     private let statusAct = UIButton(type: .system)
@@ -115,6 +116,14 @@ final class DevicesViewController: UIViewController {
         cards.spacing = 12
         page.addArrangedSubview(cards)
 
+        // a friend's PC: its code and password, or their invite (hidden until signed in)
+        codeButton.isHidden = true
+        codeButton.addTarget(self, action: #selector(codeTapped), for: .touchUpInside)
+        let codeRow = UIStackView(arrangedSubviews: [codeButton, UIView()])
+        codeRow.axis = .horizontal
+        page.setCustomSpacing(16, after: cards)
+        page.addArrangedSubview(codeRow)
+
         // the status strip and the tab bar stay put over the page's end
         statusBar.backgroundColor = Sol.surface
         statusBar.layer.cornerRadius = 14
@@ -164,6 +173,7 @@ final class DevicesViewController: UIViewController {
             refresh.widthAnchor.constraint(equalToConstant: 44),
             refresh.heightAnchor.constraint(equalToConstant: 44),
             emptyButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 48),
+            codeButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 48),
             statusRow.topAnchor.constraint(equalTo: statusBar.topAnchor, constant: 10),
             statusRow.bottomAnchor.constraint(equalTo: statusBar.bottomAnchor, constant: -10),
             statusRow.leadingAnchor.constraint(equalTo: statusBar.leadingAnchor, constant: 14),
@@ -334,7 +344,7 @@ final class DevicesViewController: UIViewController {
                 return
             }
             let d = info.dict
-            let host = SolHost(name: d["name"] as? String ?? peer["name"] as? String ?? ip,
+            var host = SolHost(name: d["name"] as? String ?? peer["name"] as? String ?? ip,
                                ip: ip,
                                os: d["os"] as? String ?? peer["os"] as? String ?? "",
                                direct: peer["direct"] as? Bool ?? false,
@@ -344,6 +354,10 @@ final class DevicesViewController: UIViewController {
                                aiControl: d["ai_control"] as? Bool ?? false,
                                sleepOk: (d["sleep"] as? Int ?? 0) == 1,
                                wallpaper: d["wallpaper"] as? String ?? "")
+            host.input = (d["input"] as? Int ?? 0) == 1
+            host.agents = (d["agents"] as? [[String: Any]] ?? []).compactMap { a in
+                (a["id"] as? String).map { (id: $0, label: a["label"] as? String ?? $0) }
+            }
             if !host.shared, let macs = d["macs"] as? [String], !macs.isEmpty {
                 SolWake.remember(ip: ip, name: host.name, os: host.os, macs: macs) // to wake it once it sleeps
             }
@@ -376,6 +390,7 @@ final class DevicesViewController: UIViewController {
     private func show(netFailed: Bool) {
         let state = status?.state ?? "Starting"
         signInButton.isHidden = state != "NeedsLogin"
+        codeButton.isHidden = state != "Running"
         if netFailed {
             header.text = Sol.s("sol_net_fail")
         } else if state == "NeedsLogin" {
@@ -748,6 +763,33 @@ final class DevicesViewController: UIViewController {
         }
     }
 
+    // MARK: - Connect with a code
+
+    @objc private func codeTapped() {
+        if working {
+            return
+        }
+        present(SolCodeViewController.sheet { [weak self] ip, name in self?.joined(ip, name, tries: 3) }, animated: true)
+    }
+
+    /// That PC takes this account as a guest now: its card appears, and connecting is a normal guest connection.
+    /// It can take a refresh or two to show up.
+    private func joined(_ ip: String, _ name: String, tries: Int) {
+        refresh()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
+            guard let self = self, !self.working else {
+                return // another connection was started meanwhile: leave its status alone
+            }
+            if let host = self.hosts.first(where: { $0.ip == ip && !$0.asleep }) {
+                self.connect(host)
+            } else if tries > 1 {
+                self.joined(ip, name, tries: tries - 1)
+            } else {
+                self.showResult(Sol.s("sol_code_joined_later", name.isEmpty ? ip : name))
+            }
+        }
+    }
+
     // MARK: - A newer build
 
     private var askedForBuild: Date? {
@@ -803,6 +845,16 @@ final class DevicesViewController: UIViewController {
             sheet.addAction(UIAlertAction(title: Sol.s("sol_files_title"), style: .default) { _ in
                 self.present(SolFilesViewController.sheet(for: host), animated: true)
             })
+            if host.input {
+                sheet.addAction(UIAlertAction(title: Sol.s("sol_use_controller"), style: .default) { _ in
+                    self.present(SolControllerViewController(host: host), animated: true)
+                })
+            }
+            if !host.agents.isEmpty {
+                sheet.addAction(UIAlertAction(title: Sol.s("sol_do_for_me"), style: .default) { _ in
+                    self.present(SolAgentViewController.sheet(for: host) { [weak self] in self?.connect(host) }, animated: true)
+                })
+            }
             sheet.addAction(UIAlertAction(title: Sol.s("sol_peek"), style: .default) { _ in
                 self.present(SolPeekViewController.sheet(for: host), animated: true)
             })
