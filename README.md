@@ -12,6 +12,32 @@
 
 ---
 
+## Solinear Features
+Upstream Solinear on Windows, Mac and Android provides these features. The iOS client has the ones listed above so far.
+
+- **Game-streaming quality.** Hardware encoding and decoding, high frame rates (capped at the host screen's refresh rate, e.g. 120 Hz on a MacBook Pro) and low latency. It's the same technology people use to stream games from their PC to their TV.
+- **One-click connect.** Your devices find each other through your Tailscale account. Pairing happens automatically, and only devices signed in to *your* account can connect.
+- **Works anywhere.** At home, from work or on mobile data. Connections go directly device to device whenever possible.
+- **Zero servers of Solinear's.** No relay, no account database, no telemetry. The only outside service is Tailscale's coordination, under your own account.
+- **Your PCs, at a glance.** Each device card shows that PC's own wallpaper (only to you), how it's connected and the delay. Light and dark themes, or follow the system.
+- **An in-stream toolbar** for fullscreen, gaming mode (captured mouse for 3D games), switching between the host's screens, quality and resolution, and lock / restart / shut down / Task Manager on the host.
+
+  <img src="docs/images/toolbar.png" width="244" alt="The in-stream toolbar: screen 1/2, fullscreen, game mode, more">
+
+- **Mac and Windows, both ways.** Stream a Mac from a PC or a PC from a Mac. Keyboard shortcuts carry across, so on a Mac streaming a Windows PC, Cmd+C copies.
+- **Android client** with a ring mouse, its own keyboard bar, and a **game pad you can edit**: move and resize controls, add buttons for any key or mouse button, hold or toggle, an 8-way stick or a mouse stick, and look around in gaming mode. Pin a PC to your home screen or Quick Settings to connect, wake, lock or sleep it in one tap.
+- **Clipboard and file sending** between your devices.
+- **Invite a friend.** Let someone else stream your PC as a guest: **This PC → Guests → Invite a friend** copies one message with your Tailscale share link and the PC's 9-digit code. They paste it into **Devices → Connect with a code** (desktop or Android), accept the share, and you press Allow (or give them the password). You choose what guests may do and for how long.
+- **Wake sleeping PCs from anywhere** with an optional [Solinear Waker](#solinear-waker-optional): a small ESP32 stick that stays on your home network and sends Wake-on-LAN when you press **Wake**.
+- **AI control (opt-in).** A built-in MCP server lets an AI agent such as Claude look at and operate your own machines. It's off by default and switched on per machine, with a separate switch for running commands.
+- **Looks after itself.** Updates install themselves (signed, and never mid-stream), **Check for updates** is in Settings, and a host whose streaming server stops restarts it on its own.
+- **Plays nicely with what you have.** Solinear uses its own ports and its own network node, so it doesn't clash with a Tailscale, Moonlight, Sunshine or Apollo you already run.
+
+<p align="center">
+  <img src="docs/images/this-pc.png" width="49%" alt="This PC: let my other devices stream this PC, this PC's code and guests">
+  <img src="docs/images/settings.png" width="49%" alt="Settings: theme, language and help">
+</p>
+
 This repository is a fork of [v7ren/solinear](https://github.com/v7ren/solinear) that adds an iOS client and two-way file sharing in the Windows and Mac app. Everything else here (the rest of the Windows and Mac app, the Android client, the Waker) is upstream's work, kept in step with upstream.
 
 > **Status of the iOS client:** it builds on GitHub Actions and has had its first run on an iPhone (2026-12-20, sideloaded): it signs in, shows the PC as a card, pairs, streams, and keyboard typing reaches the PC. It also connects and works on an iPad Pro (5th generation, iPadOS 27.4). Getting files and the mouse and touch modes have not been tried on a device yet. A preview build is on the [Releases page](../../releases). The code is on the [`ios` branch](../../tree/ios/ios); the work list is in [TODO.md](TODO.md).
@@ -36,6 +62,14 @@ iOS is a client: it streams your PCs and Macs, it can't be streamed. It is upstr
 
 *The first screen on an iPhone and an iPad. These two pictures come from the iOS Simulator, which is not on anyone's network, so they stop at sign-in; pictures of the device list and a stream from real devices are still to come.*
 
+## Two-way files in the Windows and Mac app
+
+Upstream's app sends files to your other devices. This fork adds the other direction and a dialog for each. The code is on the `ios` branch ([`app/`](../../tree/ios/app)); it is not in upstream's releases, so build the app from that branch to get it. The host calls are covered by tests and the dialogs have been checked in the app's browser mock; a transfer between two computers has not been tried yet.
+
+- **Get files from another of your computers.** A device card has **Get files**: browse that computer's folders and drives, tick files and folders, and they come into this computer's Received files folder (a folder with everything in it, never over an existing file).
+- **Send files dialog.** **Send files** on a device card opens a list: add files and folders as often as you like, remove any, see the total, then send. Dropping files on a card still works.
+- **The host side.** Two new owner-only calls, `/file/list` and `/file/get`, serve the phone and the desktop app. They are off by default: turn on **Settings → Files → Let my other devices get files from this computer** on the computer that has the files. Guests never get them. Each file taken is written to the activity log. See [`app/CONTRACT.md`](../../blob/ios/app/CONTRACT.md).
+
 Written so far (it compiles; on a device only sign-in, the device list, pairing, the stream and keyboard typing have been tried):
 
 - **Sign in and device list.** A card for each of your online computers, with its wallpaper, how it is connected, and Play.
@@ -47,7 +81,7 @@ Written so far (it compiles; on a device only sign-in, the device list, pairing,
 - **Terminal.** Runs one command at a time on one of your own computers (the host needs AI control with running commands switched on).
 - **Settings.** Theme, the two privacy switches, Moonlight's own settings under Advanced.
 
-Features of the other Solinear clients that the iOS app does not have yet: saving a picture of the stream (Screenshot in the stream menu), using the phone as a controller for a computer, Peek, the activity log, agent mode, guests and pairing codes, waking a sleeping computer, and updating itself.
+Todo: Features of the other Solinear clients that the iOS app does not have yet: saving a picture of the stream (Screenshot in the stream menu), using the phone as a controller for a computer, Peek, the activity log, agent mode, guests and pairing codes, waking a sleeping computer, and updating itself.
 
 Known issue: after signing in to Tailscale in the browser, the app sometimes does not see that the sign-in went through. Close the app and open it again.
 
@@ -66,7 +100,7 @@ A small glass toolbar floats at the bottom center of the stream. It hides while 
 
 ### On the stream: mouse and touch
 
-- **Ring mouse.** A grey ring you move around the picture; the computer's pointer sits at its top-left corner. Drag the center to move it. Tap the left or right arc to click, hold or drag an arc to drag with that button. Hold the top dot and circle it to scroll, tap it for a middle click. The bottom striped dot opens the menu, the padlock pins the ring in place, and x shrinks it to a dot at the edge of the screen.
+- **Popup Ring Mouse** A grey ring you move around the picture; the computer's pointer sits at its top-left corner. Drag the center to move it. Tap the left or right arc to click, hold or drag an arc to drag with that button. Hold the top dot and circle it to scroll, tap it for a middle click. The bottom striped dot opens the menu, the padlock pins the ring in place, and x shrinks it to a dot at the edge of the screen.
 - **Touch mode** (or with the ring shrunk or off). Tap to click, hold still for about a second to right-click. A quick drag slides the picture; a drag that starts after a short hold drags with the left button. Two fingers scroll or pinch, a two-finger tap is a right click, a three-finger tap opens the keyboard.
 - **Gaming mode.** Drags only move the mouse, a quick tap clicks.
 - **Zoom.** Pinch to zoom from 1x to 4x; zoomed in, the picture follows the mouse.
@@ -91,41 +125,6 @@ The build is unsigned, and iOS only runs signed apps:
 - **Apple Developer Program (paid, yearly):** sign with your own certificate and profile; the app then lasts a year, or goes out through TestFlight.
 
 The unsigned `.ipa` of the latest preview is on the [Releases page](../../releases).
-
-## Two-way files in the Windows and Mac app
-
-Upstream's app sends files to your other devices. This fork adds the other direction and a dialog for each. The code is on the `ios` branch ([`app/`](../../tree/ios/app)); it is not in upstream's releases, so build the app from that branch to get it. The host calls are covered by tests and the dialogs have been checked in the app's browser mock; a transfer between two computers has not been tried yet.
-
-- **Get files from another of your computers.** A device card has **Get files**: browse that computer's folders and drives, tick files and folders, and they come into this computer's Received files folder (a folder with everything in it, never over an existing file).
-- **Send files dialog.** **Send files** on a device card opens a list: add files and folders as often as you like, remove any, see the total, then send. Dropping files on a card still works.
-- **The host side.** Two new owner-only calls, `/file/list` and `/file/get`, serve the phone and the desktop app. They are off by default: turn on **Settings → Files → Let my other devices get files from this computer** on the computer that has the files. Guests never get them. Each file taken is written to the activity log. See [`app/CONTRACT.md`](../../blob/ios/app/CONTRACT.md).
-
-## What Solinear gives you
-
-These are the features of upstream Solinear on Windows, Mac and Android. The iOS client has the ones listed above so far.
-
-- **Game-streaming quality.** Hardware encoding and decoding, high frame rates (capped at the host screen's refresh rate, e.g. 120 Hz on a MacBook Pro) and low latency. It's the same technology people use to stream games from their PC to their TV.
-- **One-click connect.** Your devices find each other through your Tailscale account. Pairing happens automatically, and only devices signed in to *your* account can connect.
-- **Works anywhere.** At home, from work or on mobile data. Connections go directly device to device whenever possible.
-- **Zero servers of Solinear's.** No relay, no account database, no telemetry. The only outside service is Tailscale's coordination, under your own account.
-- **Your PCs, at a glance.** Each device card shows that PC's own wallpaper (only to you), how it's connected and the delay. Light and dark themes, or follow the system.
-- **An in-stream toolbar** for fullscreen, gaming mode (captured mouse for 3D games), switching between the host's screens, quality and resolution, and lock / restart / shut down / Task Manager on the host.
-
-  <img src="docs/images/toolbar.png" width="244" alt="The in-stream toolbar: screen 1/2, fullscreen, game mode, more">
-
-- **Mac and Windows, both ways.** Stream a Mac from a PC or a PC from a Mac. Keyboard shortcuts carry across, so on a Mac streaming a Windows PC, Cmd+C copies.
-- **Android client** with a ring mouse, its own keyboard bar, and a **game pad you can edit**: move and resize controls, add buttons for any key or mouse button, hold or toggle, an 8-way stick or a mouse stick, and look around in gaming mode. Pin a PC to your home screen or Quick Settings to connect, wake, lock or sleep it in one tap.
-- **Clipboard and file sending** between your devices.
-- **Invite a friend.** Let someone else stream your PC as a guest: **This PC → Guests → Invite a friend** copies one message with your Tailscale share link and the PC's 9-digit code. They paste it into **Devices → Connect with a code** (desktop or Android), accept the share, and you press Allow (or give them the password). You choose what guests may do and for how long.
-- **Wake sleeping PCs from anywhere** with an optional [Solinear Waker](#solinear-waker-optional): a small ESP32 stick that stays on your home network and sends Wake-on-LAN when you press **Wake**.
-- **AI control (opt-in).** A built-in MCP server lets an AI agent such as Claude look at and operate your own machines. It's off by default and switched on per machine, with a separate switch for running commands.
-- **Looks after itself.** Updates install themselves (signed, and never mid-stream), **Check for updates** is in Settings, and a host whose streaming server stops restarts it on its own.
-- **Plays nicely with what you have.** Solinear uses its own ports and its own network node, so it doesn't clash with a Tailscale, Moonlight, Sunshine or Apollo you already run.
-
-<p align="center">
-  <img src="docs/images/this-pc.png" width="49%" alt="This PC: let my other devices stream this PC, this PC's code and guests">
-  <img src="docs/images/settings.png" width="49%" alt="Settings: theme, language and help">
-</p>
 
 ## How it works
 
