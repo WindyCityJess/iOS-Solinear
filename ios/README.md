@@ -7,8 +7,9 @@ network helper built into the app as a Go library (`app/helper/mobile`, via gomo
 your PCs and Macs, it can't be streamed.
 
 **Status: it builds (GitHub Actions, `.github/workflows/ios.yml`) and has had its first run on an iPhone
-(2026-12-20, sideloaded): it starts and signs in to Tailscale. The device list, streaming, the stream controls and
-files have not been tried on a device yet.** Expect things to fix as they are.
+(2026-12-20, sideloaded): it starts, signs in to Tailscale, shows the PC as a card, pairs (the first time only after
+restarting the app), streams, and typing on the keyboard reaches the PC. Getting files, the mouse and touch modes and
+the iPad have not been tried on a device yet.** Expect things to fix as they are.
 
 ## What it does
 
@@ -99,7 +100,8 @@ Don't `go mod tidy` in `app/helper`: nothing there imports `golang.org/x/mobile`
 
 ## Install on an iPhone or iPad
 
-The build is unsigned; iOS only runs signed apps. Without a Mac:
+The unsigned `.ipa` is on the repository's Releases page (and in the artifacts of every build). The build is
+unsigned; iOS only runs signed apps. Without a Mac:
 
 - **Free Apple ID:** sign and install the `.ipa` from a Windows PC with Sideloadly or AltStore. It works for 7 days,
   then has to be signed again. The phone needs Developer Mode on (Settings → Privacy & Security).
