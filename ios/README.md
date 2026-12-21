@@ -28,7 +28,13 @@ device yet.** Expect things to fix as they are.
    app, iOS stops Solinear and its node while you sign in, and the node misses the answer). The page closes by
    itself once the node is signed in.
 3. Signed in: a glass card for each of the account's online computers whose agent answers `GET /info`: its
-   wallpaper, address and name, how it is connected, and the red Play button.
+   wallpaper, address and name, how it is connected, and the red Play button. One of your own computers that was
+   seen before and does not answer now shows as **Asleep**; with a Solinear Waker online (a tailnet device named
+   `solinear-waker…`, `waker/`) its card has **Wake**: the helper's `POST /udp` sends `wake <mac> <name>` to each
+   waker for each network card the computer reported in `/info` `macs`, then the app waits up to 2 minutes
+   (`SolWake`). Under the cards, **Connect with a code** (`SolPairCode.swift`) joins a friend's PC with its 9-digit
+   code and password, or a pasted invite (the host's `POST /pair-code`; an invite's Tailscale share link opens on
+   a page inside the app); the PC then shows under Shared with you.
 4. Play (`DevicesViewController.run`): `POST /connect`, `POST /session` (with the privacy picks from Settings), pair
    if needed (Moonlight's `PairManager` makes the PIN, the app posts it to the agent's `/pair`; `/cancel` on
    failure), `POST /keys {"client_os": "mac"}` (an Apple keyboard: Cmd+C copies on a Windows host, the Mac client's
@@ -50,7 +56,8 @@ device yet.** Expect things to fix as they are.
      re-map, with named presets; the controller is sent as a DualShock on player 1 (analog sticks, triggers,
      touchpad, gyro).
    - **Toolbar and menu:** keyboard, game pad, switch screen, get files, menu, quit; the menu adds Sound on/off, Desktop,
-     Lock, Rotate, PC settings, Task Manager, Files, Send files, Get files, Ctrl+Alt+Del / Force quit, Power, the
+     Lock, Rotate, PC settings, Task Manager, Files, Send files, Get files, Screenshot (your own computers: the
+     computer takes the picture, `GET /peek`, at most 1280 px wide, and it is saved to Photos), Ctrl+Alt+Del / Force quit, Power, the
      mouse and keyboard switches, and Quality / resolution / frame rate (each restarts the stream).
    - **Files** (`SolFiles`): sending uses the host's `POST /file/put`. Getting uses the host's `POST /file/list`
      and `/file/get` (512 KB a piece) when that computer has Settings → Files → "Let my other devices get files
@@ -59,15 +66,36 @@ device yet.** Expect things to fix as they are.
      small pieces: fine for documents, slow for anything big. Received files are in the Files app under
      Solinear → Received.
    - A hardware mouse, trackpad, pencil or keyboard still goes to Moonlight as before.
-6. A computer's ⋮ menu: Terminal, Restart, Shut down, Sleep, Pair again.
+6. A computer's ⋮ menu: Files, Use as controller, Do it for me, Peek, Activity, Terminal, Restart, Shut down,
+   Sleep, Pair again.
+   - **Use as controller** (`SolController.swift`, shown when `/info` says `"input": 1`): the phone as a desk
+     controller with no stream: a trackpad, a numpad, the macro pad and the controller (the stream's two game pad
+     layouts). It sends `POST /input {sid, seq, events}` batches every ~8 ms, at most 3 in flight, and an empty
+     batch every 0.8 s while a key is held. The host has no virtual game controller on this path, so the
+     controller sends keys and the mouse (left stick W A S D, right stick and gyro the mouse, triggers the mouse
+     buttons).
+   - **Do it for me** (`SolAgent.swift`, shown when `/info` lists `agents`, i.e. Agent mode is on there): a task
+     for an AI agent on that computer and a chat of what it does (`/agent/start`, `/agent/events` long poll,
+     `reply`, `permission` with Allow / Deny, `cancel`); Watch starts the stream.
+   - **Peek** (`SolExtras.swift`): one still picture of its screen (`GET /peek`), with Refresh.
+   - **Activity**: the last 50 entries of its activity log (`GET /activity`).
 7. **Terminal** (`TerminalViewController`, SwiftTerm): a command line on one of your own computers. Each line goes
    to the host's `POST /ai/run`, so the host needs This PC → AI control with running commands on. A command runs to
    its end (25 s at most) and then shows its output; there is no live session, so programs that wait for typing
    (editors, `ssh`, a REPL) don't work. The folder is remembered between commands.
-8. **Settings:** theme, the two privacy switches, Advanced (Moonlight's own PC list and settings), About, Sign out.
+8. **Settings:** theme, the two privacy switches, Advanced (Moonlight's own PC list and settings), About, Check
+   for updates, Sign out.
+9. **A newer build** (`SolUpdate`): the app is signed and installed by hand, so it cannot replace itself. Twice a
+   day at most it asks GitHub for this repository's releases; one whose tag starts with `ios-` and whose title
+   says `build N` with N above this app's build number (`CFBundleVersion`, the CI run number) is offered once on
+   the status strip, and Update opens its page.
 
-Not there yet: saving a picture of the stream (Screenshot in the stream menu), the controller screen (phone as a desk controller), Peek, the activity log, agent
-mode, guests and pairing codes, wake, and the updater. `TODO.md` has the queue.
+Wake, Connect with a code, the controller screen, Do it for me, Peek, Activity, Screenshot and the update notice
+were written on 2026-12-21 and build; none of them has been tried on a device yet.
+
+Not there yet: approving an AI's commands or a guest from the phone, the clipboard both ways, the app language
+switch, home screen shortcuts, and the drag speed and bitrate sliders in Solinear's own Settings. `TODO.md` has
+the queue.
 
 ## Known issues
 

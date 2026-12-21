@@ -18,5 +18,18 @@ cause not known yet), the stream plays and keyboard typing reaches the PC. Also 
 iPadOS 27.4), with the build that has Get files on the toolbar. Not tried on a device yet: getting files, the mouse
 and touch modes, the stream menu.
 
-Also waiting, not in the queue yet: saving a picture of the stream (Screenshot in the stream menu), the controller screen (phone as a desk controller), Peek, the activity log, agent mode, guests and
-pairing codes, wake, the updater.
+Written on 2026-12-21, all build, none tried on a device yet:
+
+| # | Item | Status |
+|---|---|---|
+| 7 | Screenshot in the stream menu | written: the computer takes the picture (`GET /peek`, at most 1280 px wide) and it is saved to Photos; your own computers only |
+| 8 | Phone as a desk controller | written (`SolController.swift`): trackpad, numpad, macro pad, controller as keys and mouse with gyro aim |
+| 9 | Peek | written (`SolExtras.swift`) |
+| 10 | Activity log | written (`SolExtras.swift`) |
+| 11 | Agent mode ("Do it for me") | written (`SolAgent.swift`) |
+| 12 | Guests and pairing codes | written (`SolPairCode.swift`): Connect with a code and pasted invites; Shared with you was there already |
+| 13 | Wake | written (`SolWake`): Asleep cards and Wake through a Solinear Waker |
+| 14 | Updater | written (`SolUpdate`): says a newer build is out and opens its release page; it cannot install it |
+
+Still waiting: approving an AI's commands or a guest from the phone, the clipboard both ways, the app language
+switch, home screen shortcuts, the drag speed and bitrate sliders in Solinear's own Settings, copy diagnostics.
