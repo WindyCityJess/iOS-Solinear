@@ -254,10 +254,20 @@ pub fn sc(args: &[&str]) -> String {
 }
 
 pub fn service_state(name: &str) -> String {
-    // "STATE : 4 RUNNING": the number is the same in every Windows language
-    let q = sc(&["query", name]);
-    q.lines().find(|l| l.contains("STATE") && l.contains(':'))
-        .and_then(|l| l.split(':').nth(1)).and_then(|v| v.split_whitespace().next()).unwrap_or("").to_string()
+    parse_state(&sc(&["query", name]))
+}
+
+/// The state number from `sc query` output ("STATE : 4 RUNNING"), or "" when there is no service. The label
+/// ("STATE") may be translated (issue #2), so the line is found by its number and fixed state name instead.
+fn parse_state(q: &str) -> String {
+    const NAMES: [&str; 7] = ["STOPPED", "START_PENDING", "STOP_PENDING", "RUNNING", "CONTINUE_PENDING", "PAUSE_PENDING", "PAUSED"];
+    q.lines().filter_map(|l| l.split_once(':')).find_map(|(_, v)| {
+        let mut w = v.split_whitespace();
+        match (w.next(), w.next()) {
+            (Some(n), Some(s)) if n.bytes().all(|b| b.is_ascii_digit()) && NAMES.contains(&s) => Some(n.to_string()),
+            _ => None,
+        }
+    }).unwrap_or_default()
 }
 
 /// For diagnostics: the Windows service's state number (4 = running), or why there is none.
@@ -275,12 +285,16 @@ fn service_install() -> io::Result<()> {
     // "always reachable" (always.rs) needs it at boot, before anyone signs in
     let start = if crate::always::installed() { "auto" } else { "demand" };
     // create, or point an existing one at this install (a reinstall elsewhere, a new config path)
-    if service_state(SERVICE).is_empty() {
-        sc(&["create", SERVICE, "binPath=", &bin, "start=", start, "DisplayName=", "Solinear streaming server"]);
+    let out = if service_state(SERVICE).is_empty() {
+        sc(&["create", SERVICE, "binPath=", &bin, "start=", start, "DisplayName=", "Solinear streaming server"])
     } else {
-        sc(&["config", SERVICE, "binPath=", &bin, "start=", start]);
-    }
-    if service_state(SERVICE).is_empty() { Err(io::Error::other("couldn't register the streaming service")) } else { Ok(()) }
+        sc(&["config", SERVICE, "binPath=", &bin, "start=", start])
+    };
+    if !service_state(SERVICE).is_empty() { return Ok(()); }
+    // sc's own words ("[SC] CreateService FAILED 5: ...") say why
+    let why = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    let why = if why.is_empty() { "sc.exe said nothing".to_string() } else { why.chars().take(200).collect() };
+    Err(io::Error::other(format!("couldn't register the streaming service ({why})")))
 }
 
 fn service_stop() {
@@ -640,6 +654,18 @@ mod tests {
 
     fn state(home: &Path) -> Value {
         serde_json::from_str(&std::fs::read_to_string(home.join("state.json")).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn service_state_is_read_whatever_the_label_language() {
+        let en = "SERVICE_NAME: SolinearStream\r\n        TYPE               : 10  WIN32_OWN_PROCESS\r\n        STATE              : 4  RUNNING\r\n                                (STOPPABLE, NOT_PAUSABLE, IGNORES_SHUTDOWN)\r\n        WIN32_EXIT_CODE    : 0  (0x0)\r\n";
+        assert_eq!(parse_state(en), "4");
+        let de = "SERVICE_NAME: SolinearStream\n        TYP                : 10  WIN32_OWN_PROCESS\n        STATUS             : 1  STOPPED\n        WIN32_EXITCODE     : 1077  (0x435)\n";
+        assert_eq!(parse_state(de), "1");
+        assert_eq!(parse_state("[SC] EnumQueryServicesStatus:OpenService FAILED 1060:\n\nThe specified service does not exist as an installed service.\n"), "");
+        assert_eq!(parse_state(""), "");
+        // a numbered line that isn't the state ("(0x0)", one word) is skipped; a pending state still counts
+        assert_eq!(parse_state("        WIN32_EXIT_CODE    : 0  (0x0)\n        CHECKPOINT         : 0x0\n        ÉTAT               : 2  START_PENDING\n"), "2");
     }
 
     #[test]
