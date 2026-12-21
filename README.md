@@ -47,7 +47,7 @@ Written so far (it compiles; on a device only sign-in, the device list, pairing,
 - **Terminal.** Runs one command at a time on one of your own computers (the host needs AI control with running commands switched on).
 - **Settings.** Theme, the two privacy switches, Moonlight's own settings under Advanced.
 
-Not there yet: screenshots, the phone-as-controller screen, Peek, the activity log, agent mode, guests and pairing codes, wake, and the updater.
+Features of the other Solinear clients that the iOS app does not have yet: saving a picture of the stream (Screenshot in the stream menu), using the phone as a controller for a computer, Peek, the activity log, agent mode, guests and pairing codes, waking a sleeping computer, and updating itself.
 
 Known issue: after signing in to Tailscale in the browser, the app sometimes does not see that the sign-in went through. Close the app and open it again.
 
