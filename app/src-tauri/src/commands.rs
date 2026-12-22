@@ -419,7 +419,7 @@ impl Hooks for HostHooks {
         crate::input::handle(crate::input::global(), body)
     }
     fn asked(&self, summary: &str) {
-        self.app.toast(&format!("An AI agent asks to: {summary}. Allow or deny it on your phone or in Solinear's settings."));
+        self.app.toast(&format!("An AI agent asks to: {}. Allow or deny it on your phone or in Solinear's settings.", crate::approve::cap(summary, 200)));
     }
     fn ai(&self, op: &str, body: &Value) -> (u16, Value) {
         if !["screenshot", "zoom", "ui/tree", "ui/find", "job/poll"].contains(&op) {
@@ -971,7 +971,7 @@ impl App {
                     (_, v) => Err(v["error"].as_str().unwrap_or("failed").to_string()),
                 },
                 Ok(Some((id, summary))) => {
-                    self.toast(&format!("An AI agent asks to: {summary}. Allow or deny it on your phone or in Solinear's settings."));
+                    self.toast(&format!("An AI agent asks to: {}. Allow or deny it on your phone or in Solinear's settings.", crate::approve::cap(&summary, 200)));
                     Ok(json!({"pending": id}))
                 }
                 Err(()) => Err("Waiting for approval: no clicks or typing until it is answered (or too many requests are waiting).".into()),
