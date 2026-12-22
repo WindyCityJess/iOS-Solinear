@@ -38,7 +38,7 @@ Upstream Solinear on Windows, Mac and Android provides these features. The iOS c
   <img src="docs/images/settings.png" width="49%" alt="Settings: theme, language and help">
 </p>
 
-This repository is a fork of [v7ren/solinear](https://github.com/v7ren/solinear) that adds an iOS client and two-way file sharing in the Windows and Mac app. Everything else here (the rest of the Windows and Mac app, the Android client, the Waker) is upstream's work, kept in step with upstream.
+This repository is a fork of [v7ren/solinear](https://github.com/v7ren/solinear) that adds an iOS client, and two-way file sharing and single display mode in the Windows and Mac app. Everything else here (the rest of the Windows and Mac app, the Android client, the Waker) is upstream's work, kept in step with upstream.
 
 > **Status of the iOS client:** it builds on GitHub Actions and has had its first run on an iPhone (2026-12-20, sideloaded): it signs in, shows the PC as a card, pairs, streams, and keyboard typing reaches the PC. It also connects and works on an iPad Pro (5th generation, iPadOS 27.4). Getting files and the mouse and touch modes have not been tried on a device yet. A preview build is on the [Releases page](../../releases). The code is on the [`ios` branch](../../tree/ios/ios); the work list is in [TODO.md](TODO.md).
 >
@@ -62,14 +62,6 @@ iOS is a client: it streams your PCs and Macs, it can't be streamed. It is upstr
 
 *The first screen on an iPhone and an iPad. These two pictures come from the iOS Simulator, which is not on anyone's network, so they stop at sign-in; pictures of the device list and a stream from real devices are still to come.*
 
-## Two-way files in the Windows and Mac app
-
-Upstream's app sends files to your other devices. This fork adds the other direction and a dialog for each. The code is on the `ios` branch ([`app/`](../../tree/ios/app)); it is not in upstream's releases, so build the app from that branch to get it. The host calls are covered by tests and the dialogs have been checked in the app's browser mock; a transfer between two computers has not been tried yet.
-
-- **Get files from another of your computers.** A device card has **Get files**: browse that computer's folders and drives, tick files and folders, and they come into this computer's Received files folder (a folder with everything in it, never over an existing file).
-- **Send files dialog.** **Send files** on a device card opens a list: add files and folders as often as you like, remove any, see the total, then send. Dropping files on a card still works.
-- **The host side.** Two new owner-only calls, `/file/list` and `/file/get`, serve the phone and the desktop app. They are off by default: turn on **Settings → Files → Let my other devices get files from this computer** on the computer that has the files. Guests never get them. Each file taken is written to the activity log. See [`app/CONTRACT.md`](../../blob/ios/app/CONTRACT.md).
-
 Written so far (it compiles; on a device only sign-in, the device list, pairing, the stream and keyboard typing have been tried):
 
 - **Sign in and device list.** A card for each of your online computers, with its wallpaper, how it is connected, and Play.
@@ -77,6 +69,7 @@ Written so far (it compiles; on a device only sign-in, the device list, pairing,
 - **Sign-in inside the app.** The Tailscale sign-in page opens in the app, so the app keeps running while you sign in.
 - **Stream controls.** A ring mouse, touch mode, gaming mode, pinch to zoom, Solinear's keyboard bar, an on-screen game pad and controller, and a toolbar and menu (switch screen, get files, Desktop, Lock, Task Manager, Ctrl+Alt+Del, Power, sound on/off, quality, resolution, frame rate and more).
 - **Files, both ways.** Send files from the phone to a computer, and browse a computer's folders and get files from it (the ⇩ button on the stream toolbar, or the menu). They land in the Files app under On My iPhone → Solinear → Received. Getting files needs this fork's host build on that computer, see below.
+- **More than one screen.** Pressing Play on a computer with several screens asks which one to show and offers single display mode (see below). Written on 2026-12-22, for the build after preview 3; not tried on a device.
 - **A computer's menu.** Files, Use as controller, Do it for me, Peek, Activity, Terminal, Restart, Shut down, Sleep, Pair again.
 - **Wake.** One of your computers that is asleep shows as Asleep, with a Wake button when a Solinear Waker is online at home.
 - **Connect with a code.** Join a friend's PC with its 9-digit code and password, or paste their invite. It then shows under Shared with you.
@@ -134,6 +127,23 @@ The build is unsigned, and iOS only runs signed apps:
 - **Apple Developer Program (paid, yearly):** sign with your own certificate and profile; the app then lasts a year, or goes out through TestFlight.
 
 The unsigned `.ipa` of the latest preview is on the [Releases page](../../releases).
+
+## Two-way files in the Windows and Mac app
+
+Upstream's app sends files to your other devices. This fork adds the other direction and a dialog for each. The code is on the `ios` branch ([`app/`](../../tree/ios/app)); it is not in upstream's releases, so build the app from that branch to get it. The host calls are covered by tests and the dialogs have been checked in the app's browser mock; a transfer between two computers has not been tried yet.
+
+- **Get files from another of your computers.** A device card has **Get files**: browse that computer's folders and drives, tick files and folders, and they come into this computer's Received files folder (a folder with everything in it, never over an existing file).
+- **Send files dialog.** **Send files** on a device card opens a list: add files and folders as often as you like, remove any, see the total, then send. Dropping files on a card still works.
+- **The host side.** Two new owner-only calls, `/file/list` and `/file/get`, serve the phone and the desktop app. They are off by default: turn on **Settings → Files → Let my other devices get files from this computer** on the computer that has the files. Guests never get them. Each file taken is written to the activity log. See [`app/CONTRACT.md`](../../blob/ios/app/CONTRACT.md).
+
+## Single display mode and picking a screen
+
+For a Windows computer with more than one screen. Written on 2026-12-22 on the `ios` branch. The host's tests pass and the desktop controls were checked in the app's browser mock; it has not been tried with a real stream yet.
+
+- **Single display mode.** While someone is connected, the computer's other screens go dark and only the one being streamed stays on. They come back when the stream ends. Solinear's streaming server does the switching (`dd_configuration_option = ensure_only_display`). Off by default.
+- **Three places to switch it.** On the computer itself: **This PC → Screens → Single display mode**. From another of your computers: the **Single display** button next to the screen picker on its card. From the iOS app: the question it asks when you press Play.
+- **The iOS question.** Pressing Play on one of your own computers that has several screens asks which screen to show, with the check mark on the computer's main display by default, and offers single display mode. "Connect, and don't ask again for this PC" stops the question; the stream toolbar's switch screen button has the same choices.
+- **The host side.** A new owner-only call, `POST /display {"single": true|false}`; guests never get it. See [`app/CONTRACT.md`](../../blob/ios/app/CONTRACT.md).
 
 ## How it works
 
