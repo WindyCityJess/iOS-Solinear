@@ -799,6 +799,11 @@ final class StreamControls: NSObject, SolViewportListener, SolKeyBarListener, So
         return screens.first?["id"] as? String ?? ""
     }
 
+    /// The PC's main display (its first one if it marks none): where the check mark is by default.
+    private func mainScreen(_ screens: [[String: Any]]) -> String {
+        return (screens.first(where: { ($0["primary"] as? Bool) == true }) ?? screens.first)?["id"] as? String ?? ""
+    }
+
     private func pickScreen() {
         let ip = host.ip
         DispatchQueue.global(qos: .userInitiated).async {
@@ -819,7 +824,10 @@ final class StreamControls: NSObject, SolViewportListener, SolKeyBarListener, So
                 var cur = self.currentScreen(screens)
                 if single != nil {
                     // a host that reports single display mode also says which screen it streams (none said = its main one)
-                    cur = told ?? (screens.first(where: { ($0["primary"] as? Bool) == true })?["id"] as? String ?? cur)
+                    cur = told ?? self.mainScreen(screens)
+                }
+                if !screens.contains(where: { ($0["id"] as? String ?? "") == cur }) {
+                    cur = self.mainScreen(screens) // a screen picked earlier that is off or unplugged now
                 }
                 let list = UIAlertController(title: Sol.s("sol_sc_screen"),
                                              message: single == nil ? nil : Sol.s(single == true ? "sol_scr_single_is_on" : "sol_scr_single_is_off"),

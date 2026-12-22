@@ -71,6 +71,8 @@ Single display mode (Windows hosts, owner only): `POST /display {"single": true|
 and puts them back when it ends, so during such a stream `/info.screens` lists one screen. `/info` carries
 `single_display: bool` (absent on a Mac host and on hosts without the call: clients offer the switch only when it is
 there) and `screen`: the `output_name` in use, absent while it is the main screen by default.
+Desktop UI: command `host_single_display {ip, on}` posts it to an owned PC; the host card shows a "Single display"
+toggle next to the screen picker when `hosts[].single_display` is a boolean (the picker starts on the main screen).
 
 The owner check: the caller's Tailscale login must equal the host's own login (case-insensitive). The agent
 listens on `127.0.0.1:57980` only; the helper's tailnet proxy sets `X-Solinear-Login` and `X-Solinear-Secret`, and

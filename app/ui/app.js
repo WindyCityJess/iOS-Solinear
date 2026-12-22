@@ -377,6 +377,19 @@ function hostCard(host) {
         return b;
       }))
     : null;
+  // single display mode, on a Windows PC of yours that reports it: its other screens go dark while connected.
+  // Shown with one screen too while it is on: during such a stream the other screens are off and not listed.
+  const single = !host.shared && host.online && typeof host.single_display === "boolean" && (screens.length > 1 || host.single_display)
+    ? h("button.btn-line.sd", { "aria-pressed": String(host.single_display), title: t("singleDisplayTitle", host.name) }, t("singleDisplay"))
+    : null;
+  if (single) {
+    single.disabled = streaming || !!ui.busy;  // that PC's streaming server restarts for it: not under a stream of ours
+    single.onclick = async () => {
+      single.disabled = true;
+      try { await invoke("host_single_display", { ip: host.ip, on: !host.single_display }); } catch (e) { fail(t("errSingle", e)); }
+      loadHosts(true);
+    };
+  }
   const err = h("div.err", { role: "alert", hidden: !ui.error }, h("span.led.red"), h("span", {}, ui.error || ""), h("a", { href: "#", onclick: (e) => { e.preventDefault(); copyDiag(); } }, " " + t("copyDiag")));
   const stage = h("div.stage", { "aria-live": "polite", hidden: true }, h("span.spin"), h("span", {}, ""));
   // send files: buttons, or drop files/folders on the card (see the drag-drop listener below)
@@ -448,7 +461,7 @@ function hostCard(host) {
     streaming && h("span.tag.live", {}, live.stage ? t("btnConnecting") : t("tagStreaming")),
     h("span.chip.lbl", {}, icon(host.os === "mac" ? "i-mac" : "i-win"), host.name));
   wallpaper(host, screen);
-  const pickRow = host.shared || screens.length > 1 ? h("div.bottom", {}, pick) : null;
+  const pickRow = host.shared || screens.length > 1 || single ? h("div.bottom", {}, pick, single) : null;
   return h("div.card.host" + (host.online ? "" : ".off"), { "data-ip": host.share && host.online ? host.ip : null, "data-host": host.ip, "data-name": host.name },
     screen,
     h("div.top", {},

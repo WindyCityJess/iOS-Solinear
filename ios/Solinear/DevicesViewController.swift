@@ -780,9 +780,14 @@ final class DevicesViewController: UIViewController {
 
     private func showScreens(_ host: SolHost, _ screens: [[String: Any]], single: Bool?, told: String?) {
         let prefs = UserDefaults.standard
-        let main = screens.first(where: { ($0["primary"] as? Bool) == true })?["id"] as? String ?? ""
+        // the check mark: the PC's main display by default; another one only after it was picked for this PC
+        let ids = screens.map { $0["id"] as? String ?? "" }
+        let main = (screens.first(where: { ($0["primary"] as? Bool) == true }) ?? screens[0])["id"] as? String ?? ""
         // a host that reports single display mode also says which screen it streams (none said = its main one)
-        let cur: String = single != nil ? (told ?? main) : (prefs.string(forKey: "sol.screen_" + host.ip) ?? main)
+        var cur: String = single != nil ? (told ?? main) : (prefs.string(forKey: "sol.screen_" + host.ip) ?? main)
+        if !ids.contains(cur) {
+            cur = main // a screen picked earlier that is unplugged now
+        }
         var message = Sol.s("sol_scr_pick")
         if let single = single {
             message += "\n\n" + Sol.s(single ? "sol_scr_single_is_on" : "sol_scr_single_is_off")

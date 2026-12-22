@@ -2086,6 +2086,19 @@ impl App {
         Ok(v)
     }
 
+    /// Single display mode on an owned Windows PC (its `POST /display`): its other screens go dark while a stream
+    /// runs and come back when it ends. That PC's streaming server restarts when the setting changes.
+    pub fn host_single_display(self: &Arc<Self>, ip: String, on: bool) -> R {
+        if self.net.peers().ok().and_then(|ps| ps.into_iter().find(|p| p.ip == ip)).is_some_and(|p| p.shared) {
+            return Err("Not available on a PC shared with you.".into());
+        }
+        let (code, v) = moonlight::agent_post(&*self.net, &ip, "/display", json!({"single": on}))?;
+        if code != 200 {
+            return Err(v["error"].as_str().unwrap_or("The host refused.").into());
+        }
+        Ok(v)
+    }
+
     /// "Do it for me": one /agent/<op> call to an owned PC's agent (start, events, reply, permission, cancel).
     /// Permission questions come back as events to whoever polls them, so the desktop gets them like the phone does.
     pub fn agent_call(self: &Arc<Self>, ip: String, op: String, body: Value) -> R {
@@ -2222,6 +2235,7 @@ commands! {
     hosts();
     wake(ip: String);
     host_action(ip: String, name: String);
+    host_single_display(ip: String, on: bool);
     agent_call(ip: String, op: String, body: Value);
     settings();
     save_settings(quality: String, display_mode: String, reverse_scroll: bool, match_keys: bool,

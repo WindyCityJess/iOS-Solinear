@@ -4,7 +4,7 @@
   let st = { signed_in: false, account: "you@example.com", device_name: "Laptop", is_host: false, can_host: true, mac: false, missing: [], error: null, start_at_login: false };
   let settings = { quality: "auto", display_mode: "borderless", reverse_scroll: false, match_keys: true, ai_control: false, ai_shell: false, privacy_blackout: false, privacy_lock: false, notify_connect: true, beta_updates: false, language: localStorage.getItem("lang") || "", theme: localStorage.getItem("theme") || "" };
   const hosts = [
-    { name: "Gaming-PC", ip: "100.64.0.2", os: "windows", online: true, direct: true, ms: 12, path: "Direct · 12 ms", sleep: 1, this_device: true, share: 1,
+    { name: "Gaming-PC", ip: "100.64.0.2", os: "windows", online: true, direct: true, ms: 12, path: "Direct · 12 ms", sleep: 1, this_device: true, share: 1, single_display: false,
       screens: [{ id: "\\\\.\\DISPLAY1", name: "Display 1", w: 2560, h: 1440, primary: true }, { id: "\\\\.\\DISPLAY2", name: "Display 2", w: 1920, h: 1080, primary: false }] },
     { name: "Office PC", ip: "100.64.0.4", os: "windows", online: true, direct: false, ms: 180, build: 40, update: 1, path: "Relayed through Hong Kong · 180 ms", screens: [{ id: "1", name: "Display 1", w: 1920, h: 1080, primary: true }] },
     { name: "Studio Mac", ip: "100.64.0.3", os: "mac", online: false, wakeable: true, direct: false, ms: null, screens: [{ id: "1", name: "Built-in", w: 3024, h: 1964, primary: true }] },
@@ -76,6 +76,7 @@
     ai_add_claude: async () => { await wait(600); return { new: true }; },
     open_link: () => ({ ok: true }),
     host_action: () => ({ status: true }),
+    host_single_display: ({ ip, on }) => { const x = hosts.find((v) => v.ip === ip); if (x) x.single_display = on; return { status: true, restarted: true }; },
     settings: () => settings,
     save_settings: (s) => (settings = s),
     advanced: () => adv,
