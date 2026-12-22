@@ -2,7 +2,7 @@
 (() => {
   const listeners = {};
   let st = { signed_in: false, account: "you@example.com", device_name: "Laptop", is_host: false, can_host: true, mac: false, missing: [], error: null, start_at_login: false };
-  let settings = { quality: "auto", display_mode: "borderless", reverse_scroll: false, match_keys: true, ai_control: false, ai_shell: false, privacy_blackout: false, privacy_lock: false, notify_connect: true, beta_updates: false, language: localStorage.getItem("lang") || "", theme: localStorage.getItem("theme") || "" };
+  let settings = { single_display: false, single_display_ok: true, quality: "auto", display_mode: "borderless", reverse_scroll: false, match_keys: true, ai_control: false, ai_shell: false, privacy_blackout: false, privacy_lock: false, notify_connect: true, beta_updates: false, language: localStorage.getItem("lang") || "", theme: localStorage.getItem("theme") || "" };
   const hosts = [
     { name: "Gaming-PC", ip: "100.64.0.2", os: "windows", online: true, direct: true, ms: 12, path: "Direct · 12 ms", sleep: 1, this_device: true, share: 1, single_display: false,
       screens: [{ id: "\\\\.\\DISPLAY1", name: "Display 1", w: 2560, h: 1440, primary: true }, { id: "\\\\.\\DISPLAY2", name: "Display 2", w: 1920, h: 1080, primary: false }] },
@@ -78,6 +78,7 @@
     host_action: () => ({ status: true }),
     host_single_display: ({ ip, on }) => { const x = hosts.find((v) => v.ip === ip); if (x) x.single_display = on; return { status: true, restarted: true }; },
     settings: () => settings,
+    set_single_display: ({ enabled }) => (settings = { ...settings, single_display: enabled }),
     save_settings: (s) => (settings = s),
     advanced: () => adv,
     save_advanced: ({ adv: a }) => (adv = a),

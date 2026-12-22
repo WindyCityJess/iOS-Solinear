@@ -1391,6 +1391,7 @@ impl App {
                   "privacy_blackout": b("privacy_blackout", false), "privacy_lock": b("privacy_lock", false),
                   "notify_connect": b("notify_connect", true), "language": s("language", ""), "theme": s("theme", ""), "open_links": b("open_links", false),
                   "files_get": b("files_get", false),
+                  "single_display": apollo::single_display(&c), "single_display_ok": !MAC,
                   "beta_updates": b("beta_updates", false),
                   "inbox": files::inbox(&c).to_string_lossy()}))
     }
@@ -1430,6 +1431,27 @@ impl App {
         self.save_cfg(|c| {
             c.insert("files_get".into(), enabled.into());
         });
+        self.settings()
+    }
+
+    /// "Single display mode" on this computer (Windows): while a stream runs, only the streamed screen stays on.
+    /// The same setting as the agent's `POST /display`. The streaming server restarts to read it, which would drop
+    /// a running stream, so it is refused while someone is connected.
+    pub fn set_single_display(self: &Arc<Self>, enabled: bool) -> R {
+        if MAC {
+            return Err("Single display mode is for Windows computers.".into());
+        }
+        if self.presence.streaming().is_some() {
+            return Err("Someone is streaming this computer right now. Change it when the stream has ended.".into());
+        }
+        let mut cfg = self.cfg.lock().unwrap().clone();
+        if apollo::set_single_display(&apollo::home(), &mut cfg, enabled, MAC).map_err(|e| e.to_string())? {
+            let _ = store::save(&cfg);
+            *self.cfg.lock().unwrap() = cfg;
+            if self.is_host() {
+                let _ = self.server.restart();
+            }
+        }
         self.settings()
     }
 
@@ -2262,6 +2284,7 @@ commands! {
     choose_inbox();
     set_open_links(enabled: bool);
     set_files_get(enabled: bool);
+    set_single_display(enabled: bool);
     set_beta_updates(enabled: bool);
     set_language(lang: String);
     set_theme(theme: String);

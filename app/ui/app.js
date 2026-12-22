@@ -605,7 +605,12 @@ function paintSettings() {
   $("inbox").value = settings.inbox || "";
   $("open_links").setAttribute("aria-checked", String(!!settings.open_links));
   $("files_get").setAttribute("aria-checked", String(!!settings.files_get));
+  $("singleCard").hidden = !settings.single_display_ok;   // Windows computers only
+  $("single_display").setAttribute("aria-checked", String(!!settings.single_display));
 }
+$("single_display").onclick = async () => {
+  try { settings = await invoke("set_single_display", { enabled: !settings.single_display }); paintSettings(); } catch (e) { toast(t("errSave", e)); }
+};
 $("files_get").onclick = async () => {
   try { settings = await invoke("set_files_get", { enabled: !settings.files_get }); paintSettings(); } catch (e) { toast(t("errSave", e)); }
 };

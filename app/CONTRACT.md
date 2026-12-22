@@ -71,6 +71,8 @@ Single display mode (Windows hosts, owner only): `POST /display {"single": true|
 and puts them back when it ends, so during such a stream `/info.screens` lists one screen. `/info` carries
 `single_display: bool` (absent on a Mac host and on hosts without the call: clients offer the switch only when it is
 there) and `screen`: the `output_name` in use, absent while it is the main screen by default.
+On the host itself: command `set_single_display {enabled}` (This PC page, Windows only; refused while someone is
+streaming) changes the same setting and returns `settings`, which carries `single_display` and `single_display_ok`.
 Desktop UI: command `host_single_display {ip, on}` posts it to an owned PC; the host card shows a "Single display"
 toggle next to the screen picker when `hosts[].single_display` is a boolean (the picker starts on the main screen).
 

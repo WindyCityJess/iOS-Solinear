@@ -2,21 +2,32 @@ name: iOS screenshots
 
 # Screenshots of the released simulator build on an iPhone and an iPad simulator, for the README.
 # The simulator is not on anyone's tailnet, so these only show the screens before sign-in.
+# Started by hand (Actions -> iOS screenshots -> Run workflow, or `gh workflow run ios-screens.yml --ref ios`).
 on:
-  push:
-    paths: [".github/workflows/ios-screens.yml"]
   workflow_dispatch:
+    inputs:
+      release:
+        description: "Release tag to take pictures of (empty = the newest ios-preview release)"
+        required: false
+        default: ""
 
 jobs:
   shots:
     runs-on: xcode-27
+    timeout-minutes: 15   # two simulators take about 5 minutes; a run once sat for an hour on a runner that went away
     env:
       GH_TOKEN: ${{ github.token }}
-      RELEASE: ios-preview-1
+      RELEASE: ${{ inputs.release }}
     steps:
       - name: The released simulator build
         run: |
           mkdir -p sim shots
+          if [ -z "$RELEASE" ]; then
+            # newest first; previews are numbered, so the first ios-preview tag listed is the latest
+            RELEASE=$(gh release list -R "$GITHUB_REPOSITORY" --limit 30 --json tagName --jq '[.[].tagName | select(startswith("ios-preview-"))][0]')
+          fi
+          [ -n "$RELEASE" ] || { echo "no ios-preview release found" >&2; exit 1; }
+          echo "Taking pictures of $RELEASE"
           gh release download "$RELEASE" -R "$GITHUB_REPOSITORY" -p Solinear-simulator.zip
           unzip -q Solinear-simulator.zip -d sim
           ls sim
