@@ -392,3 +392,74 @@ func TestWallpaperIsOwnerOnly(t *testing.T) {
 		t.Fatalf("relay: %d %v", w.Code, w.Header())
 	}
 }
+
+func TestWebOpen(t *testing.T) {
+	back, _ := net.Listen("tcp", "127.0.0.1:0")
+	defer back.Close()
+	go func() {
+		for {
+			c, err := back.Accept()
+			if err != nil {
+				return
+			}
+			go func() { io.Copy(c, c); c.Close() }()
+		}
+	}()
+	a := &app{}
+	backPort := back.Addr().(*net.TCPAddr).Port
+	echo := func(port int) error {
+		c, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", itoa(port)), time.Second)
+		if err != nil {
+			return err
+		}
+		defer c.Close()
+		c.SetDeadline(time.Now().Add(time.Second))
+		c.Write([]byte("hi"))
+		b := make([]byte, 2)
+		if _, err := io.ReadFull(c, b); err != nil {
+			return err
+		}
+		if string(b) != "hi" {
+			return errors.New("wrong echo")
+		}
+		return nil
+	}
+	first, err := a.webOpenWith(plainDial, "127.0.0.1", backPort)
+	if err != nil || first == 0 {
+		t.Fatal("open:", first, err)
+	}
+	if err := echo(first); err != nil {
+		t.Fatal("first forward:", err)
+	}
+	second, err := a.webOpenWith(plainDial, "127.0.0.1", backPort)
+	if err != nil {
+		t.Fatal("second open:", err)
+	}
+	if err := echo(second); err != nil {
+		t.Fatal("second forward:", err)
+	}
+	if echo(first) == nil {
+		t.Fatal("the first port still forwards after another page was opened")
+	}
+	a.webClose()
+	if echo(second) == nil {
+		t.Fatal("the port still forwards after webClose")
+	}
+	if _, err := a.webOpenWith(plainDial, "nas.local", 5001); err == nil {
+		t.Fatal("a name was taken for an address")
+	}
+	if _, err := a.webOpenWith(plainDial, "127.0.0.1", 0); err == nil {
+		t.Fatal("port 0 was accepted")
+	}
+}
+
+func itoa(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	var b []byte
+	for ; n > 0; n /= 10 {
+		b = append([]byte{byte('0' + n%10)}, b...)
+	}
+	return string(b)
+}

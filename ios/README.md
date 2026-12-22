@@ -34,7 +34,12 @@ device yet.** Expect things to fix as they are.
    waker for each network card the computer reported in `/info` `macs`, then the app waits up to 2 minutes
    (`SolWake`). Under the cards, **Connect with a code** (`SolPairCode.swift`) joins a friend's PC with its 9-digit
    code and password, or a pasted invite (the host's `POST /pair-code`; an invite's Tailscale share link opens on
-   a page inside the app); the PC then shows under Shared with you.
+   a page inside the app); the PC then shows under Shared with you. Next to it, **Web pages** (`SolWeb.swift`)
+   opens a web page of a tailnet device that has no screen to stream, such as a NAS's admin page: pick the device,
+   give the page's port (`https://nas:5001`), and the helper's `POST /web` forwards a local port to it over the
+   tailnet for a web view inside the app. The device needs Tailscale, not Solinear. The pages are kept on this
+   device. Because the page is loaded from `127.0.0.1`, the device's certificate is taken without a name check;
+   the connection itself runs inside the tailnet.
 4. Play (`DevicesViewController.run`): `POST /connect`, `POST /session` (with the privacy picks from Settings), pair
    if needed (Moonlight's `PairManager` makes the PIN, the app posts it to the agent's `/pair`; `/cancel` on
    failure), `POST /keys {"client_os": "mac"}` (an Apple keyboard: Cmd+C copies on a Windows host, the Mac client's
@@ -98,7 +103,8 @@ device yet.** Expect things to fix as they are.
    the status strip, and Update opens its page.
 
 Wake, Connect with a code, the controller screen, Do it for me, Peek, Activity, Screenshot and the update notice
-were written on 2026-12-21 and build; none of them has been tried on a device yet.
+were written on 2026-12-21 and build; none of them has been tried on a device yet. Web pages was written on
+2026-12-22 and has not been tried on a device either.
 
 Not there yet: approving an AI's commands or a guest from the phone, the clipboard both ways, the app language
 switch, home screen shortcuts, and the drag speed and bitrate sliders in Solinear's own Settings. `TODO.md` has
@@ -132,6 +138,7 @@ the space it has and takes margins, card columns, key sizes and sheet sizes from
 | `Solinear/SolSettingsViewController.swift` | Settings |
 | `Solinear/StreamControls.swift`, `SolViewport.swift`, `SolVirtualMouse.swift`, `SolKeyBar.swift`, `SolGamePad.swift` | The stream controls |
 | `Solinear/SolFiles.swift` | Files to and from a computer |
+| `Solinear/SolWeb.swift` | Web pages of tailnet devices (a NAS's admin page) |
 | `Solinear/TerminalViewController.swift` | The Terminal screen |
 | `Solinear/SolRes`, `Solinear/SolAssets.xcassets`, `AppIcon.appiconset` | Fonts and strings, icons, the app icon |
 | `project.rb` | Adds all of it, the Go framework and the SwiftTerm package to Moonlight's Xcode project |

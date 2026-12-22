@@ -299,10 +299,11 @@ type app struct {
 	peersMu sync.Mutex
 	peers   map[string]*http.Client // by peer IP, so dropping a dead peer's kept connections leaves the others' alone
 
-	mu       sync.Mutex // guards host, client
+	mu       sync.Mutex // guards host, client, web
 	host     *group
 	client   *group
 	clientID int
+	web      *group
 
 	whoisMu    sync.Mutex
 	whoisCache map[string]whoisEntry
@@ -625,6 +626,44 @@ func (a *app) disconnectID(id int) {
 	}
 }
 
+// webOpen forwards a fresh 127.0.0.1 TCP port over the tailnet to <ip>:<port>, for a web page of a tailnet device
+// that the app shows itself (a NAS's admin page). One at a time: opening another closes the last one.
+func (a *app) webOpen(ip string, port int) (int, error) {
+	return a.webOpenWith(a.srv.Dial, ip, port)
+}
+
+func (a *app) webOpenWith(dial dialFunc, ip string, port int) (int, error) {
+	if _, err := netip.ParseAddr(ip); err != nil {
+		return 0, err
+	}
+	if port < 1 || port > 65535 {
+		return 0, errors.New("bad port")
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return 0, err
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.web != nil {
+		a.web.close()
+	}
+	g := &group{}
+	g.add(ln)
+	a.web = g
+	go forwardTCP(ln, dial, net.JoinHostPort(ip, strconv.Itoa(port)), nil, a.clientEvents(ip, port))
+	return ln.Addr().(*net.TCPAddr).Port, nil
+}
+
+func (a *app) webClose() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.web != nil {
+		a.web.close()
+		a.web = nil
+	}
+}
+
 func (a *app) peerClient(ip string) *http.Client {
 	a.peersMu.Lock()
 	defer a.peersMu.Unlock()
@@ -782,6 +821,7 @@ func (a *app) routes() http.Handler {
 	mux.HandleFunc("POST /logout", func(w http.ResponseWriter, r *http.Request) {
 		a.setHost(false, "", "", "")
 		a.disconnect()
+		a.webClose()
 		reply(w, map[string]any{"ok": true}, a.lc.Logout(r.Context()))
 	})
 	mux.HandleFunc("GET /whois", func(w http.ResponseWriter, r *http.Request) {
@@ -855,6 +895,21 @@ func (a *app) routes() http.Handler {
 		var b struct{ ID int } // optional: only if that connect is still the current one
 		json.NewDecoder(r.Body).Decode(&b)
 		a.disconnectID(b.ID)
+		writeJSON(w, 200, map[string]any{"ok": true})
+	})
+	// a tailnet device's web page, shown by the app: a local port that forwards to it
+	mux.HandleFunc("POST /web", func(w http.ResponseWriter, r *http.Request) {
+		var b struct {
+			IP   string
+			Port int
+		}
+		if decode(w, r, &b) {
+			port, err := a.webOpen(b.IP, b.Port)
+			reply(w, map[string]any{"ok": true, "port": port}, err)
+		}
+	})
+	mux.HandleFunc("POST /web/close", func(w http.ResponseWriter, r *http.Request) {
+		a.webClose()
 		writeJSON(w, 200, map[string]any{"ok": true})
 	})
 	mux.HandleFunc("POST /netchange", func(w http.ResponseWriter, r *http.Request) {
@@ -1006,5 +1061,6 @@ func (n *Node) Close() {
 	n.a.closeHost() // not setHost(false): a stopping service must host again next boot
 	n.a.mu.Unlock()
 	n.a.disconnect()
+	n.a.webClose()
 	n.a.srv.Close()
 }

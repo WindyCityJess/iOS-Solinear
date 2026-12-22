@@ -22,6 +22,7 @@ final class DevicesViewController: UIViewController {
     private let empty = UIStackView()
     private let cards = UIStackView()
     private let codeButton = Sol.outlineButton(Sol.s("sol_code_title"))
+    private let webButton = Sol.outlineButton(Sol.s("sol_web_title"))
     private let statusBar = UIView()
     private let statusLine = Sol.label("", 13, Sol.text)
     private let statusAct = UIButton(type: .system)
@@ -119,8 +120,12 @@ final class DevicesViewController: UIViewController {
         // a friend's PC: its code and password, or their invite (hidden until signed in)
         codeButton.isHidden = true
         codeButton.addTarget(self, action: #selector(codeTapped), for: .touchUpInside)
-        let codeRow = UIStackView(arrangedSubviews: [codeButton, UIView()])
+        // web pages of tailnet devices with no screen to stream, such as a NAS (SolWeb)
+        webButton.isHidden = true
+        webButton.addTarget(self, action: #selector(webTapped), for: .touchUpInside)
+        let codeRow = UIStackView(arrangedSubviews: [codeButton, webButton, UIView()])
         codeRow.axis = .horizontal
+        codeRow.spacing = 10
         page.setCustomSpacing(16, after: cards)
         page.addArrangedSubview(codeRow)
 
@@ -174,6 +179,7 @@ final class DevicesViewController: UIViewController {
             refresh.heightAnchor.constraint(equalToConstant: 44),
             emptyButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 48),
             codeButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 48),
+            webButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 48),
             statusRow.topAnchor.constraint(equalTo: statusBar.topAnchor, constant: 10),
             statusRow.bottomAnchor.constraint(equalTo: statusBar.bottomAnchor, constant: -10),
             statusRow.leadingAnchor.constraint(equalTo: statusBar.leadingAnchor, constant: 14),
@@ -391,6 +397,7 @@ final class DevicesViewController: UIViewController {
         let state = status?.state ?? "Starting"
         signInButton.isHidden = state != "NeedsLogin"
         codeButton.isHidden = state != "Running"
+        webButton.isHidden = state != "Running"
         if netFailed {
             header.text = Sol.s("sol_net_fail")
         } else if state == "NeedsLogin" {
@@ -896,6 +903,15 @@ final class DevicesViewController: UIViewController {
             return
         }
         present(SolCodeViewController.sheet { [weak self] ip, name in self?.joined(ip, name, tries: 3) }, animated: true)
+    }
+
+    // MARK: - Web pages
+
+    @objc private func webTapped() {
+        if working {
+            return
+        }
+        SolWeb.showMenu(from: self, anchor: webButton, peers: status?.peers ?? [])
     }
 
     /// That PC takes this account as a guest now: its card appears, and connecting is a normal guest connection.
