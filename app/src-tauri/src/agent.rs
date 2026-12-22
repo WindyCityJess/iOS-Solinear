@@ -32,6 +32,10 @@ pub trait Hooks: Send + Sync {
     fn keys(&self, client_os: &str) -> bool;
     /// True if the server restarted.
     fn screen(&self, id: &str) -> bool;
+    /// Single display mode on or off (only the streamed screen stays on during a stream). True if the server restarted.
+    fn single_display(&self, _on: bool) -> bool {
+        false
+    }
     /// What the client wants for the stream it is about to start (privacy options, its own name).
     fn session(&self, _blackout: bool, _lock: bool, _client: &str) {}
     /// What the owner lets AI agents do here: (control = screenshot and input, shell = commands). Off by default.
@@ -222,7 +226,7 @@ impl Agent {
         let activity = method == "GET" && path == "/activity";
         let wallpaper = method == "GET" && path == "/wallpaper" && query.is_empty();
         let approve = path.strip_prefix("/approve/").filter(|op| APPROVE.contains(op));
-        let other = ai.is_none() && agent_op.is_none() && share.is_none() && approve.is_none() && !peek && !activity && !wallpaper && !["/pair", "/cancel", "/action", "/keys", "/screen", "/session", "/input"].contains(&path);
+        let other = ai.is_none() && agent_op.is_none() && share.is_none() && approve.is_none() && !peek && !activity && !wallpaper && !["/pair", "/cancel", "/action", "/keys", "/screen", "/display", "/session", "/input"].contains(&path);
         if !wait && !peek && !activity && !wallpaper && ((method != "POST" && agent_op.is_none()) || (agent_op.is_none() && query != "") || other) {
             return err(404, "not found");
         }
@@ -348,6 +352,12 @@ impl Agent {
                     return err(400, "unknown screen");
                 }
                 (200, json!({"status": true, "restarted": self.hooks.screen(&id)}))
+            }
+            "/display" => {
+                let Some(on) = body["single"].as_bool() else {
+                    return err(400, "single must be true or false");
+                };
+                (200, json!({"status": true, "restarted": self.hooks.single_display(on)}))
             }
             _ => {
                 let pin = s("pin");
@@ -491,6 +501,10 @@ mod tests {
         }
         fn screen(&self, id: &str) -> bool {
             self.log.lock().unwrap().push(format!("screen:{id}"));
+            true
+        }
+        fn single_display(&self, on: bool) -> bool {
+            self.log.lock().unwrap().push(format!("single:{on}"));
             true
         }
         fn session(&self, blackout: bool, lock: bool, client: &str) {
@@ -895,8 +909,8 @@ mod tests {
     }
 
     /// Every path an owner can use, as (path, body).
-    const EVERYTHING: [(&str, &str); 15] = [
-        ("/open", r#"{"url":"https://example.com"}"#),
+    const EVERYTHING: [(&str, &str); 16] = [
+        ("/open", r#"{"url":"https://example.com"}"#), ("/display", r#"{"single":true}"#),
         ("/action", r#"{"action":"lock"}"#), ("/action", r#"{"action":"shutdown"}"#), ("/action", r#"{"action":"update"}"#),
         ("/keys", r#"{"client_os":"mac"}"#), ("/screen", r#"{"id":"\\\\.\\DISPLAY2"}"#), ("/input", r#"{"events":[]}"#),
         ("/ai/screenshot", "{}"), ("/ai/act", r#"{"actions":[]}"#), ("/ai/run", r#"{"command":"x"}"#), ("/ai/job/start", r#"{"command":"x"}"#),
@@ -1074,6 +1088,18 @@ mod tests {
         t.who(Some("stranger@gmail.com"));
         assert_eq!(t.post("/screen", json!({"id": r"\\.\DISPLAY1"})).0, 403);
         assert_eq!(t.log(), [r"screen:\\.\DISPLAY2"]);
+    }
+
+    #[test]
+    fn single_display_owner_only_and_a_plain_true_or_false() {
+        let t = T::new();
+        assert_eq!(t.post("/display", json!({"single": true})), (200, json!({"status": true, "restarted": true})));
+        assert_eq!(t.post("/display", json!({"single": false})).0, 200);
+        assert_eq!(t.post("/display", json!({"single": "yes"})).0, 400);
+        assert_eq!(t.post("/display", json!({})).0, 400);
+        t.who(Some("stranger@gmail.com"));
+        assert_eq!(t.post("/display", json!({"single": true})).0, 403);
+        assert_eq!(t.log(), ["single:true", "single:false"]);
     }
 
     #[test]

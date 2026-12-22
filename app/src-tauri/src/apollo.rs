@@ -100,6 +100,10 @@ pub fn conf_text(home: &Path, cfg: &Cfg, mac: bool) -> String {
         // Windows display-device options (match the client's resolution/refresh)
         lines.push("dd_resolution_option = auto".into());
         lines.push("dd_refresh_rate_option = auto".into());
+        if single_display(cfg) {
+            // the server turns this PC's other monitors off when a stream starts and puts them back when it ends
+            lines.push("dd_configuration_option = ensure_only_display".into());
+        }
         lines.push("system_tray = false".into()); // our patched Apollo: Solinear's tray icon is the only one
     } else {
         // a Mac's HEVC encoder (VideoToolbox) skips the keyframes a client asks for: the picture breaks into black
@@ -149,6 +153,21 @@ pub fn set_screen(home: &Path, cfg: &mut Cfg, id: &str, mac: bool) -> io::Result
         return Ok(false);
     }
     cfg.insert("output_name".into(), id.into());
+    write_conf(home, cfg, mac)?;
+    Ok(true)
+}
+
+/// Whether streams run in single display mode (Windows hosts): only the streamed screen stays on.
+pub fn single_display(cfg: &Cfg) -> bool {
+    cfg.get("single_display").and_then(|v| v.as_bool()).unwrap_or(false)
+}
+
+/// Turn single display mode on or off. True if it changed (restart needed). The caller saves cfg.
+pub fn set_single_display(home: &Path, cfg: &mut Cfg, on: bool, mac: bool) -> io::Result<bool> {
+    if mac || single_display(cfg) == on {
+        return Ok(false); // shortcut: Windows only; a Mac host keeps all its screens
+    }
+    cfg.insert("single_display".into(), on.into());
     write_conf(home, cfg, mac)?;
     Ok(true)
 }
@@ -730,6 +749,15 @@ mod tests {
         let c = std::fs::read_to_string(h.join("sunshine.conf")).unwrap();
         assert!(c.contains(r"output_name = \\.\DISPLAY2") && c.contains("keybindings"));
         assert!(!conf_text(&h, &Cfg::new(), false).contains("output_name"));
+        // single display mode: one line, kept with the screen choice, gone again when switched off; never on a Mac
+        assert!(!c.contains("dd_configuration_option"));
+        assert!(set_single_display(&h, &mut cfg, true, false).unwrap());
+        assert!(!set_single_display(&h, &mut cfg, true, false).unwrap());
+        let c = std::fs::read_to_string(h.join("sunshine.conf")).unwrap();
+        assert!(c.contains("dd_configuration_option = ensure_only_display") && c.contains(r"output_name = \\.\DISPLAY2"));
+        assert!(set_single_display(&h, &mut cfg, false, false).unwrap());
+        assert!(!std::fs::read_to_string(h.join("sunshine.conf")).unwrap().contains("dd_configuration_option"));
+        assert!(!set_single_display(&h, &mut Cfg::new(), true, true).unwrap());
         assert!(conf_text(&h, &Cfg::new(), true).contains("hevc_mode = 1")); // Mac hosts: H.264 only
         assert!(conf_text(&h, &Cfg::new(), true).contains(r#"global_prep_cmd = [{"do":"/bin/sh \""#)); // display awake, hot corners back
         assert!(!conf_text(&h, &Cfg::new(), false).contains("global_prep_cmd"));

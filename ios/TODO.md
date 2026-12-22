@@ -30,6 +30,7 @@ Written on 2026-12-21, all build, none tried on a device yet:
 | 12 | Guests and pairing codes | written (`SolPairCode.swift`): Connect with a code and pasted invites; Shared with you was there already |
 | 13 | Wake | written (`SolWake`): Asleep cards and Wake through a Solinear Waker |
 | 14 | Updater | written (`SolUpdate`): says a newer build is out and opens its release page; it cannot install it |
+| 15 | More than one screen on the host | written 2026-12-22: on Play, pick the screen and offer single display mode (host `POST /display`, Windows hosts, new in this fork); not tried on a device |
 
 Still waiting: approving an AI's commands or a guest from the phone, the clipboard both ways, the app language
 switch, home screen shortcuts, the drag speed and bitrate sliders in Solinear's own Settings, copy diagnostics.

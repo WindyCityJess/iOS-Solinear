@@ -278,6 +278,16 @@
 "sol_sc_refused" = "that PC refused";
 "sol_sc_no_server" = "that PC's streaming server did not come back";
 "sol_sc_switch_failed" = "Screen switch failed: %1$@";
+"sol_scr_title" = "%1$@ has %2$d screens";
+"sol_scr_pick" = "Pick the screen to show.";
+"sol_scr_single_is_off" = "Single display mode is off. With it on, that PC's other screens go dark while you are connected and come back when you disconnect.";
+"sol_scr_single_is_on" = "Single display mode is on: that PC's other screens go dark while you are connected and come back when you disconnect.";
+"sol_scr_single_on" = "Turn single display mode on";
+"sol_scr_single_off" = "Turn single display mode off";
+"sol_scr_noask" = "Connect, and don't ask again for this PC";
+"sol_scr_single_turning_on" = "Turning single display mode on…";
+"sol_scr_single_turning_off" = "Turning single display mode off…";
+"sol_scr_single_failed" = "Single display mode was not changed: %1$@";
 "sol_kb_shortcut" = "Shortcut";
 "sol_kb_close" = "Close";
 "sol_kb_phone" = "Phone keyboard";

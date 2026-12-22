@@ -739,11 +739,132 @@ final class DevicesViewController: UIViewController {
     /// Play, or for a sleeping computer: wake it.
     private func open(_ host: SolHost) {
         if !host.asleep {
-            connect(host)
+            offerScreens(host)
         } else if host.wakeable {
             wake(host)
         } else if !working {
             showResult(Sol.s("sol_asleep_toast", host.name))
+        }
+    }
+
+    // MARK: - A computer with more than one screen: which one to show, and single display mode
+
+    /// Before connecting to one of your own computers that has several screens: offer which screen to show and
+    /// single display mode (its other screens go dark while connected). Everything else connects straight away.
+    private func offerScreens(_ host: SolHost) {
+        if working {
+            return
+        }
+        if host.shared || UserDefaults.standard.bool(forKey: "sol.screens_noask_" + host.ip) {
+            connect(host)
+            return
+        }
+        working = true
+        setBusy(Sol.s("sol_connecting", host.name))
+        DispatchQueue.global(qos: .userInitiated).async {
+            let r = SolNet.shared.agent("GET", host.ip, "/info", timeout: 5)
+            let screens = (r.dict["screens"] as? [[String: Any]] ?? []).filter { !(($0["id"] as? String ?? "").isEmpty) }
+            let single = r.dict["single_display"] as? Bool   // nil: that computer can't switch it
+            let told = r.dict["screen"] as? String
+            DispatchQueue.main.async {
+                self.working = false
+                self.setBusy(nil)
+                if !r.ok || screens.count < 2 {
+                    self.connect(host) // one screen, an older host without screen ids, or no answer: nothing to offer
+                } else {
+                    self.showScreens(host, screens, single: single, told: told)
+                }
+            }
+        }
+    }
+
+    private func showScreens(_ host: SolHost, _ screens: [[String: Any]], single: Bool?, told: String?) {
+        let prefs = UserDefaults.standard
+        let main = screens.first(where: { ($0["primary"] as? Bool) == true })?["id"] as? String ?? ""
+        // a host that reports single display mode also says which screen it streams (none said = its main one)
+        let cur: String = single != nil ? (told ?? main) : (prefs.string(forKey: "sol.screen_" + host.ip) ?? main)
+        var message = Sol.s("sol_scr_pick")
+        if let single = single {
+            message += "\n\n" + Sol.s(single ? "sol_scr_single_is_on" : "sol_scr_single_is_off")
+        }
+        let sheet = UIAlertController(title: Sol.s("sol_scr_title", host.name, screens.count), message: message, preferredStyle: .alert)
+        for (i, s) in screens.enumerated() {
+            let id = s["id"] as? String ?? ""
+            var name = s["name"] as? String ?? Sol.s("sol_sc_screen_n", i + 1)
+            if let w = s["w"] as? Int, let h = s["h"] as? Int {
+                name += "  (\(w)×\(h))"
+            }
+            if id == cur {
+                name = "✓ " + name
+            }
+            sheet.addAction(UIAlertAction(title: name, style: .default) { _ in self.pickScreen(host, id, was: cur) })
+        }
+        if let single = single {
+            sheet.addAction(UIAlertAction(title: Sol.s(single ? "sol_scr_single_off" : "sol_scr_single_on"), style: .default) { _ in
+                self.setSingle(host, !single)
+            })
+        }
+        sheet.addAction(UIAlertAction(title: Sol.s("sol_scr_noask"), style: .default) { _ in
+            prefs.set(true, forKey: "sol.screens_noask_" + host.ip)
+            self.connect(host)
+        })
+        sheet.addAction(UIAlertAction(title: Sol.s("sol_cancel"), style: .cancel))
+        present(sheet, animated: true)
+    }
+
+    /// Connect on screen `id`; the host's server restarts first when that is not the screen it shows now.
+    private func pickScreen(_ host: SolHost, _ id: String, was: String) {
+        if id == was {
+            UserDefaults.standard.set(id, forKey: "sol.screen_" + host.ip)
+            connect(host)
+            return
+        }
+        if working {
+            return
+        }
+        working = true
+        setBusy(Sol.s("sol_sc_switching"))
+        DispatchQueue.global(qos: .userInitiated).async {
+            let r = SolNet.shared.agent("POST", host.ip, "/screen", body: ["id": id], timeout: 30)
+            if r.ok {
+                UserDefaults.standard.set(id, forKey: "sol.screen_" + host.ip)
+                if (r.dict["restarted"] as? Bool) == true {
+                    Thread.sleep(forTimeInterval: 1)
+                }
+            }
+            DispatchQueue.main.async {
+                self.working = false
+                self.setBusy(nil)
+                if r.ok {
+                    self.connect(host)
+                } else {
+                    self.showResult(Sol.s("sol_sc_switch_failed", r.error ?? Sol.s("sol_sc_refused")))
+                }
+            }
+        }
+    }
+
+    /// Switch single display mode on that computer, then show the choice again with the new state.
+    private func setSingle(_ host: SolHost, _ on: Bool) {
+        if working {
+            return
+        }
+        working = true
+        setBusy(Sol.s(on ? "sol_scr_single_turning_on" : "sol_scr_single_turning_off"))
+        DispatchQueue.global(qos: .userInitiated).async {
+            let r = SolNet.shared.agent("POST", host.ip, "/display", body: ["single": on], timeout: 30)
+            if r.ok && (r.dict["restarted"] as? Bool) == true {
+                Thread.sleep(forTimeInterval: 1)
+            }
+            DispatchQueue.main.async {
+                self.working = false
+                self.setBusy(nil)
+                if r.ok {
+                    self.offerScreens(host)
+                } else {
+                    self.showResult(Sol.s("sol_scr_single_failed", r.error ?? Sol.s("sol_sc_refused")))
+                }
+            }
         }
     }
 

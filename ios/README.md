@@ -65,6 +65,13 @@ device yet.** Expect things to fix as they are.
      A host without it is read through `POST /ai/run` (AI control with running commands must be on there) in
      small pieces: fine for documents, slow for anything big. Received files are in the Files app under
      Solinear → Received.
+   - **A computer with more than one screen** (your own computers): pressing Play first asks which screen to
+     show (the host's `POST /screen`) and offers **single display mode**: that PC's other screens go dark while
+     you are connected and come back when you disconnect. That mode is new in this fork's host app
+     (`POST /display {"single": true}`, Windows hosts; `app/CONTRACT.md`): it sets the streaming server's
+     `dd_configuration_option = ensure_only_display`. "Connect, and don't ask again for this PC" stops the
+     question; the stream toolbar's switch screen button has the same choices. Written on 2026-12-22; it builds
+     and the host's tests pass, and it has not been tried on a device or with a real stream yet.
    - A hardware mouse, trackpad, pencil or keyboard still goes to Moonlight as before.
 6. A computer's ⋮ menu: Files, Use as controller, Do it for me, Peek, Activity, Terminal, Restart, Shut down,
    Sleep, Pair again.

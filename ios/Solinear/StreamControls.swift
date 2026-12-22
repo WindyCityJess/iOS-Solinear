@@ -804,18 +804,32 @@ final class StreamControls: NSObject, SolViewportListener, SolKeyBarListener, So
         DispatchQueue.global(qos: .userInitiated).async {
             let r = SolNet.shared.agent("GET", ip, "/info", timeout: 5)
             let screens = r.ok ? (r.dict["screens"] as? [[String: Any]] ?? []) : []
+            let single = r.ok ? r.dict["single_display"] as? Bool : nil   // nil: that computer can't switch it
+            let told = r.dict["screen"] as? String
             DispatchQueue.main.async {
                 if screens.isEmpty {
                     self.toast(Sol.s("sol_sc_no_screens"))
                     return
                 }
-                if screens.count < 2 {
+                // in single display mode the other screens are off, so only one is listed: still offer the way out
+                if screens.count < 2 && single != true {
                     self.toast(Sol.s("sol_sc_one_screen"))
                     return
                 }
-                let cur = self.currentScreen(screens)
-                let list = UIAlertController(title: Sol.s("sol_sc_screen"), message: nil, preferredStyle: .alert)
-                for (i, s) in screens.enumerated() {
+                var cur = self.currentScreen(screens)
+                if single != nil {
+                    // a host that reports single display mode also says which screen it streams (none said = its main one)
+                    cur = told ?? (screens.first(where: { ($0["primary"] as? Bool) == true })?["id"] as? String ?? cur)
+                }
+                let list = UIAlertController(title: Sol.s("sol_sc_screen"),
+                                             message: single == nil ? nil : Sol.s(single == true ? "sol_scr_single_is_on" : "sol_scr_single_is_off"),
+                                             preferredStyle: .alert)
+                if let single = single {
+                    list.addAction(UIAlertAction(title: Sol.s(single ? "sol_scr_single_off" : "sol_scr_single_on"), style: .default) { _ in
+                        self.setSingle(!single)
+                    })
+                }
+                for (i, s) in screens.enumerated() where screens.count > 1 {
                     var name = s["name"] as? String ?? Sol.s("sol_sc_screen_n", i + 1)
                     if let w = s["w"] as? Int, let h = s["h"] as? Int {
                         name += "  (\(w)×\(h))"
@@ -863,6 +877,24 @@ final class StreamControls: NSObject, SolViewportListener, SolKeyBarListener, So
                 return Sol.s("sol_sc_switch_failed", r.error ?? Sol.s("sol_sc_refused"))
             }
             prefs.set(id, forKey: "sol.screen_" + ip)
+            if (r.dict["restarted"] as? Bool) == true {
+                Thread.sleep(forTimeInterval: 1)
+            }
+            return nil
+        }
+        quit()
+    }
+
+    /// Single display mode on or off: the host's server restarts for it and would drop this stream anyway, so
+    /// close it, switch, and let the device list connect again.
+    private func setSingle(_ on: Bool) {
+        let ip = host.ip
+        SolStreamSession.restartText = Sol.s(on ? "sol_scr_single_turning_on" : "sol_scr_single_turning_off")
+        SolStreamSession.restart = {
+            let r = SolNet.shared.agent("POST", ip, "/display", body: ["single": on], timeout: 30)
+            if !r.ok {
+                return Sol.s("sol_scr_single_failed", r.error ?? Sol.s("sol_sc_refused"))
+            }
             if (r.dict["restarted"] as? Bool) == true {
                 Thread.sleep(forTimeInterval: 1)
             }

@@ -65,6 +65,13 @@ New: `POST /screen {"id": "\\\\.\\DISPLAY2"}` -> sets `output_name` in sunshine.
 changed -> `{"status": true, "restarted": bool}`. `/info.screens[].id` is the Apollo `output_name`
 (Windows `\\.\DISPLAYn` as printed by `bin/apollo/tools/dxgi-info.exe`; Mac: CGDirectDisplayID).
 
+Single display mode (Windows hosts, owner only): `POST /display {"single": true|false}` writes
+`dd_configuration_option = ensure_only_display` to sunshine.conf (or takes it out) and restarts Apollo if it changed
+-> `{"status": true, "restarted": bool}`. While it is on, Apollo turns the PC's other monitors off when a stream starts
+and puts them back when it ends, so during such a stream `/info.screens` lists one screen. `/info` carries
+`single_display: bool` (absent on a Mac host and on hosts without the call: clients offer the switch only when it is
+there) and `screen`: the `output_name` in use, absent while it is the main screen by default.
+
 The owner check: the caller's Tailscale login must equal the host's own login (case-insensitive). The agent
 listens on `127.0.0.1:57980` only; the helper's tailnet proxy sets `X-Solinear-Login` and `X-Solinear-Secret`, and
 the login counts only when the secret matches this run's random one. The proxy also sets `X-Solinear-Device` (the caller's device name) and only lets the owner and listed guests through. Loopback alone is never trusted.

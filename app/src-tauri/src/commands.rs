@@ -175,7 +175,7 @@ fn parse_size(s: &str) -> Option<(u32, u32)> {
 fn standby_info(mut v: Value) -> Value {
     if let Some(m) = v.as_object_mut() {
         // absent, as on an older host: clients already hide what isn't announced
-        m.retain(|k, _| !["ai_control", "share", "files_get", "input", "sleep", "update", "approve", "agents"].contains(&k.as_str()));
+        m.retain(|k, _| !["ai_control", "share", "files_get", "input", "sleep", "update", "approve", "agents", "single_display"].contains(&k.as_str()));
     }
     v
 }
@@ -207,6 +207,14 @@ impl Hooks for HostHooks {
         let mut v = json!({"name": self.name, "solinear": 1, "os": if MAC { "mac" } else { "windows" }, "screens": screens::list(),
                "ai_control": self.ai_allowed().0, "share": 1, "files_get": self.app.cfg_bool("files_get", false), "input": 1, "macs": apollo::macs(), "sleep": 1, "session": 1,
                "build": crate::updater::current(), "update": 1, "approve": self.app.approvals.ask() as u8});
+        if !MAC {
+            // Windows hosts: single display mode can be switched (POST /display), and which screen streams now
+            let cfg = self.app.cfg.lock().unwrap();
+            v["single_display"] = apollo::single_display(&cfg).into();
+            if let Some(out) = cfg.get("output_name").and_then(Value::as_str).filter(|o| !o.is_empty()) {
+                v["screen"] = out.into();
+            }
+        }
         let up = crate::diag::stream_up();
         v["stream"] = (up as u8).into();
         if self.app.is_host() {
@@ -354,6 +362,9 @@ impl Hooks for HostHooks {
     }
     fn screen(&self, id: &str) -> bool {
         self.reconfigure(|c| apollo::set_screen(&apollo::home(), c, id, MAC))
+    }
+    fn single_display(&self, on: bool) -> bool {
+        self.reconfigure(|c| apollo::set_single_display(&apollo::home(), c, on, MAC))
     }
     fn activity(&self, since: u64, limit: usize) -> (u16, Value) {
         (200, crate::activity::recent(since, limit))
