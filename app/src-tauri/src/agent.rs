@@ -109,8 +109,7 @@ pub const AGENT_OPS: [&str; 5] = ["start", "events", "reply", "permission", "can
 // "open" is a link from the phone: guests::allowed refuses it, so only the owner's devices
 const SHARE: [&str; 4] = ["clip/get", "clip/set", "file/put", "open"];
 
-/// How much of a request's body is read: file chunks and clipboard text are bigger (still read before the
-/// caller is checked, so only on those paths).
+/// How much of a request's body is read: file chunks and clipboard text are bigger.
 pub fn body_cap(path: &str) -> usize {
     if path == "/file/put" || path == "/clip/set" { crate::files::MAX_UPLOAD_BODY } else { MAX_BODY }
 }
@@ -1127,7 +1126,7 @@ mod tests {
         let t = T::new();
         let here = format!("127.0.0.1:{}", t.run.port);
         for (host, header, want) in [(here.as_str(), "", 200), ("127.0.0.1", "", 200), ("[::1]:57980", "", 200), ("[::1]", "", 200),
-                                     (&here, "Origin: null\r\n", 403), (&here, "sec-fetch-site: cross-site\r\n", 403), (&here, "Sec-Fetch-Mode: cors\r\n", 403),
+                                     (here.as_str(), "Origin: null\r\n", 403), (here.as_str(), "sec-fetch-site: cross-site\r\n", 403), (here.as_str(), "Sec-Fetch-Mode: cors\r\n", 403),
                                      ("pc.example.com:57980", "", 403), ("localhost", "", 403)] {
             let got = raw(&t, &format!("POST /action HTTP/1.1\r\nHost: {host}\r\n{header}Connection: close\r\nContent-Length: 17\r\n\r\n{{\"action\":\"lock\"}}"));
             assert!(got.starts_with(&format!("HTTP/1.1 {want} ")), "Host {host}, {header:?}: a web page must not count as the owner, Solinear's own apps must get through: {got}");
