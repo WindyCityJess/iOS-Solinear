@@ -708,6 +708,7 @@ mod tests {
         assert_eq!(t.log(), ["ai:run"]);
         assert_eq!(t.fake.bodies.lock().unwrap()[0]["command"], "dir");
         assert_eq!(t.post("/approve/answer", b).0, 404); // finished and collected: no replay
+        assert_eq!(t.post("/ai/act", json!({"actions": []})).0, 202, "a yes to a command must not open the screen and the mouse");
     }
 
     #[test]
