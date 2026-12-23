@@ -147,7 +147,13 @@ the space it has and takes margins, card columns, key sizes and sheet sizes from
 ## Build
 
 Needs a Mac (or a macOS runner) with Xcode 27 (moonlight-ios uses iOS 27 APIs), Go (the version in
-`app/helper/go.mod`), Python 3, the `xcodeproj` gem.
+`app/helper/go.mod`), Python 3, the `xcodeproj` gem. A fresh Xcode also needs the iOS platform and the
+Metal toolchain: `xcodebuild -downloadPlatform iOS` and `xcodebuild -downloadComponent MetalToolchain`.
+
+Xcode 26.6, the newest that runs on an Intel Mac, builds it too (build 30 was made that way). That build
+leaves out moonlight-ios's iOS 27 calls: the layout around a fold, the vertical bar setting, and the
+display link that follows the app to another display. Its package also says iOS 15 or later where an
+Xcode 27 build says iOS 17 or later; nothing older has been tried, so go by the Xcode 27 number.
 
 ```sh
 sh ios/build.sh            # -> _ios-build/Solinear-unsigned.ipa and Solinear-simulator.zip
