@@ -411,12 +411,13 @@ func TestAWebPageNeverPassesAsTheOwner(t *testing.T) {
 	}{
 		{"100.1.1.9:57980", "", 200}, {"100.1.1.9", "", 200}, {"[fd7a:115c::9]:57980", "", 200}, {"[fd7a:115c::9]", "", 200},
 		{"100.1.1.9:57980", "Origin", 403}, {"100.1.1.9:57980", "Sec-Fetch-Site", 403}, {"100.1.1.9:57980", "sec-fetch-mode", 403},
+		{"100.1.1.9:57980", "User-Agent", 403},
 		{"pc.example.com:57980", "", 403}, {"localhost:57980", "", 403}, {"", "", 403},
 	} {
 		r := httptest.NewRequest("POST", "/action", nil)
 		r.RemoteAddr, r.Host = "100.1.1.1:5", c.host
 		if c.header != "" {
-			r.Header.Set(c.header, "null")
+			r.Header.Set(c.header, "Mozilla/5.0")
 		}
 		w := httptest.NewRecorder()
 		gate.ServeHTTP(w, r)

@@ -470,6 +470,9 @@ func fromWebPage(r *http.Request) bool {
 			return true
 		}
 	}
+	if strings.HasPrefix(r.UserAgent(), "Mozilla/") { // over plain http an image or a link carries neither header
+		return true
+	}
 	if _, err := netip.ParseAddrPort(r.Host); err == nil {
 		return false
 	}
