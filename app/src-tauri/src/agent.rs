@@ -161,8 +161,9 @@ fn err(code: u16, msg: &str) -> (u16, Value) {
 }
 
 impl Agent {
+    /// Never a tagged device: they all have this one login, which is nobody's account.
     fn is_owner(&self, login: &str) -> bool {
-        !self.owner.is_empty() && login.eq_ignore_ascii_case(&self.owner)
+        !self.owner.is_empty() && !login.eq_ignore_ascii_case("tagged-devices") && login.eq_ignore_ascii_case(&self.owner)
     }
 
     fn approve(&self, op: &str, body: &Value) -> (u16, Value) {
@@ -1145,6 +1146,14 @@ mod tests {
         }
         t.who(Some("owner@gmail.com"));
         assert_eq!(ask("/file/put"), "", "the owner's body is read first");
+    }
+
+    #[test]
+    fn a_tagged_device_is_never_the_owner() {
+        let t = T::new();
+        let agent = Agent { owner: "tagged-devices".into(), whois: t.fake.clone(), hooks: t.fake.clone(), secret: None, approvals: Default::default() };
+        let got = agent.handle("POST", "/action", "100.1.1.1", Some("tagged-devices"), None, br#"{"action":"lock"}"#);
+        assert_eq!((got.0, t.log().len()), (403, 0), "every tagged device has this login, on a tagged host it must not count as the owner's");
     }
 
     #[test]

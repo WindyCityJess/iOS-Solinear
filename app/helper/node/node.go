@@ -246,10 +246,12 @@ func (p *policy) guestList() []Guest {
 	return append([]Guest(nil), p.guests...)
 }
 
+// isOwner: Tailscale gives every tagged device the one login "tagged-devices", which is nobody's account. On a tagged
+// host it would be the owner's too, and let them all in.
 func (p *policy) isOwner(login string) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return login != "" && strings.EqualFold(login, p.owner)
+	return login != "" && !strings.EqualFold(login, "tagged-devices") && strings.EqualFold(login, p.owner)
 }
 
 // guest is the live entry for login (listed, not expired), or nil.

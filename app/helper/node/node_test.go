@@ -218,6 +218,12 @@ func TestGuestPolicy(t *testing.T) {
 	if q.allowAgent("", now) || q.isOwner("") {
 		t.Error("empty owner matched")
 	}
+	// a tagged host: its login is every tagged device's
+	q.set("tagged-devices", nil)
+	if q.isOwner("tagged-devices") || q.allowAgent("Tagged-Devices", now) || q.allowStream("tagged-devices", now) ||
+		q.allowCall("tagged-devices", "GET", "/info", now) || q.allowCall("tagged-devices", "GET", "/wallpaper", now) {
+		t.Error("a tagged device passed as the owner")
+	}
 }
 
 func TestPairCodeIsTheOnlyPathOpenToOtherAccounts(t *testing.T) {
