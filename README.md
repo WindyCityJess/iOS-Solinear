@@ -69,7 +69,8 @@ Written so far (it compiles; on a device only sign-in, the device list, pairing,
 - **Sign-in inside the app.** The Tailscale sign-in page opens in the app, so the app keeps running while you sign in.
 - **Stream controls.** A ring mouse, touch mode, gaming mode, pinch to zoom, Solinear's keyboard bar, an on-screen game pad and controller, and a toolbar and menu (switch screen, get files, Desktop, Lock, Task Manager, Ctrl+Alt+Del, Power, sound on/off, quality, resolution, frame rate and more).
 - **Files, both ways.** Send files from the phone to a computer, and browse a computer's folders and get files from it (the ⇩ button on the stream toolbar, or the menu). They land in the Files app under On My iPhone → Solinear → Received. Getting files needs this fork's host build on that computer, see below.
-- **More than one screen.** Pressing Play on a computer with several screens asks which one to show and offers single display mode (see below). Written on 2026-12-22, for the build after preview 3; not tried on a device.
+- **More than one screen.** Pressing Play on a computer with several screens asks which one to show and offers single display mode (see below). Written on 2026-12-22, in preview 4; not tried on a device.
+- **Web pages.** Opens a web page of a device on your tailnet that has no screen to stream, such as a NAS's admin page, inside the app. That device needs Tailscale, not Solinear. Written on 2026-12-22, in preview 4; not tried on a device.
 - **A computer's menu.** Files, Use as controller, Do it for me, Peek, Activity, Terminal, Restart, Shut down, Sleep, Pair again.
 - **Wake.** One of your computers that is asleep shows as Asleep, with a Wake button when a Solinear Waker is online at home.
 - **Connect with a code.** Join a friend's PC with its 9-digit code and password, or paste their invite. It then shows under Shared with you.
@@ -81,7 +82,7 @@ Written so far (it compiles; on a device only sign-in, the device list, pairing,
 - **Terminal.** Runs one command at a time on one of your own computers (the host needs AI control with running commands switched on).
 - **Settings.** Theme, the two privacy switches, Moonlight's own settings under Advanced.
 
-Todo: Wake, Connect with a code, the controller screen, Do it for me, Peek, Activity, Screenshot and the update notice were written on 2026-12-21. They build, and none of them has been tried on a device yet. They are in the preview 3 `.ipa` (build 25) on the Releases page, which also fixes the version label the app shows in the Tailscale admin console; preview 1 is the build that was tried on an iPhone and an iPad Pro.
+Todo: Wake, Connect with a code, the controller screen, Do it for me, Peek, Activity, Screenshot and the update notice were written on 2026-12-21. They build, and none of them has been tried on a device yet. They are in the preview 4 `.ipa` (build 31) on the Releases page, which also fixes the version label the app shows in the Tailscale admin console; preview 1 is the build that was tried on an iPhone and an iPad Pro.
 
 Features of the other Solinear clients that the iOS app does not have yet: approving an AI's commands or a guest from the phone, the clipboard both ways, the app language switch, home screen shortcuts, and the drag speed and bitrate sliders in Solinear's own Settings.
 
