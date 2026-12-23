@@ -14,7 +14,7 @@ app/
     src/store.rs      config.json in %APPDATA%\Solinear (Mac: ~/Library/Application Support/Solinear)
     src/quality.rs    port of quality.py (bitrate_kbps, fit, flags)
     src/keys.rs       KEYMAPS / keymap(client_os, host_is_mac)
-    src/apollo.rs     sunshine.conf text, --creds, state.json repair + uniqueid pin, start/restart, watchdog
+    src/apollo.rs     sunshine.conf text, login, state.json repair + uniqueid pin, start/restart, watchdog
     src/agent.rs      host agent HTTP: /info /pair /cancel /action /keys /screen (validation is pure + tested)
     src/moonlight.rs  pair/list/stream argv building and process control
     src/net.rs        talks to the network helper (see below); trait so it can be faked in tests

@@ -238,6 +238,7 @@ pub fn setup(cfg: &mut Cfg) -> io::Result<()> {
         cfg.insert("apollo_user".into(), "solinear".into());
         cfg.insert("apollo_pass".into(), random_text(32).into());
     }
+    server_cmd(&[])?; // not installed: an error here, before hosting is saved as on
     pin_server_id(&home, cfg)?;
     write_login(&home, &(str_of(cfg, "apollo_user").into(), str_of(cfg, "apollo_pass").into()))?;
     cfg.insert("host".into(), true.into());
@@ -699,6 +700,21 @@ mod tests {
         let c = json!({"name": "guest:a@y.com / Pixel", "uuid": "u", "perm": 0x0700_0000u64});
         assert!(perm_body(&c, want_perm("guest:a@y.com / Pixel", &list, 0).unwrap()).is_none());
         assert_eq!(perm_body(&json!({"uuid": "u", "perm": 1}), 0x0700_0000).unwrap()["perm"], 0x0700_0000u64);
+    }
+
+    #[test]
+    fn the_login_is_put_in_the_state_file_as_a_hash() {
+        let h = std::env::temp_dir().join(format!("solinear-login-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&h).unwrap();
+        let state = || serde_json::from_slice::<Value>(&std::fs::read(h.join("state.json")).unwrap()).unwrap();
+        std::fs::write(h.join("state.json"), r#"{"salt":"c","password":"old","root":{"uniqueid":"A","named_devices":[{"perm":7}]}}"#).unwrap();
+        write_login(&h, &("solinear".into(), "ab".into())).unwrap();
+        // SHA-256 of "abc", last byte first: what the server compares with
+        assert_eq!(state(), json!({"username": "solinear", "salt": "c", "password": "AD1500F261FF10B49C7A1796A36103B02322AE5DDE404141EACF018FBF1678BA",
+                                   "root": {"uniqueid": "A", "named_devices": [{"perm": 7}]}}), "the server would refuse our login, or lose its paired devices");
+        std::fs::write(h.join("state.json"), "{}").unwrap();
+        write_login(&h, &("solinear".into(), "ab".into())).unwrap();
+        assert_eq!(state()["salt"].as_str().map(str::len), Some(16), "a new state file gets a salt of its own");
     }
 
     #[test]
