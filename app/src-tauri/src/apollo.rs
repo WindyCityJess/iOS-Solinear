@@ -662,6 +662,8 @@ mod tests {
         assert_eq!(parse_state(en), "4");
         let de = "SERVICE_NAME: SolinearStream\n        TYP                : 10  WIN32_OWN_PROCESS\n        STATUS             : 1  STOPPED\n        WIN32_EXITCODE     : 1077  (0x435)\n";
         assert_eq!(parse_state(de), "1");
+        let pt = "NOME_DO_SERVIÇO: SolinearStream\n        TIPO               : 10  WIN32_OWN_PROCESS\n        ESTADO             : 1  STOPPED\n        CÓDIGO_DE_SAÍDA_DO_WIN32    : 1077  (0x435)\n        AGUARDAR_DICA      : 0x0\n";
+        assert_eq!(parse_state(pt), "1");
         assert_eq!(parse_state("[SC] EnumQueryServicesStatus:OpenService FAILED 1060:\n\nThe specified service does not exist as an installed service.\n"), "");
         assert_eq!(parse_state(""), "");
         // a numbered line that isn't the state ("(0x0)", one word) is skipped; a pending state still counts
