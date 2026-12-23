@@ -5,11 +5,17 @@ on:
     branches: [rust-rewrite, beta]  # beta publishes "mac-beta", for apps with Beta updates on
     paths: ["app/**", "moonlight-patches/**", ".github/workflows/mac.yml"]
   workflow_dispatch:
+    inputs:
+      runner:
+        # both jobs build universal (Intel + Apple silicon) binaries, so either kind of Mac runner gives the same app;
+        # an Intel label (macos-15-intel) is the way through when the Apple silicon runners have no capacity
+        description: "Runner label for both jobs (empty = macos-latest)"
+        default: ""
 
 jobs:
   moonlight:
     # our patched Moonlight (moonlight-patches/), bundled inside Solinear.app
-    runs-on: macos-latest
+    runs-on: ${{ inputs.runner || 'macos-latest' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -41,7 +47,7 @@ jobs:
 
   build:
     needs: moonlight
-    runs-on: macos-latest
+    runs-on: ${{ inputs.runner || 'macos-latest' }}
     permissions:
       contents: write  # publishes the "mac-build" / "mac-beta" release the app updates from
     env:
