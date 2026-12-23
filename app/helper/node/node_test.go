@@ -497,3 +497,18 @@ func TestOneDeviceCannotUseUpTheAgent(t *testing.T) {
 	}
 	t.Error("a closed connection still counts: the device is locked out for good")
 }
+
+func TestAHugeBodyNeverReachesTheApp(t *testing.T) {
+	a := &app{whoisCache: map[string]whoisEntry{"100.1.1.3": {login: "stranger@z.com", at: time.Now()}}}
+	a.pol.set("owner@x.com", nil)
+	gate := a.agentGate(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) }))
+	for size, want := range map[int64]int{1 << 20: 200, 1<<20 + 1: 413, 1 << 50: 413} {
+		r := httptest.NewRequest("POST", "/pair-code", nil)
+		r.RemoteAddr, r.Host, r.ContentLength = "100.1.1.3:5", "100.1.1.9:57980", size
+		w := httptest.NewRecorder()
+		gate.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Errorf("%d bytes announced: %d, want %d: the app would set aside that much memory", size, w.Code, want)
+		}
+	}
+}

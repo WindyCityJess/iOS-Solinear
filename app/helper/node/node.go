@@ -489,6 +489,10 @@ func (a *app) agentGate(next http.Handler) http.Handler {
 			writeJSON(w, 403, map[string]any{"error": "This device is signed in to a different account."})
 			return
 		}
+		if r.ContentLength > 1<<20 { // the app's web server sets aside as much memory as a request says it has; /peer sends no more than this
+			writeJSON(w, 413, map[string]any{"error": "too large"})
+			return
+		}
 		next.ServeHTTP(w, r)
 	})
 }
