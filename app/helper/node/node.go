@@ -652,6 +652,9 @@ func (a *app) peerClient(ip string) *http.Client {
 	if c == nil {
 		c = a.srv.HTTPClient()
 		c.Transport.(*http.Transport).MaxIdleConnsPerHost = 8 // see keepAliveTransport
+		c.CheckRedirect = func(*http.Request, []*http.Request) error { // a PC shared with us could send our request on to one of ours
+			return errors.New("the other computer sent the request elsewhere, which Solinear never follows")
+		}
 		if a.peers == nil {
 			a.peers = map[string]*http.Client{}
 		}

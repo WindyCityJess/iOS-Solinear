@@ -417,3 +417,29 @@ func TestAWebPageNeverPassesAsTheOwner(t *testing.T) {
 		}
 	}
 }
+
+func TestARedirectIsNeverFollowed(t *testing.T) {
+	asked := 0
+	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { asked++ }))
+	defer other.Close()
+	a := &app{srv: &tsnet.Server{}}
+	for _, code := range []int{302, 307} { // 307 would carry the body along
+		shared := httptest.NewServer(http.RedirectHandler(other.URL, code))
+		defer shared.Close()
+		a.peers = nil
+		a.peerClient("100.1.1.9").Transport = &http.Transport{DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			if strings.HasPrefix(addr, "100.1.1.9:") {
+				addr = strings.TrimPrefix(shared.URL, "http://")
+			}
+			return plainDial(ctx, network, addr)
+		}}
+		w := httptest.NewRecorder()
+		a.routes().ServeHTTP(w, httptest.NewRequest("POST", "/peer/100.1.1.9/agent/action", strings.NewReader("{}")))
+		if w.Code != 502 || !strings.Contains(w.Body.String(), "never follows") {
+			t.Errorf("%d: got %d %s, want 502 and the reason", code, w.Code, w.Body.String())
+		}
+	}
+	if asked != 0 {
+		t.Errorf("the other computer was asked %d times: a shared PC must not steer our requests", asked)
+	}
+}

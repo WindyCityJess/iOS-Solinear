@@ -79,9 +79,10 @@ pub trait Net: Whois {
     }
 }
 
-/// Plain HTTP to a host's agent on its tailnet IP (the Stub's path, and tests).
+/// Plain HTTP to a host's agent on its tailnet IP (the Stub's path, and tests) No redirects: a shared PC could send the request on
+/// to another one.
 pub fn direct_agent(method: &str, ip: &str, path: &str, body: Option<Value>, timeout: Duration) -> Result<(u16, Value), String> {
-    let a: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).timeout_global(Some(timeout)).build().into();
+    let a: ureq::Agent = ureq::Agent::config_builder().max_redirects(0).http_status_as_error(false).timeout_global(Some(timeout)).build().into();
     let url = format!("http://{ip}:{AGENT_PORT}{path}");
     let mut r = match body {
         Some(b) if method == "POST" => a.post(url).send_json(b),
@@ -92,7 +93,7 @@ pub fn direct_agent(method: &str, ip: &str, path: &str, body: Option<Value>, tim
 
 /// `GET url` for a wallpaper: the JPEG and its `X-Wallpaper-Id`, None unless it is a 200 with both (at most 1 MB).
 fn get_wallpaper(url: &str, auth: Option<&str>, timeout: Duration) -> Result<Option<(Vec<u8>, String)>, String> {
-    let a: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).timeout_global(Some(timeout)).build().into();
+    let a: ureq::Agent = ureq::Agent::config_builder().max_redirects(0).http_status_as_error(false).timeout_global(Some(timeout)).build().into();
     let mut req = a.get(url);
     if let Some(auth) = auth {
         req = req.header("Authorization", auth);
