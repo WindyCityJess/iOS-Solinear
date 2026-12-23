@@ -93,9 +93,9 @@ UI assumptions: `toolbar_reconnect.size` is `"WxH"` (e.g. `"1920x1080"`) or null
 Embeds Tailscale (tsnet): Solinear gets its own login and tailnet, no adapter, no admin rights, independent of
 any Tailscale the user runs. Go module, one file `main.go` (+ `main_test.go`); build: `go build -ldflags="-s -w" -o solinear-net.exe .`
 
-Flags: `--state <dir>` (required, tsnet state), `--token <secret>` (required), `--hostname <name>`,
+Flags: `--state <dir>` (required, tsnet state), `--hostname <name>`,
 `--control 127.0.0.1:<port>` (local API; `:0` picks one and logs it to stderr), `--login-server <url>` (Headscale),
-`--port 41643` (tsnet UDP port). Logs to stderr. Exits when stdin closes (spawn it with a piped stdin and drop the pipe on exit).
+`--port 41643` (tsnet UDP port). The token comes in `SOLINEAR_NET_TOKEN` (required). Logs to stderr. Exits when stdin closes (spawn it with a piped stdin and drop the pipe on exit).
 
 Service mode, `--service <dir>` (Windows, `docs/plan-always-reachable.md`): state in `<dir>\state`, control port and
 a fresh token in `<dir>\attach\attach.json` (`{control, token}`), hosting remembered across restarts. Two extra

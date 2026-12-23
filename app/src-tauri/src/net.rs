@@ -312,8 +312,9 @@ fn spawn_own(login_server: Option<&str>) -> Result<Spawned, String> {
     let log = rotate_log(&dir).map_err(|e| e.to_string())?; // tsnet is chatty; never an undrained pipe
     let host = crate::moonlight::hostname();
     let mut c = Command::new(exe);
-    c.args(["--state", &dir.join("net").to_string_lossy(), "--token", &token, "--hostname", &host,
+    c.args(["--state", &dir.join("net").to_string_lossy(), "--hostname", &host,
             "--control", &format!("127.0.0.1:{port}"), "--port", "0"]); // 0: never clash with another tailscaled
+    c.env("SOLINEAR_NET_TOKEN", &token); // not an argument: other programs can read those
     if let Some(url) = login_server.filter(|u| u.starts_with("https://")) {
         c.args(["--login-server", url]);
     }
