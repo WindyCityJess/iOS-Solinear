@@ -40,8 +40,22 @@ index 1b2cb5d..f6aeec0 100644
 +#import <UIKit/UIKit.h>
 +#import "SolNode.h"
 +#import "SolStream.h"
+diff --git a/Limelight/Input/OnScreenControls.m b/Limelight/Input/OnScreenControls.m
+index 20d2591..88c4377 100644
+--- a/Limelight/Input/OnScreenControls.m
++++ b/Limelight/Input/OnScreenControls.m
+@@ -191,7 +191,8 @@ static float L3_Y;
+ // fold of iPhone Duo's inner display. Divisions are only active while partially folded.
+ - (NSArray<NSValue*>*) getDivisionFrames {
+     NSMutableArray<NSValue*>* frames = [[NSMutableArray alloc] init];
+-#if !TARGET_OS_TV
++    // left out when the SDK is older than iOS 27.1 (Xcode 26, the newest that runs on an Intel Mac)
++#if defined(__IPHONE_27_1) && !TARGET_OS_TV
+     if (@available(iOS 27.1, *)) {
+         for (UIViewReservedRegion* region in [_view reservedRegionsOfKind:[UIViewReservedRegionKind divisionRegionKind]]) {
+             if (!CGRectIsEmpty(region.frame)) {
 diff --git a/Limelight/Input/StreamView.m b/Limelight/Input/StreamView.m
-index 1efea67..42ec810 100644
+index 1efea67..3092f6d 100644
 --- a/Limelight/Input/StreamView.m
 +++ b/Limelight/Input/StreamView.m
 @@ -7,6 +7,7 @@
@@ -65,6 +79,23 @@ index 1efea67..42ec810 100644
          Log(LOG_I, @"On-screen controls disabled in absolute touch mode");
          [onScreenControls setLevel:OnScreenControlsLevelOff];
      }
+@@ -114,6 +119,8 @@
+     UIHoverGestureRecognizer *stylusHoverRecognizer = [[UIHoverGestureRecognizer alloc] initWithTarget:self action:@selector(sendStylusHoverEvent:)];
+     stylusHoverRecognizer.allowedTouchTypes = @[@(UITouchTypePencil)];
+     [self addGestureRecognizer:stylusHoverRecognizer];
++    // left out when the SDK is older than iOS 27.1 (Xcode 26, the newest that runs on an Intel Mac)
++#if defined(__IPHONE_27_1)
+     if (@available(iOS 27.1, *)) {
+         lastHingeStatus = UIHingeStatusUnknown;
+         __weak typeof(self) weakSelf = self;
+@@ -130,6 +137,7 @@
+         }];
+         [self addInteraction:hingeInteraction];
+     }
++#endif
+ #endif
+     
+     // This is critical to ensure keyboard events are delivered to this
 diff --git a/Limelight/Limelight-Info.plist b/Limelight/Limelight-Info.plist
 index d3b1463..bcfad8d 100644
 --- a/Limelight/Limelight-Info.plist
@@ -129,8 +160,46 @@ index cad9938..4a38a48 100644
      
      // Don't queue if there's already more than 30 ms of audio data waiting
      // in Moonlight's audio queue.
+diff --git a/Limelight/Stream/VideoDecoderRenderer.m b/Limelight/Stream/VideoDecoderRenderer.m
+index dacd4d8..a7bd5ad 100644
+--- a/Limelight/Stream/VideoDecoderRenderer.m
++++ b/Limelight/Stream/VideoDecoderRenderer.m
+@@ -99,6 +99,8 @@ extern int ff_isom_write_av1c(AVIOContext *pb, const uint8_t *buf, int size,
+ 
+ - (CADisplayLink*)createDisplayLink
+ {
++    // left out when the SDK is older than iOS 27 (Xcode 26, the newest that runs on an Intel Mac)
++#if defined(__IPHONE_27_0) || defined(__TVOS_27_0)
+     if (@available(iOS 27.0, tvOS 27.0, *)) {
+         // Prefer a display link from our window scene, which is retargeted if the scene
+         // moves to another display (like when an iPhone Duo is folded or unfolded)
+@@ -110,6 +112,7 @@ extern int ff_isom_write_av1c(AVIOContext *pb, const uint8_t *buf, int size,
+             }
+         }
+     }
++#endif
+     return [CADisplayLink displayLinkWithTarget:self selector:@selector(displayLinkCallback:)];
+ }
+ 
+diff --git a/Limelight/ViewControllers/SWRevealViewController.m b/Limelight/ViewControllers/SWRevealViewController.m
+index d2e16cc..1f100ed 100755
+--- a/Limelight/ViewControllers/SWRevealViewController.m
++++ b/Limelight/ViewControllers/SWRevealViewController.m
+@@ -1398,9 +1398,12 @@ const int FrontViewPositionNone = 0xff;
+     [self setNeedsUpdateOfHomeIndicatorAutoHidden];
+     [self setNeedsUpdateOfScreenEdgesDeferringSystemGestures];
+     [self setNeedsUpdateOfPrefersPointerLocked];
++    // left out when the SDK is older than iOS 27.1 (Xcode 26, the newest that runs on an Intel Mac)
++#if defined(__IPHONE_27_1)
+     if (@available(iOS 27.1, *)) {
+         [self setNeedsUpdateOfVerticalBarConfiguration];
+     }
++#endif
+ }
+ 
+ - (UIViewController*)childViewControllerForHomeIndicatorAutoHidden
 diff --git a/Limelight/ViewControllers/StreamFrameViewController.m b/Limelight/ViewControllers/StreamFrameViewController.m
-index ae3b970..ee826a8 100644
+index ae3b970..2c5d7bf 100644
 --- a/Limelight/ViewControllers/StreamFrameViewController.m
 +++ b/Limelight/ViewControllers/StreamFrameViewController.m
 @@ -7,6 +7,7 @@
@@ -182,3 +251,18 @@ index ae3b970..ee826a8 100644
          _streamView.frame = bounds;
      }
  
+@@ -752,11 +762,14 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
+     return NO;
+ }
+ 
++// left out when the SDK is older than iOS 27.1 (Xcode 26, the newest that runs on an Intel Mac)
++#if defined(__IPHONE_27_1)
+ - (UIVerticalBarBehavior)preferredVerticalBarBehavior API_AVAILABLE(ios(27.1)) {
+     // The stream is fullscreen video, so keep the vertical bar on
+     // displays like the inner display of iPhone Duo out of the way
+     return UIVerticalBarBehaviorDisabled;
+ }
++#endif
+ 
+ - (BOOL)prefersPointerLocked {
+     // Pointer lock breaks the UIKit mouse APIs, which is a problem because
