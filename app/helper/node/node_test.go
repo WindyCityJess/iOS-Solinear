@@ -443,3 +443,49 @@ func TestARedirectIsNeverFollowed(t *testing.T) {
 		t.Errorf("the other computer was asked %d times: a shared PC must not steer our requests", asked)
 	}
 }
+
+func TestOneDeviceCannotUseUpTheAgent(t *testing.T) {
+	hs := agentServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "hi") }))
+	if hs.ReadHeaderTimeout <= 0 || hs.ReadTimeout < 75*time.Second || hs.IdleTimeout <= 0 {
+		t.Errorf("a request that never ends must time out, one of 75 s must not: %v %v %v", hs.ReadHeaderTimeout, hs.ReadTimeout, hs.IdleTimeout)
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go hs.Serve(ln)
+	defer hs.Close()
+	ask := func() (net.Conn, bool) { // a connection that stays open, and whether it was answered
+		c, err := net.Dial("tcp", ln.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.SetDeadline(time.Now().Add(5 * time.Second))
+		io.WriteString(c, "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+		n, _ := c.Read(make([]byte, 1))
+		return c, n == 1
+	}
+	var held []net.Conn
+	for i := 0; i < 64; i++ {
+		c, ok := ask()
+		defer c.Close()
+		if !ok {
+			t.Fatalf("connection %d refused: a device may have 64", i+1)
+		}
+		held = append(held, c)
+	}
+	if c, ok := ask(); ok {
+		c.Close()
+		t.Error("connection 65 was answered: one device must not hold any number")
+	}
+	held[0].Close()
+	for i := 0; i < 100; i++ { // the server notices a moment later
+		c, ok := ask()
+		c.Close()
+		if ok {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Error("a closed connection still counts: the device is locked out for good")
+}

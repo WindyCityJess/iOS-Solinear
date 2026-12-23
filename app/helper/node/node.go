@@ -491,6 +491,39 @@ func (a *app) agentGate(next http.Handler) http.Handler {
 	})
 }
 
+// agentServer: whoever reaches the port, known or not, can't hold it with requests that never end or with ever more
+// connections. No request takes longer than the 75 s of /peer. A dead phone's idle connections go too, or they would use up its own share.
+func agentServer(h http.Handler) *http.Server {
+	return &http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 2 * time.Minute, IdleTimeout: 2 * time.Minute, ConnState: capPeers(64)}
+}
+
+// capPeers closes a device's connections past max; it has 8 kept ones for each of our clients on it (keepAliveTransport).
+func capPeers(max int) func(net.Conn, http.ConnState) {
+	var mu sync.Mutex
+	open, from := map[string]int{}, map[net.Conn]string{} // a closed connection no longer knows its address
+	return func(c net.Conn, s http.ConnState) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch s {
+		case http.StateNew:
+			ip := ""
+			if ra := c.RemoteAddr(); ra != nil {
+				ip = ipOf(ra.String())
+			}
+			from[c] = ip
+			if open[ip]++; open[ip] > max {
+				c.Close()
+			}
+		case http.StateClosed, http.StateHijacked:
+			ip := from[c]
+			delete(from, c)
+			if open[ip]--; open[ip] <= 0 {
+				delete(open, ip)
+			}
+		}
+	}
+}
+
 func plainDial(ctx context.Context, network, addr string) (net.Conn, error) {
 	var d net.Dialer
 	return d.DialContext(ctx, network, addr)
@@ -575,7 +608,7 @@ func (a *app) listen(owner string) error {
 	if err != nil {
 		return fail(err)
 	}
-	hs := &http.Server{Handler: a.agentGate(http.HandlerFunc(a.serveAgent))}
+	hs := agentServer(a.agentGate(http.HandlerFunc(a.serveAgent)))
 	g.add(hs) // closes ln too
 	go hs.Serve(ln)
 	a.host, a.hostOwner = g, owner

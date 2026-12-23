@@ -161,6 +161,10 @@ fn err(code: u16, msg: &str) -> (u16, Value) {
 }
 
 impl Agent {
+    fn is_owner(&self, login: &str) -> bool {
+        !self.owner.is_empty() && login.eq_ignore_ascii_case(&self.owner)
+    }
+
     fn approve(&self, op: &str, body: &Value) -> (u16, Value) {
         let s = |k: &str| body[k].as_str().unwrap_or("");
         let now = Instant::now();
@@ -180,7 +184,7 @@ impl Agent {
     /// `login`: the caller's tailnet login, None if unknown.
     /// `device`: the caller's device name, if known.
     pub fn handle(&self, method: &str, path: &str, peer: &str, login: Option<&str>, device: Option<&str>, body: &[u8]) -> (u16, Value) {
-        let owner = !self.owner.is_empty() && login.is_some_and(|l| l.eq_ignore_ascii_case(&self.owner));
+        let owner = login.is_some_and(|l| self.is_owner(l));
         if method == "GET" && path == "/info" {
             let mut v = self.hooks.info();
             // the wallpaper's id, so the owner's devices fetch the picture only when it changed ("": there is none).
@@ -427,9 +431,6 @@ pub fn serve(addr: &str, agent: Arc<Agent>) -> std::io::Result<Running> {
                     let _ = req.respond(tiny_http::Response::from_string(r#"{"error":"Refused: only Solinear's own apps may ask this computer, not a web page."}"#).with_status_code(403));
                     return;
                 }
-                let mut body = Vec::new();
-                let cap = body_cap(req.url()) as u64 + 1;
-                let _ = req.as_reader().take(cap).read_to_end(&mut body);
                 let peer = req.remote_addr().map(|a| a.ip().to_string()).unwrap_or_default();
                 let header = |n: &str| req.headers().iter().find(|h| h.field.as_str().as_str().eq_ignore_ascii_case(n)).map(|h| h.value.as_str().to_string());
                 let device = agent.secret.as_ref().filter(|s| header("X-Solinear-Secret").as_deref() == Some(s.as_str()))
@@ -440,6 +441,16 @@ pub fn serve(addr: &str, agent: Arc<Agent>) -> std::io::Result<Running> {
                         .then(|| header("X-Solinear-Login")).flatten().filter(|l| !l.is_empty()),
                     None => agent.whois.whois(&peer),
                 };
+                // a stranger's body is never taken in, but for the one call open to other accounts
+                let cap = match login.as_deref() {
+                    Some(l) if agent.is_owner(l) || agent.hooks.guest(l).is_some() => body_cap(req.url()),
+                    Some(_) if req.url() == "/pair-code" => MAX_BODY,
+                    _ => 0,
+                };
+                let mut body = Vec::new();
+                if cap > 0 {
+                    let _ = req.as_reader().take(cap as u64 + 1).read_to_end(&mut body);
+                }
                 let (code, v) = agent.handle(req.method().as_str(), req.url(), &peer, login.as_deref(), device.as_deref(), &body);
                 if let Some((jpeg, id)) = (code == 200 && req.method().as_str() == "GET" && req.url() == "/wallpaper").then(|| agent.hooks.wallpaper().flatten()).flatten() {
                     let h = |k: &str, v: &str| tiny_http::Header::from_bytes(k, v).unwrap();
@@ -1121,6 +1132,19 @@ mod tests {
             assert!(got.starts_with(&format!("HTTP/1.1 {want} ")), "Host {host}, {header:?}: a web page must not count as the owner, Solinear's own apps must get through: {got}");
         }
         assert_eq!(t.log(), ["lock"; 4]);
+    }
+
+    #[test]
+    fn a_strangers_body_is_not_waited_for() {
+        let t = T::new();
+        let ask = |path: &str| raw(&t, &format!("POST {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 5000\r\n\r\n")); // and the body never comes
+        for who in [None, Some("stranger@gmail.com")] {
+            t.who(who);
+            let got = ask("/file/put");
+            assert!(got.starts_with("HTTP/1.1 403 "), "{who:?} must be refused before anything of the body is read: {got:?}");
+        }
+        t.who(Some("owner@gmail.com"));
+        assert_eq!(ask("/file/put"), "", "the owner's body is read first");
     }
 
     #[test]
