@@ -194,6 +194,28 @@ pub fn pin_server_id(home: &Path, cfg: &mut Cfg) -> io::Result<()> {
     std::fs::write(path, serde_json::to_string_pretty(&data)?)
 }
 
+/// Puts `login` into the state file the way Apollo's `--creds` does, without a command line others could read.
+fn write_login(home: &Path, (user, pass): &(String, String)) -> io::Result<()> {
+    let path = home.join("state.json");
+    let mut v: Value = serde_json::from_slice(&std::fs::read(&path)?)?;
+    let salt = v["salt"].as_str().filter(|s| !s.is_empty()).map_or_else(|| random_text(16), String::from);
+    v["password"] = pass_hash(pass, &salt).into();
+    v["username"] = user.as_str().into();
+    v["salt"] = salt.into();
+    std::fs::write(&path, serde_json::to_string_pretty(&v)?)
+}
+
+/// Apollo's: SHA-256 of password + salt, as hex with the last byte first.
+fn pass_hash(pass: &str, salt: &str) -> String {
+    use sha2::Digest;
+    sha2::Sha256::digest(format!("{pass}{salt}")).iter().rev().map(|b| format!("{b:02X}")).collect()
+}
+
+fn random_text(n: usize) -> String {
+    use rand::{distributions::Alphanumeric, Rng};
+    rand::thread_rng().sample_iter(Alphanumeric).take(n).map(char::from).collect()
+}
+
 /// First-time host setup. Idempotent. Re-applied on every start: if the server's state file is reset or
 /// corrupted, its login goes with it.
 pub fn setup(cfg: &mut Cfg) -> io::Result<()> {
@@ -213,19 +235,11 @@ pub fn setup(cfg: &mut Cfg) -> io::Result<()> {
         std::fs::write(&apps, json!({"env": {}, "apps": [{"name": "Desktop", "image-path": "desktop.png"}]}).to_string())?;
     }
     if !cfg.contains_key("apollo_user") {
-        use rand::{distributions::Alphanumeric, Rng};
         cfg.insert("apollo_user".into(), "solinear".into());
-        let pass: String = rand::thread_rng().sample_iter(Alphanumeric).take(32).map(char::from).collect();
-        cfg.insert("apollo_pass".into(), pass.into());
-    }
-    let conf = home.join("sunshine.conf");
-    let mut cmd = server_cmd(&[&conf])?;
-    cmd.args(["--creds", str_of(cfg, "apollo_user"), str_of(cfg, "apollo_pass")]);
-    let out = store::quiet(&mut cmd).output()?;
-    if !out.status.success() {
-        return Err(io::Error::other("streaming server refused its login setup"));
+        cfg.insert("apollo_pass".into(), random_text(32).into());
     }
     pin_server_id(&home, cfg)?;
+    write_login(&home, &(str_of(cfg, "apollo_user").into(), str_of(cfg, "apollo_pass").into()))?;
     cfg.insert("host".into(), true.into());
     store::save(cfg)
 }
