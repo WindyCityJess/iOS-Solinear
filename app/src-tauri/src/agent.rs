@@ -404,6 +404,15 @@ impl Drop for Running {
     }
 }
 
+/// Solinear's own programs always ask an IP address and send none of a browser's headers. A web page open on a device of the
+/// owner can send requests here too: its browser says so in Origin or Sec-Fetch-*, or the Host is a name of the page's.
+fn from_our_programs(headers: &[tiny_http::Header]) -> bool {
+    let ip = |h: &tiny_http::Header| h.value.as_str().parse::<std::net::SocketAddr>().is_ok() || h.value.as_str().trim_matches(['[', ']']).parse::<std::net::IpAddr>().is_ok();
+    let named = |n: &str| headers.iter().filter(|h| h.field.as_str().as_str().to_ascii_lowercase().starts_with(n)).collect::<Vec<_>>();
+    let host = named("host");
+    named("origin").is_empty() && named("sec-fetch-").is_empty() && !host.is_empty() && host.into_iter().all(ip)
+}
+
 /// Bind `addr` ("ip:port"; port 0 picks a free one). Fails if the port is taken, so only one copy ever
 /// hosts (Windows doesn't let a second listener share the port).
 pub fn serve(addr: &str, agent: Arc<Agent>) -> std::io::Result<Running> {
@@ -414,6 +423,10 @@ pub fn serve(addr: &str, agent: Arc<Agent>) -> std::io::Result<Running> {
         for mut req in s.incoming_requests() {
             let agent = agent.clone();
             std::thread::spawn(move || {
+                if !from_our_programs(req.headers()) {
+                    let _ = req.respond(tiny_http::Response::from_string(r#"{"error":"Refused: only Solinear's own apps may ask this computer, not a web page."}"#).with_status_code(403));
+                    return;
+                }
                 let mut body = Vec::new();
                 let cap = body_cap(req.url()) as u64 + 1;
                 let _ = req.as_reader().take(cap).read_to_end(&mut body);
@@ -879,6 +892,17 @@ mod tests {
         t.who(Some("Friend@Y.com"));
     }
 
+    /// Sends exactly these bytes; what came back within 5 s.
+    fn raw(t: &T, request: &str) -> String {
+        use std::io::Write;
+        let mut s = std::net::TcpStream::connect(("127.0.0.1", t.run.port)).unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        s.write_all(request.as_bytes()).unwrap();
+        let mut got = [0u8; 1024];
+        let n = s.read(&mut got).unwrap_or(0);
+        String::from_utf8_lossy(&got[..n]).into_owned()
+    }
+
     /// Every path an owner can use, as (path, body).
     const EVERYTHING: [(&str, &str); 15] = [
         ("/open", r#"{"url":"https://example.com"}"#),
@@ -1084,6 +1108,19 @@ mod tests {
     #[test]
     fn unknown_path_404() {
         assert_eq!(T::new().post("/nope", json!({})).0, 404);
+    }
+
+    #[test]
+    fn a_web_page_never_passes_as_the_owner() {
+        let t = T::new();
+        let here = format!("127.0.0.1:{}", t.run.port);
+        for (host, header, want) in [(here.as_str(), "", 200), ("127.0.0.1", "", 200), ("[::1]:57980", "", 200), ("[::1]", "", 200),
+                                     (&here, "Origin: null\r\n", 403), (&here, "sec-fetch-site: cross-site\r\n", 403), (&here, "Sec-Fetch-Mode: cors\r\n", 403),
+                                     ("pc.example.com:57980", "", 403), ("localhost", "", 403)] {
+            let got = raw(&t, &format!("POST /action HTTP/1.1\r\nHost: {host}\r\n{header}Connection: close\r\nContent-Length: 17\r\n\r\n{{\"action\":\"lock\"}}"));
+            assert!(got.starts_with(&format!("HTTP/1.1 {want} ")), "Host {host}, {header:?}: a web page must not count as the owner, Solinear's own apps must get through: {got}");
+        }
+        assert_eq!(t.log(), ["lock"; 4]);
     }
 
     #[test]

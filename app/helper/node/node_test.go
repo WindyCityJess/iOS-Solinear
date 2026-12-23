@@ -358,7 +358,7 @@ func TestWallpaperIsOwnerOnly(t *testing.T) {
 	gate := a.agentGate(agentProxy(target, "s", func(r *http.Request) (string, string) { return a.whoOf(r.RemoteAddr) }))
 	get := func(from, path string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest("GET", path, nil)
-		r.RemoteAddr = from + ":5"
+		r.RemoteAddr, r.Host = from+":5", "100.1.1.9:57980"
 		w := httptest.NewRecorder()
 		gate.ServeHTTP(w, r)
 		return w
@@ -390,5 +390,30 @@ func TestWallpaperIsOwnerOnly(t *testing.T) {
 	a.routes().ServeHTTP(w, httptest.NewRequest("GET", "/peer/100.1.1.9/agent/wallpaper", nil))
 	if w.Code != 200 || w.Header().Get("Content-Type") != "image/jpeg" || w.Header().Get("X-Wallpaper-Id") != "0123abcd" || !bytes.Equal(w.Body.Bytes(), jpeg) {
 		t.Fatalf("relay: %d %v", w.Code, w.Header())
+	}
+}
+
+func TestAWebPageNeverPassesAsTheOwner(t *testing.T) {
+	a := &app{whoisCache: map[string]whoisEntry{"100.1.1.1": {login: "owner@x.com", at: time.Now()}}}
+	a.pol.set("owner@x.com", nil)
+	gate := a.agentGate(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) }))
+	for _, c := range []struct {
+		host, header string
+		want         int
+	}{
+		{"100.1.1.9:57980", "", 200}, {"100.1.1.9", "", 200}, {"[fd7a:115c::9]:57980", "", 200}, {"[fd7a:115c::9]", "", 200},
+		{"100.1.1.9:57980", "Origin", 403}, {"100.1.1.9:57980", "Sec-Fetch-Site", 403}, {"100.1.1.9:57980", "sec-fetch-mode", 403},
+		{"pc.example.com:57980", "", 403}, {"localhost:57980", "", 403}, {"", "", 403},
+	} {
+		r := httptest.NewRequest("POST", "/action", nil)
+		r.RemoteAddr, r.Host = "100.1.1.1:5", c.host
+		if c.header != "" {
+			r.Header.Set(c.header, "null")
+		}
+		w := httptest.NewRecorder()
+		gate.ServeHTTP(w, r)
+		if w.Code != c.want {
+			t.Errorf("Host %q with %q: %d, want %d: a web page must not count as the owner, Solinear's own apps must get through", c.host, c.header, w.Code, c.want)
+		}
 	}
 }

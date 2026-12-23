@@ -459,10 +459,30 @@ func (a *app) lookup(ip string) (string, string) {
 	return res.UserProfile.LoginName, device
 }
 
-// agentGate lets only the owner and listed guests reach the agent (and anyone signed in try a pairing code); the
-// agent then decides by role.
+// fromWebPage: a page open in a browser can send requests here too, and they would count as its device's owner's. The browser
+// says so in Origin or Sec-Fetch-*; a page that poses as this host by a name has that name in Host. Solinear's own programs
+// send neither header and always ask an IP address.
+func fromWebPage(r *http.Request) bool {
+	for k := range r.Header {
+		if k == "Origin" || strings.HasPrefix(k, "Sec-Fetch-") {
+			return true
+		}
+	}
+	if _, err := netip.ParseAddrPort(r.Host); err == nil {
+		return false
+	}
+	_, err := netip.ParseAddr(strings.Trim(r.Host, "[]"))
+	return err != nil
+}
+
+// agentGate lets only the owner and listed guests reach the agent (and anyone signed in try a pairing code), and never a
+// web page; the agent then decides by role.
 func (a *app) agentGate(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if fromWebPage(r) {
+			writeJSON(w, 403, map[string]any{"error": "Refused: only Solinear's own apps may ask this computer, not a web page."})
+			return
+		}
 		if !a.pol.allowCall(a.loginOf(r.RemoteAddr), r.Method, r.URL.Path, time.Now()) {
 			writeJSON(w, 403, map[string]any{"error": "This device is signed in to a different account."})
 			return

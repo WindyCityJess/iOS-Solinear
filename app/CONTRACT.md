@@ -67,6 +67,8 @@ changed -> `{"status": true, "restarted": bool}`. `/info.screens[].id` is the Ap
 The owner check: the caller's Tailscale login must equal the host's own login (case-insensitive). The agent
 listens on `127.0.0.1:57980` only; the helper's tailnet proxy sets `X-Solinear-Login` and `X-Solinear-Secret`, and
 the login counts only when the secret matches this run's random one. The proxy also sets `X-Solinear-Device` (the caller's device name) and only lets the owner and listed guests through. Loopback alone is never trusted.
+Both first refuse (403) what a web page could have sent: a request with `Origin` or any `Sec-Fetch-*` header, or whose
+`Host` is not an IP address (with or without port). Every caller must ask the IP address.
 
 Older (Python) hosts: `/info` screens have no `id`. The app gives them `#<n>` (main screen first) and switches
 those live with Ctrl+Alt+Shift+F<n+1> once Moonlight's log shows the first video packet.
