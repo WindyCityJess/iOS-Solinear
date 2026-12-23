@@ -61,7 +61,12 @@ pub struct Receiver {
 
 impl Receiver {
     /// One chunk. Body: {id, path (relative), offset, data (base64), last: bool}. Ok: {saved?: final path}.
+    /// Written with the user's normal rights: where the folder leads is up to any program of theirs.
     pub fn put(&self, inbox: &Path, b: &Value) -> Result<Value, String> {
+        crate::admin::with_user_rights(|| self.write(inbox, b))
+    }
+
+    fn write(&self, inbox: &Path, b: &Value) -> Result<Value, String> {
         let id = b["id"].as_str().filter(|s| (8..=64).contains(&s.len()) && s.chars().all(|c| c.is_ascii_alphanumeric()))
             .ok_or("bad id")?;
         let rel = safe_rel(b["path"].as_str().unwrap_or("")).ok_or("bad file name")?;

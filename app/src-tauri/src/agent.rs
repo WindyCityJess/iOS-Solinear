@@ -115,8 +115,7 @@ pub const AGENT_OPS: [&str; 5] = ["start", "events", "reply", "permission", "can
 // refuses them, so only the owner's devices
 const SHARE: [&str; 6] = ["clip/get", "clip/set", "file/put", "file/list", "file/get", "open"];
 
-/// How much of a request's body is read: file chunks and clipboard text are bigger (still read before the
-/// caller is checked, so only on those paths).
+/// How much of a request's body is read: file chunks and clipboard text are bigger.
 pub fn body_cap(path: &str) -> usize {
     if path == "/file/put" || path == "/clip/set" { crate::files::MAX_UPLOAD_BODY } else { MAX_BODY }
 }
@@ -167,6 +166,11 @@ fn err(code: u16, msg: &str) -> (u16, Value) {
 }
 
 impl Agent {
+    /// Never a tagged device: they all have this one login, which is nobody's account.
+    fn is_owner(&self, login: &str) -> bool {
+        !self.owner.is_empty() && !login.eq_ignore_ascii_case("tagged-devices") && login.eq_ignore_ascii_case(&self.owner)
+    }
+
     fn approve(&self, op: &str, body: &Value) -> (u16, Value) {
         let s = |k: &str| body[k].as_str().unwrap_or("");
         let now = Instant::now();
@@ -186,7 +190,7 @@ impl Agent {
     /// `login`: the caller's tailnet login, None if unknown.
     /// `device`: the caller's device name, if known.
     pub fn handle(&self, method: &str, path: &str, peer: &str, login: Option<&str>, device: Option<&str>, body: &[u8]) -> (u16, Value) {
-        let owner = !self.owner.is_empty() && login.is_some_and(|l| l.eq_ignore_ascii_case(&self.owner));
+        let owner = login.is_some_and(|l| self.is_owner(l));
         if method == "GET" && path == "/info" {
             let mut v = self.hooks.info();
             // the wallpaper's id, so the owner's devices fetch the picture only when it changed ("": there is none).
@@ -416,6 +420,16 @@ impl Drop for Running {
     }
 }
 
+/// Solinear's own programs always ask an IP address and send none of a browser's headers. A web page open on a device of the
+/// owner can send requests here too: its browser says so in Origin or Sec-Fetch-*, or the Host is a name of the page's.
+fn from_our_programs(headers: &[tiny_http::Header]) -> bool {
+    let ip = |h: &tiny_http::Header| h.value.as_str().parse::<std::net::SocketAddr>().is_ok() || h.value.as_str().trim_matches(['[', ']']).parse::<std::net::IpAddr>().is_ok();
+    let named = |n: &str| headers.iter().filter(|h| h.field.as_str().as_str().to_ascii_lowercase().starts_with(n)).collect::<Vec<_>>();
+    let host = named("host");
+    // over plain http an image or a link carries neither header, but every browser calls itself Mozilla
+    !named("user-agent").iter().any(|h| h.value.as_str().starts_with("Mozilla/")) && named("origin").is_empty() && named("sec-fetch-").is_empty() && !host.is_empty() && host.into_iter().all(ip)
+}
+
 /// Bind `addr` ("ip:port"; port 0 picks a free one). Fails if the port is taken, so only one copy ever
 /// hosts (Windows doesn't let a second listener share the port).
 pub fn serve(addr: &str, agent: Arc<Agent>) -> std::io::Result<Running> {
@@ -426,9 +440,10 @@ pub fn serve(addr: &str, agent: Arc<Agent>) -> std::io::Result<Running> {
         for mut req in s.incoming_requests() {
             let agent = agent.clone();
             std::thread::spawn(move || {
-                let mut body = Vec::new();
-                let cap = body_cap(req.url()) as u64 + 1;
-                let _ = req.as_reader().take(cap).read_to_end(&mut body);
+                if !from_our_programs(req.headers()) {
+                    let _ = req.respond(tiny_http::Response::from_string(r#"{"error":"Refused: only Solinear's own apps may ask this computer, not a web page."}"#).with_status_code(403));
+                    return;
+                }
                 let peer = req.remote_addr().map(|a| a.ip().to_string()).unwrap_or_default();
                 let header = |n: &str| req.headers().iter().find(|h| h.field.as_str().as_str().eq_ignore_ascii_case(n)).map(|h| h.value.as_str().to_string());
                 let device = agent.secret.as_ref().filter(|s| header("X-Solinear-Secret").as_deref() == Some(s.as_str()))
@@ -439,6 +454,16 @@ pub fn serve(addr: &str, agent: Arc<Agent>) -> std::io::Result<Running> {
                         .then(|| header("X-Solinear-Login")).flatten().filter(|l| !l.is_empty()),
                     None => agent.whois.whois(&peer),
                 };
+                // a stranger's body is never taken in, but for the one call open to other accounts
+                let cap = match login.as_deref() {
+                    Some(l) if agent.is_owner(l) || agent.hooks.guest(l).is_some() => body_cap(req.url()),
+                    Some(_) if req.url() == "/pair-code" => MAX_BODY,
+                    _ => 0,
+                };
+                let mut body = Vec::new();
+                if cap > 0 {
+                    let _ = req.as_reader().take(cap as u64 + 1).read_to_end(&mut body);
+                }
                 let (code, v) = agent.handle(req.method().as_str(), req.url(), &peer, login.as_deref(), device.as_deref(), &body);
                 if let Some((jpeg, id)) = (code == 200 && req.method().as_str() == "GET" && req.url() == "/wallpaper").then(|| agent.hooks.wallpaper().flatten()).flatten() {
                     let h = |k: &str, v: &str| tiny_http::Header::from_bytes(k, v).unwrap();
@@ -724,6 +749,7 @@ mod tests {
         assert_eq!(t.log(), ["ai:run"]);
         assert_eq!(t.fake.bodies.lock().unwrap()[0]["command"], "dir");
         assert_eq!(t.post("/approve/answer", b).0, 404); // finished and collected: no replay
+        assert_eq!(t.post("/ai/act", json!({"actions": []})).0, 202, "a yes to a command must not open the screen and the mouse");
     }
 
     #[test]
@@ -906,6 +932,17 @@ mod tests {
     fn guest_of(t: &T, clipboard: bool, files: bool) {
         *t.fake.guest.lock().unwrap() = Some(Guest::from_json(&json!({"login": "friend@y.com", "perms": {"input": true, "clipboard": clipboard, "files": files}})).unwrap());
         t.who(Some("Friend@Y.com"));
+    }
+
+    /// Sends exactly these bytes; what came back within 5 s.
+    fn raw(t: &T, request: &str) -> String {
+        use std::io::Write;
+        let mut s = std::net::TcpStream::connect(("127.0.0.1", t.run.port)).unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        s.write_all(request.as_bytes()).unwrap();
+        let mut got = [0u8; 1024];
+        let n = s.read(&mut got).unwrap_or(0);
+        String::from_utf8_lossy(&got[..n]).into_owned()
     }
 
     /// Every path an owner can use, as (path, body).
@@ -1125,6 +1162,40 @@ mod tests {
     #[test]
     fn unknown_path_404() {
         assert_eq!(T::new().post("/nope", json!({})).0, 404);
+    }
+
+    #[test]
+    fn a_web_page_never_passes_as_the_owner() {
+        let t = T::new();
+        let here = format!("127.0.0.1:{}", t.run.port);
+        for (host, header, want) in [(here.as_str(), "", 200), ("127.0.0.1", "", 200), ("[::1]:57980", "", 200), ("[::1]", "", 200),
+                                     (here.as_str(), "Origin: null\r\n", 403), (here.as_str(), "sec-fetch-site: cross-site\r\n", 403), (here.as_str(), "User-Agent: Mozilla/5.0\r\n", 403), (here.as_str(), "User-Agent: Dalvik/2.1.0\r\n", 200), (here.as_str(), "Sec-Fetch-Mode: cors\r\n", 403),
+                                     ("pc.example.com:57980", "", 403), ("localhost", "", 403)] {
+            let got = raw(&t, &format!("POST /action HTTP/1.1\r\nHost: {host}\r\n{header}Connection: close\r\nContent-Length: 17\r\n\r\n{{\"action\":\"lock\"}}"));
+            assert!(got.starts_with(&format!("HTTP/1.1 {want} ")), "Host {host}, {header:?}: a web page must not count as the owner, Solinear's own apps must get through: {got}");
+        }
+        assert_eq!(t.log(), ["lock"; 5]);
+    }
+
+    #[test]
+    fn a_strangers_body_is_not_waited_for() {
+        let t = T::new();
+        let ask = |path: &str| raw(&t, &format!("POST {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 5000\r\n\r\n")); // and the body never comes
+        for who in [None, Some("stranger@gmail.com")] {
+            t.who(who);
+            let got = ask("/file/put");
+            assert!(got.starts_with("HTTP/1.1 403 "), "{who:?} must be refused before anything of the body is read: {got:?}");
+        }
+        t.who(Some("owner@gmail.com"));
+        assert_eq!(ask("/file/put"), "", "the owner's body is read first");
+    }
+
+    #[test]
+    fn a_tagged_device_is_never_the_owner() {
+        let t = T::new();
+        let agent = Agent { owner: "tagged-devices".into(), whois: t.fake.clone(), hooks: t.fake.clone(), secret: None, approvals: Default::default() };
+        let got = agent.handle("POST", "/action", "100.1.1.1", Some("tagged-devices"), None, br#"{"action":"lock"}"#);
+        assert_eq!((got.0, t.log().len()), (403, 0), "every tagged device has this login, on a tagged host it must not count as the owner's");
     }
 
     #[test]

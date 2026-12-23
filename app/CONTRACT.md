@@ -14,7 +14,7 @@ app/
     src/store.rs      config.json in %APPDATA%\Solinear (Mac: ~/Library/Application Support/Solinear)
     src/quality.rs    port of quality.py (bitrate_kbps, fit, flags)
     src/keys.rs       KEYMAPS / keymap(client_os, host_is_mac)
-    src/apollo.rs     sunshine.conf text, --creds, state.json repair + uniqueid pin, start/restart, watchdog
+    src/apollo.rs     sunshine.conf text, login, state.json repair + uniqueid pin, start/restart, watchdog
     src/agent.rs      host agent HTTP: /info /pair /cancel /action /keys /screen (validation is pure + tested)
     src/moonlight.rs  pair/list/stream argv building and process control
     src/net.rs        talks to the network helper (see below); trait so it can be faked in tests
@@ -79,6 +79,8 @@ toggle next to the screen picker when `hosts[].single_display` is a boolean (the
 The owner check: the caller's Tailscale login must equal the host's own login (case-insensitive). The agent
 listens on `127.0.0.1:57980` only; the helper's tailnet proxy sets `X-Solinear-Login` and `X-Solinear-Secret`, and
 the login counts only when the secret matches this run's random one. The proxy also sets `X-Solinear-Device` (the caller's device name) and only lets the owner and listed guests through. Loopback alone is never trusted.
+Both first refuse (403) what a web page could have sent: a request with `Origin` or any `Sec-Fetch-*` header, or whose
+`Host` is not an IP address (with or without port). Every caller must ask the IP address.
 
 Older (Python) hosts: `/info` screens have no `id`. The app gives them `#<n>` (main screen first) and switches
 those live with Ctrl+Alt+Shift+F<n+1> once Moonlight's log shows the first video packet.
@@ -103,9 +105,9 @@ UI assumptions: `toolbar_reconnect.size` is `"WxH"` (e.g. `"1920x1080"`) or null
 Embeds Tailscale (tsnet): Solinear gets its own login and tailnet, no adapter, no admin rights, independent of
 any Tailscale the user runs. Go module, one file `main.go` (+ `main_test.go`); build: `go build -ldflags="-s -w" -o solinear-net.exe .`
 
-Flags: `--state <dir>` (required, tsnet state), `--token <secret>` (required), `--hostname <name>`,
+Flags: `--state <dir>` (required, tsnet state), `--hostname <name>`,
 `--control 127.0.0.1:<port>` (local API; `:0` picks one and logs it to stderr), `--login-server <url>` (Headscale),
-`--port 41643` (tsnet UDP port). Logs to stderr. Exits when stdin closes (spawn it with a piped stdin and drop the pipe on exit).
+`--port 41643` (tsnet UDP port). The token comes in `SOLINEAR_NET_TOKEN` (required). Logs to stderr. Exits when stdin closes (spawn it with a piped stdin and drop the pipe on exit).
 
 Service mode, `--service <dir>` (Windows, `docs/plan-always-reachable.md`): state in `<dir>\state`, control port and
 a fresh token in `<dir>\attach\attach.json` (`{control, token}`), hosting remembered across restarts. Two extra
@@ -180,7 +182,8 @@ move waits until that move's last part is applied. The helper keeps 8 idle conne
 Every host agent also answers its owner's other devices on `POST /clip/get` (`{text}`), `/clip/set` (`{text}`) and
 `/file/put` (one chunk of a file: `{id, path, offset, data (base64, at most 512 KB), last}`; the last chunk of a
 batch adds `from` and `batch_done`). `/info` says `"share": 1`. Files land in the receiver's Settings → Files
-folder, under the sender's relative path, never outside it and never over an existing file (files.rs). While
+folder, under the sender's relative path, never outside it and never over an existing file (files.rs). A Solinear that runs as
+administrator writes them with the signed-in user's normal rights. While
 streaming, the client keeps both clipboards' text the same (commands.rs: clip_loop).
 
 Getting files from a host (owner only, never a guest; only if that computer's Settings → Files → "Let my other

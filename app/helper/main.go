@@ -16,11 +16,11 @@ func main() {
 	state := flag.String("state", "", "tsnet state dir")
 	hostname := flag.String("hostname", "solinear", "tailnet hostname")
 	control := flag.String("control", "127.0.0.1:0", "local control API address")
-	token := flag.String("token", "", "bearer token for the control API")
 	loginServer := flag.String("login-server", "", "alternative control server (Headscale)")
 	port := flag.Int("port", 41643, "tsnet UDP port")
 	service := flag.String("service", "", "run as a Windows service with its files in this folder")
 	flag.Parse()
+	token := os.Getenv("SOLINEAR_NET_TOKEN") // not a flag: other programs can read those
 	log.SetOutput(os.Stderr)
 	raisePriority()
 	if *service != "" {
@@ -29,10 +29,10 @@ func main() {
 		}
 		return
 	}
-	if *state == "" || *token == "" {
-		log.Fatal("--state and --token are required")
+	if *state == "" || token == "" {
+		log.Fatal("--state and SOLINEAR_NET_TOKEN are required")
 	}
-	n, err := node.Start(node.Options{State: *state, Hostname: *hostname, Control: *control, Token: *token,
+	n, err := node.Start(node.Options{State: *state, Hostname: *hostname, Control: *control, Token: token,
 		LoginServer: *loginServer, Port: *port, Logf: log.Printf})
 	if err != nil {
 		log.Fatal(err)
