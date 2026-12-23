@@ -168,7 +168,8 @@ move waits until that move's last part is applied. The helper keeps 8 idle conne
 Every host agent also answers its owner's other devices on `POST /clip/get` (`{text}`), `/clip/set` (`{text}`) and
 `/file/put` (one chunk of a file: `{id, path, offset, data (base64, at most 512 KB), last}`; the last chunk of a
 batch adds `from` and `batch_done`). `/info` says `"share": 1`. Files land in the receiver's Settings → Files
-folder, under the sender's relative path, never outside it and never over an existing file (files.rs). While
+folder, under the sender's relative path, never outside it and never over an existing file (files.rs). A Solinear that runs as
+administrator writes them with the signed-in user's normal rights. While
 streaming, the client keeps both clipboards' text the same (commands.rs: clip_loop).
 
 `POST /open` (`{url}`, owner only, never a guest) is the phone's "Send to my PC" for a link: an http(s) address,
