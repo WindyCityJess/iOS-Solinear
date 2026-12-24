@@ -50,7 +50,13 @@ target.build_configurations.each do |config|
   s = config.build_settings
   s['PRODUCT_BUNDLE_IDENTIFIER'] = 'com.solinear.client'
   s['DEVELOPMENT_TEAM'] = ''
-  s['HEADER_SEARCH_PATHS'] = [*s['HEADER_SEARCH_PATHS'], '$(inherited)', '$(SRCROOT)/Solinear'].uniq
+  # Moonlight hardcodes /Applications/Xcode.app/.../XcodeDefault.xctoolchain/usr/include. With another Xcode
+  # in use (a second copy, a beta, a renamed app) that pulls in a second toolchain's headers and the build
+  # fails with "redefinition of module 'SwiftBridging'". Follow the Xcode that is building instead.
+  paths = [*s['HEADER_SEARCH_PATHS']].map do |path|
+    path.sub(%r{\A/Applications/Xcode\.app/Contents/Developer/Toolchains/XcodeDefault\.xctoolchain}, '$(TOOLCHAIN_DIR)')
+  end
+  s['HEADER_SEARCH_PATHS'] = [*paths, '$(inherited)', '$(SRCROOT)/Solinear'].uniq
   s['OTHER_LDFLAGS'] = [*s['OTHER_LDFLAGS'], '$(inherited)', '-lresolv'].uniq
   build = ENV['SOLINEAR_BUILD'].to_s
   s['CURRENT_PROJECT_VERSION'] = build unless build.empty?
