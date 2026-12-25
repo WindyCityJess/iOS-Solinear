@@ -25,9 +25,9 @@ Upstream Solinear on Windows, Mac and Android provides these features. The iOS c
   <img src="docs/images/toolbar.png" width="244" alt="The in-stream toolbar: screen 1/2, fullscreen, game mode, more">
 
 - **Mac and Windows, both ways.** Stream a Mac from a PC or a PC from a Mac. Keyboard shortcuts carry across, so on a Mac streaming a Windows PC, Cmd+C copies.
-- **Android client** with a ring mouse, its own keyboard bar, and a **game pad you can edit**: move and resize controls, add buttons for any key or mouse button, hold or toggle, an 8-way stick or a mouse stick, and look around in gaming mode. Pin a PC to your home screen or Quick Settings to connect, wake, lock or sleep it in one tap.
+- **iOS client** with a ring mouse, its own keyboard bar, and a **game pad you can edit**: move and resize controls, add buttons for any key or mouse button, hold or toggle, an 8-way stick or a mouse stick, and look around in gaming mode.
 - **Clipboard and file sending** between your devices.
-- **Invite a friend.** Let someone else stream your PC as a guest: **This PC → Guests → Invite a friend** copies one message with your Tailscale share link and the PC's 9-digit code. They paste it into **Devices → Connect with a code** (desktop or Android), accept the share, and you press Allow (or give them the password). You choose what guests may do and for how long.
+- **Invite a friend.** Let someone else stream your PC as a guest: **This PC → Guests → Invite a friend** copies one message with your Tailscale share link and the PC's 9-digit code. They paste it into **Devices → Connect with a code** (desktop or iOS), accept the share, and you press Allow (or give them the password). You choose what guests may do and for how long.
 - **Wake sleeping PCs from anywhere** with an optional [Solinear Waker](#solinear-waker-optional): a small ESP32 stick, or a service on a NAS you already leave on, that stays on your home network and sends Wake-on-LAN when you press **Wake**.
 - **AI control (opt-in).** A built-in MCP server lets an AI agent such as Claude look at and operate your own machines. It's off by default and switched on per machine, with a separate switch for running commands.
 - **Looks after itself.** Updates install themselves (signed, and never mid-stream), **Check for updates** is in Settings, and a host whose streaming server stops restarts it on its own.
@@ -67,6 +67,8 @@ iOS is a client: it streams your PCs and Macs, it can't be streamed. It is upstr
   <img src="ios/screenshots/iphone-stream-gamepad.png" alt="iPhone streaming with the on-screen controller overlay and a latency badge" height="230">
   &nbsp;
   <img src="ios/screenshots/iphone-stream-mouse.png" alt="iPhone in-stream input settings: Cursor or Touch, and Show cursor" height="230">
+  &nbsp;
+  <img src="ios/screenshots/iphone-stream-menu.png" alt="iPhone in-stream menu: keyboard, screen, sound, files, power and more" height="230">
 </p>
 
 **On a real iPad** (iPad Pro 12.9-inch, iPadOS 27.4):
@@ -138,6 +140,26 @@ A small glass toolbar floats at the bottom center of the stream. It hides while 
 - **Gaming mode.** Drags only move the mouse, a quick tap clicks.
 - **Zoom.** Pinch to zoom from 1x to 4x; zoomed in, the picture follows the mouse.
 - A hardware mouse, trackpad, Apple Pencil or keyboard works as in Moonlight. An Apple keyboard maps the way the Mac client does (Cmd+C copies on a Windows host).
+
+### Web pages: a device's admin page inside the app
+
+Besides streaming a PC, Solinear can open the **web page of a tailnet device that has no screen to stream** — a NAS's admin panel, a router, a Pi — inside the app, in its own tab, tunneled over your tailnet. Tap **Web pages** under the device cards, pick the device, and give its address and port; for a Synology NAS's DSM desktop that is `https://<nas>:5001`. The device needs only Tailscale, not Solinear, and the pages you add stay on that iPhone or iPad.
+
+<p>
+  <img src="ios/screenshots/ipad-webpage-devices.png" alt="Web pages: picking which tailnet device has the page; the NAS's Solinear Waker (solinear-waker-windycityjess) is in the list" height="300">
+  &nbsp;
+  <img src="ios/screenshots/ipad-webpage-add.png" alt="Add a web page: the device address and port (5001 for a Synology NAS)" height="300">
+  &nbsp;
+  <img src="ios/screenshots/ipad-webpage-menu.png" alt="The Web pages menu with a saved NAS admin page" height="300">
+</p>
+
+The picker lists every device on your tailnet, including the always-on **Solinear Waker** on the NAS (`solinear-waker-windycityjess` above). That same NAS both serves its DSM page here and runs the software [Solinear Waker](#solinear-waker-optional) that wakes your sleeping PCs.
+
+**Connect with a code** joins a friend's shared PC with its 9-digit code and password, or a pasted invite:
+
+<p>
+  <img src="ios/screenshots/ipad-connect-code.png" alt="Connect with a code: type the 9-digit code and password, or paste an invite" height="300">
+</p>
 
 The details, file by file, are in [`ios/README.md`](ios/README.md).
 
@@ -227,7 +249,7 @@ Download `Solinear-unsigned.ipa` from the [Releases page](../../releases), then 
 A Solinear Waker joins your tailnet and sends Wake-on-LAN to sleeping PCs on its home network, so **Wake** works from anywhere. Two kinds:
 
 - **Hardware:** an always-on [ESP32-S3](waker/) (built and tested on a LilyGO T-Dongle-S3). Its screen shows each step — who asked, which PC, packets sent. See [`waker/`](waker/) to build and flash it.
-- **Software, on a NAS:** if you already run an always-on Synology NAS with Tailscale, [`waker/synology/`](waker/synology/) installs the same waker there as a small `systemd` service — no extra hardware. See its [README](waker/synology/README.md).
+- **Software, on a NAS:** if you already run an always-on Synology NAS with Tailscale, [`waker/synology/`](waker/synology/) installs the same waker there as a small `systemd` service — no extra hardware. It then joins your tailnet as `solinear-waker-…`, ready for **Wake**. See its [README](waker/synology/README.md).
 
 The PC to wake needs a wired network connection, Wake-on-LAN switched on in its BIOS and network-card settings, and Fast Startup turned off if you want to wake it from shutdown.
 
