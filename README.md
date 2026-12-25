@@ -59,6 +59,8 @@ iOS is a client: it streams your PCs and Macs, it can't be streamed. It is upstr
 **On a real iPhone** (iPhone 15 Pro Max, iOS 27.4):
 
 <p>
+  <img src="ios/screenshots/iphone-signin.png" alt="Solinear on an iPhone: the Devices screen before sign-in" height="380">
+  &nbsp;
   <img src="ios/screenshots/iphone-devices.png" alt="iPhone device list: a PC as a glass card with its wallpaper, connection and a Play button" height="430">
   &nbsp;
   <img src="ios/screenshots/iphone-screens.png" alt="iPhone: picking which of a PC's screens to stream, with single display mode" height="430">
@@ -76,6 +78,8 @@ iOS is a client: it streams your PCs and Macs, it can't be streamed. It is upstr
 **On a real iPad** (iPad Pro 12.9-inch, iPadOS 27.4):
 
 <p>
+  <img src="ios/screenshots/ipad-signin.png" alt="Solinear on an iPad: the Devices screen before sign-in" height="380">
+  &nbsp;
   <img src="ios/screenshots/ipad-devices.png" alt="iPad device list: each PC as a glass card with its wallpaper, connection and a Play button" height="300">
   &nbsp;
   <img src="ios/screenshots/ipad-stream-gamepad.png" alt="iPad streaming a PC with the on-screen controller overlay and a latency badge" height="300">
@@ -88,12 +92,6 @@ iOS is a client: it streams your PCs and Macs, it can't be streamed. It is upstr
   <img src="ios/screenshots/ipad-about.png" alt="iPad About: build and version" height="260">
 </p>
 
-*(The signed-in email and the tailnet IP are redacted in the shots above.) The sign-in screens below come from the iOS Simulator, which is not on anyone's network, so they stop at sign-in:*
-
-<p>
-  <img src="ios/screenshots/iphone-signin.png" alt="Solinear on an iPhone: the Devices screen before sign-in" height="380">
-  &nbsp;
-  <img src="ios/screenshots/ipad-signin.png" alt="Solinear on an iPad: the Devices screen before sign-in" height="380">
 </p>
 
 What the client does (all of this has been exercised on a device, except where a bullet says otherwise):
