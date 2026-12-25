@@ -94,8 +94,6 @@ iOS is a client: it streams your PCs and Macs, it can't be streamed. It is upstr
   <img src="ios/screenshots/ipad-about.png" alt="iPad About: build and version" height="260">
 </p>
 
-</p>
-
 What the client does (the core is all exercised on a device; the extras noted after the list have had less on-device testing):
 
 - **Sign in and device list.** A card for each of your online computers, with its wallpaper, how it is connected, and Play.
