@@ -175,7 +175,7 @@ fn parse_size(s: &str) -> Option<(u32, u32)> {
 fn standby_info(mut v: Value) -> Value {
     if let Some(m) = v.as_object_mut() {
         // absent, as on an older host: clients already hide what isn't announced
-        m.retain(|k, _| !["ai_control", "share", "input", "sleep", "update", "approve", "agents"].contains(&k.as_str()));
+        m.retain(|k, _| !["ai_control", "share", "files_get", "input", "sleep", "update", "approve", "agents", "single_display"].contains(&k.as_str()));
     }
     v
 }
@@ -205,8 +205,16 @@ impl HostHooks {
 impl Hooks for HostHooks {
     fn info(&self) -> Value {
         let mut v = json!({"name": self.name, "solinear": 1, "os": if MAC { "mac" } else { "windows" }, "screens": screens::list(),
-               "ai_control": self.ai_allowed().0, "share": 1, "input": 1, "macs": apollo::macs(), "sleep": 1, "session": 1,
+               "ai_control": self.ai_allowed().0, "share": 1, "files_get": self.app.cfg_bool("files_get", false), "input": 1, "macs": apollo::macs(), "sleep": 1, "session": 1,
                "build": crate::updater::current(), "update": 1, "approve": self.app.approvals.ask() as u8});
+        if !MAC {
+            // Windows hosts: single display mode can be switched (POST /display), and which screen streams now
+            let cfg = self.app.cfg.lock().unwrap();
+            v["single_display"] = apollo::single_display(&cfg).into();
+            if let Some(out) = cfg.get("output_name").and_then(Value::as_str).filter(|o| !o.is_empty()) {
+                v["screen"] = out.into();
+            }
+        }
         let up = crate::diag::stream_up();
         v["stream"] = (up as u8).into();
         if self.app.is_host() {
@@ -355,6 +363,9 @@ impl Hooks for HostHooks {
     fn screen(&self, id: &str) -> bool {
         self.reconfigure(|c| apollo::set_screen(&apollo::home(), c, id, MAC))
     }
+    fn single_display(&self, on: bool) -> bool {
+        self.reconfigure(|c| apollo::set_single_display(&apollo::home(), c, on, MAC))
+    }
     fn activity(&self, since: u64, limit: usize) -> (u16, Value) {
         (200, crate::activity::recent(since, limit))
     }
@@ -392,6 +403,23 @@ impl Hooks for HostHooks {
                 }
                 None => (400, json!({"error": "bad link"})),
             },
+            "file/list" | "file/get" => {
+                if !self.app.cfg_bool("files_get", false) {
+                    return (403, json!({"error": "Getting files is off on this computer. Turn it on in Solinear's settings there (Files)."}));
+                }
+                let got = if op == "file/list" { files::list(body) } else { files::get(body) };
+                match got {
+                    Ok(v) => {
+                        // one line per file, when its first piece goes out; the name only
+                        if op == "file/get" && body["offset"].as_u64().unwrap_or(0) == 0 {
+                            let name = std::path::Path::new(body["path"].as_str().unwrap_or("")).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                            crate::activity::log("file", "another device", &format!("took {name}"));
+                        }
+                        (200, v)
+                    }
+                    Err(e) => (400, json!({"error": e})),
+                }
+            }
             _ => {
                 let inbox = files::inbox(&self.app.cfg.lock().unwrap());
                 match self.app.receiver.put(&inbox, body) {
@@ -419,7 +447,7 @@ impl Hooks for HostHooks {
         crate::input::handle(crate::input::global(), body)
     }
     fn asked(&self, summary: &str) {
-        self.app.toast(&format!("An AI agent asks to: {summary}. Allow or deny it on your phone or in Solinear's settings."));
+        self.app.toast(&format!("An AI agent asks to: {}. Allow or deny it on your phone or in Solinear's settings.", crate::approve::cap(summary, 200)));
     }
     fn ai(&self, op: &str, body: &Value) -> (u16, Value) {
         if !["screenshot", "zoom", "ui/tree", "ui/find", "job/poll"].contains(&op) {
@@ -971,7 +999,7 @@ impl App {
                     (_, v) => Err(v["error"].as_str().unwrap_or("failed").to_string()),
                 },
                 Ok(Some((id, summary))) => {
-                    self.toast(&format!("An AI agent asks to: {summary}. Allow or deny it on your phone or in Solinear's settings."));
+                    self.toast(&format!("An AI agent asks to: {}. Allow or deny it on your phone or in Solinear's settings.", crate::approve::cap(&summary, 200)));
                     Ok(json!({"pending": id}))
                 }
                 Err(()) => Err("Waiting for approval: no clicks or typing until it is answered (or too many requests are waiting).".into()),
@@ -1362,6 +1390,8 @@ impl App {
                   "agents": crate::acp::detect().iter().map(|a| a.label).collect::<Vec<_>>(),
                   "privacy_blackout": b("privacy_blackout", false), "privacy_lock": b("privacy_lock", false),
                   "notify_connect": b("notify_connect", true), "language": s("language", ""), "theme": s("theme", ""), "open_links": b("open_links", false),
+                  "files_get": b("files_get", false),
+                  "single_display": apollo::single_display(&c), "single_display_ok": !MAC,
                   "beta_updates": b("beta_updates", false),
                   "inbox": files::inbox(&c).to_string_lossy()}))
     }
@@ -1393,6 +1423,35 @@ impl App {
         self.save_cfg(|c| {
             c.insert("open_links".into(), enabled.into());
         });
+        self.settings()
+    }
+
+    /// "Let my other devices get files from this computer" (off unless turned on): the agent's /file/list and /file/get.
+    pub fn set_files_get(self: &Arc<Self>, enabled: bool) -> R {
+        self.save_cfg(|c| {
+            c.insert("files_get".into(), enabled.into());
+        });
+        self.settings()
+    }
+
+    /// "Single display mode" on this computer (Windows): while a stream runs, only the streamed screen stays on.
+    /// The same setting as the agent's `POST /display`. The streaming server restarts to read it, which would drop
+    /// a running stream, so it is refused while someone is connected.
+    pub fn set_single_display(self: &Arc<Self>, enabled: bool) -> R {
+        if MAC {
+            return Err("Single display mode is for Windows computers.".into());
+        }
+        if self.presence.streaming().is_some() {
+            return Err("Someone is streaming this computer right now. Change it when the stream has ended.".into());
+        }
+        let mut cfg = self.cfg.lock().unwrap().clone();
+        if apollo::set_single_display(&apollo::home(), &mut cfg, enabled, MAC).map_err(|e| e.to_string())? {
+            let _ = store::save(&cfg);
+            *self.cfg.lock().unwrap() = cfg;
+            if self.is_host() {
+                let _ = self.server.restart();
+            }
+        }
         self.settings()
     }
 
@@ -1445,6 +1504,61 @@ impl App {
             app.emit("transfer", json!({"ip": ip, "done": 0, "total": 0}));
         });
         Ok(json!({"ok": true, "files": count}))
+    }
+
+    /// What is in a folder on the computer at `ip` (its /file/list): `path` "" is its home folder.
+    pub fn remote_list(self: &Arc<Self>, ip: String, path: String) -> R {
+        match self.net.agent("POST", &ip, "/file/list", Some(json!({"path": path})), Duration::from_secs(30))? {
+            (200, v) => Ok(v),
+            (404, _) => Err("That computer's Solinear is too old to hand out files: update it.".into()),
+            (_, v) => Err(v["error"].as_str().unwrap_or("refused").to_string()),
+        }
+    }
+
+    /// Get the picked files and folders (`items`: [{path, name, dir, size}], from remote_list) from the computer at
+    /// `ip` into this one's Received files folder (in the background; toasts say how it went).
+    pub fn get_files(self: &Arc<Self>, ip: String, name: String, items: Vec<Value>) -> R {
+        let picks: Vec<files::Pick> = items.iter().filter_map(|i| Some(files::Pick {
+            path: i["path"].as_str().filter(|p| !p.is_empty())?.to_string(), name: i["name"].as_str().filter(|n| !n.is_empty())?.to_string(),
+            dir: i["dir"] == true, size: i["size"].as_u64().unwrap_or(0) })).collect();
+        if picks.is_empty() {
+            return Err("Nothing picked.".into());
+        }
+        let (app, count) = (self.clone(), picks.len());
+        std::thread::spawn(move || {
+            let what = if picks.len() == 1 { picks[0].name.clone() } else { format!("{} things", picks.len()) };
+            app.toast(&format!("Getting {what} from {name}…"));
+            let inbox = files::inbox(&app.cfg.lock().unwrap());
+            let call = |op: &str, b: Value| match app.net.agent("POST", &ip, op, Some(b), Duration::from_secs(60))? {
+                (200, v) => Ok(v),
+                (404, _) => Err(format!("{name}'s Solinear is too old to hand out files: update it.")),
+                (_, v) => Err(v["error"].as_str().unwrap_or("refused").to_string()),
+            };
+            let last = Mutex::new(std::time::Instant::now());
+            let progress = |done: u64, total: u64| {
+                let mut t = last.lock().unwrap();
+                if t.elapsed() > Duration::from_millis(300) || done == total {
+                    *t = std::time::Instant::now();
+                    app.emit("transfer", json!({"ip": ip, "done": done, "total": total, "get": true}));
+                }
+            };
+            match files::fetch(&picks, &inbox, &call, &progress) {
+                Ok(n) => {
+                    let got = if n == 1 { "a file".to_string() } else { format!("{n} files") };
+                    app.toast(&format!("Got {got} from {name} → {}", inbox.display()));
+                    crate::activity::log("file", &name, &format!("got {got}"));
+                }
+                Err(e) => app.toast(&format!("Couldn't get from {name}: {e}")),
+            }
+            app.emit("transfer", json!({"ip": ip, "done": 0, "total": 0, "get": true}));
+        });
+        Ok(json!({"ok": true, "items": count}))
+    }
+
+    /// The OS picker for the send dialog: what was picked, `{items: [{path, name, dir, size, files}]}` (empty if
+    /// cancelled). Nothing is sent; the dialog calls send_files with the paths.
+    pub fn pick_paths(self: &Arc<Self>, folder: bool) -> R {
+        Ok(json!({"items": files::describe(&files::pick(folder))}))
     }
 
     /// The picker, then send_files. `folder`: pick one folder instead of files.
@@ -1994,6 +2108,19 @@ impl App {
         Ok(v)
     }
 
+    /// Single display mode on an owned Windows PC (its `POST /display`): its other screens go dark while a stream
+    /// runs and come back when it ends. That PC's streaming server restarts when the setting changes.
+    pub fn host_single_display(self: &Arc<Self>, ip: String, on: bool) -> R {
+        if self.net.peers().ok().and_then(|ps| ps.into_iter().find(|p| p.ip == ip)).is_some_and(|p| p.shared) {
+            return Err("Not available on a PC shared with you.".into());
+        }
+        let (code, v) = moonlight::agent_post(&*self.net, &ip, "/display", json!({"single": on}))?;
+        if code != 200 {
+            return Err(v["error"].as_str().unwrap_or("The host refused.").into());
+        }
+        Ok(v)
+    }
+
     /// "Do it for me": one /agent/<op> call to an owned PC's agent (start, events, reply, permission, cancel).
     /// Permission questions come back as events to whoever polls them, so the desktop gets them like the phone does.
     pub fn agent_call(self: &Arc<Self>, ip: String, op: String, body: Value) -> R {
@@ -2130,6 +2257,7 @@ commands! {
     hosts();
     wake(ip: String);
     host_action(ip: String, name: String);
+    host_single_display(ip: String, on: bool);
     agent_call(ip: String, op: String, body: Value);
     settings();
     save_settings(quality: String, display_mode: String, reverse_scroll: bool, match_keys: bool,
@@ -2155,6 +2283,8 @@ commands! {
     set_agent_mode(enabled: bool);
     choose_inbox();
     set_open_links(enabled: bool);
+    set_files_get(enabled: bool);
+    set_single_display(enabled: bool);
     set_beta_updates(enabled: bool);
     set_language(lang: String);
     set_theme(theme: String);
@@ -2175,6 +2305,9 @@ commands! {
     pair_connect(code: String, password: String, skip: Vec<String>);
     send_files(ip: String, name: String, paths: Vec<String>);
     pick_and_send(ip: String, name: String, folder: bool);
+    pick_paths(folder: bool);
+    remote_list(ip: String, path: String);
+    get_files(ip: String, name: String, items: Vec<Value>);
 }
 
 /// How long an offline peer is left alone after `fails` unanswered probes in a row: none for the first, then 30 s,

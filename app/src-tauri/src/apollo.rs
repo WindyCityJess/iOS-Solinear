@@ -100,6 +100,10 @@ pub fn conf_text(home: &Path, cfg: &Cfg, mac: bool) -> String {
         // Windows display-device options (match the client's resolution/refresh)
         lines.push("dd_resolution_option = auto".into());
         lines.push("dd_refresh_rate_option = auto".into());
+        if single_display(cfg) {
+            // the server turns this PC's other monitors off when a stream starts and puts them back when it ends
+            lines.push("dd_configuration_option = ensure_only_display".into());
+        }
         lines.push("system_tray = false".into()); // our patched Apollo: Solinear's tray icon is the only one
     } else {
         // a Mac's HEVC encoder (VideoToolbox) skips the keyframes a client asks for: the picture breaks into black
@@ -153,6 +157,21 @@ pub fn set_screen(home: &Path, cfg: &mut Cfg, id: &str, mac: bool) -> io::Result
     Ok(true)
 }
 
+/// Whether streams run in single display mode (Windows hosts): only the streamed screen stays on.
+pub fn single_display(cfg: &Cfg) -> bool {
+    cfg.get("single_display").and_then(|v| v.as_bool()).unwrap_or(false)
+}
+
+/// Turn single display mode on or off. True if it changed (restart needed). The caller saves cfg.
+pub fn set_single_display(home: &Path, cfg: &mut Cfg, on: bool, mac: bool) -> io::Result<bool> {
+    if mac || single_display(cfg) == on {
+        return Ok(false); // shortcut: Windows only; a Mac host keeps all its screens
+    }
+    cfg.insert("single_display".into(), on.into());
+    write_conf(home, cfg, mac)?;
+    Ok(true)
+}
+
 /// Sunshine/Apollo only save their host ID after the first successful pairing, and make a new random one on
 /// every start until then. Each new ID leaves clients' Moonlight with a stale entry for the same address,
 /// which later breaks connecting. Write one fixed ID up front, and restore it if the state file is wiped.
@@ -194,6 +213,28 @@ pub fn pin_server_id(home: &Path, cfg: &mut Cfg) -> io::Result<()> {
     std::fs::write(path, serde_json::to_string_pretty(&data)?)
 }
 
+/// Puts `login` into the state file the way Apollo's `--creds` does, without a command line others could read.
+fn write_login(home: &Path, (user, pass): &(String, String)) -> io::Result<()> {
+    let path = home.join("state.json");
+    let mut v: Value = serde_json::from_slice(&std::fs::read(&path)?)?;
+    let salt = v["salt"].as_str().filter(|s| !s.is_empty()).map_or_else(|| random_text(16), String::from);
+    v["password"] = pass_hash(pass, &salt).into();
+    v["username"] = user.as_str().into();
+    v["salt"] = salt.into();
+    std::fs::write(&path, serde_json::to_string_pretty(&v)?)
+}
+
+/// Apollo's: SHA-256 of password + salt, as hex with the last byte first.
+fn pass_hash(pass: &str, salt: &str) -> String {
+    use sha2::Digest;
+    sha2::Sha256::digest(format!("{pass}{salt}")).iter().rev().map(|b| format!("{b:02X}")).collect()
+}
+
+fn random_text(n: usize) -> String {
+    use rand::{distributions::Alphanumeric, Rng};
+    rand::thread_rng().sample_iter(Alphanumeric).take(n).map(char::from).collect()
+}
+
 /// First-time host setup. Idempotent. Re-applied on every start: if the server's state file is reset or
 /// corrupted, its login goes with it.
 pub fn setup(cfg: &mut Cfg) -> io::Result<()> {
@@ -213,19 +254,12 @@ pub fn setup(cfg: &mut Cfg) -> io::Result<()> {
         std::fs::write(&apps, json!({"env": {}, "apps": [{"name": "Desktop", "image-path": "desktop.png"}]}).to_string())?;
     }
     if !cfg.contains_key("apollo_user") {
-        use rand::{distributions::Alphanumeric, Rng};
         cfg.insert("apollo_user".into(), "solinear".into());
-        let pass: String = rand::thread_rng().sample_iter(Alphanumeric).take(32).map(char::from).collect();
-        cfg.insert("apollo_pass".into(), pass.into());
+        cfg.insert("apollo_pass".into(), random_text(32).into());
     }
-    let conf = home.join("sunshine.conf");
-    let mut cmd = server_cmd(&[&conf])?;
-    cmd.args(["--creds", str_of(cfg, "apollo_user"), str_of(cfg, "apollo_pass")]);
-    let out = store::quiet(&mut cmd).output()?;
-    if !out.status.success() {
-        return Err(io::Error::other("streaming server refused its login setup"));
-    }
+    server_cmd(&[])?; // not installed: an error here, before hosting is saved as on
     pin_server_id(&home, cfg)?;
+    write_login(&home, &(str_of(cfg, "apollo_user").into(), str_of(cfg, "apollo_pass").into()))?;
     cfg.insert("host".into(), true.into());
     store::save(cfg)
 }
@@ -254,10 +288,20 @@ pub fn sc(args: &[&str]) -> String {
 }
 
 pub fn service_state(name: &str) -> String {
-    // "STATE : 4 RUNNING": the number is the same in every Windows language
-    let q = sc(&["query", name]);
-    q.lines().find(|l| l.contains("STATE") && l.contains(':'))
-        .and_then(|l| l.split(':').nth(1)).and_then(|v| v.split_whitespace().next()).unwrap_or("").to_string()
+    parse_state(&sc(&["query", name]))
+}
+
+/// The state number from `sc query` output ("STATE : 4 RUNNING"), or "" when there is no service. The label
+/// ("STATE") may be translated (issue #2), so the line is found by its number and fixed state name instead.
+fn parse_state(q: &str) -> String {
+    const NAMES: [&str; 7] = ["STOPPED", "START_PENDING", "STOP_PENDING", "RUNNING", "CONTINUE_PENDING", "PAUSE_PENDING", "PAUSED"];
+    q.lines().filter_map(|l| l.split_once(':')).find_map(|(_, v)| {
+        let mut w = v.split_whitespace();
+        match (w.next(), w.next()) {
+            (Some(n), Some(s)) if n.bytes().all(|b| b.is_ascii_digit()) && NAMES.contains(&s) => Some(n.to_string()),
+            _ => None,
+        }
+    }).unwrap_or_default()
 }
 
 /// For diagnostics: the Windows service's state number (4 = running), or why there is none.
@@ -275,12 +319,16 @@ fn service_install() -> io::Result<()> {
     // "always reachable" (always.rs) needs it at boot, before anyone signs in
     let start = if crate::always::installed() { "auto" } else { "demand" };
     // create, or point an existing one at this install (a reinstall elsewhere, a new config path)
-    if service_state(SERVICE).is_empty() {
-        sc(&["create", SERVICE, "binPath=", &bin, "start=", start, "DisplayName=", "Solinear streaming server"]);
+    let out = if service_state(SERVICE).is_empty() {
+        sc(&["create", SERVICE, "binPath=", &bin, "start=", start, "DisplayName=", "Solinear streaming server"])
     } else {
-        sc(&["config", SERVICE, "binPath=", &bin, "start=", start]);
-    }
-    if service_state(SERVICE).is_empty() { Err(io::Error::other("couldn't register the streaming service")) } else { Ok(()) }
+        sc(&["config", SERVICE, "binPath=", &bin, "start=", start])
+    };
+    if !service_state(SERVICE).is_empty() { return Ok(()); }
+    // sc's own words ("[SC] CreateService FAILED 5: ...") say why
+    let why = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    let why = if why.is_empty() { "sc.exe said nothing".to_string() } else { why.chars().take(200).collect() };
+    Err(io::Error::other(format!("couldn't register the streaming service ({why})")))
 }
 
 fn service_stop() {
@@ -643,6 +691,20 @@ mod tests {
     }
 
     #[test]
+    fn service_state_is_read_whatever_the_label_language() {
+        let en = "SERVICE_NAME: SolinearStream\r\n        TYPE               : 10  WIN32_OWN_PROCESS\r\n        STATE              : 4  RUNNING\r\n                                (STOPPABLE, NOT_PAUSABLE, IGNORES_SHUTDOWN)\r\n        WIN32_EXIT_CODE    : 0  (0x0)\r\n";
+        assert_eq!(parse_state(en), "4");
+        let de = "SERVICE_NAME: SolinearStream\n        TYP                : 10  WIN32_OWN_PROCESS\n        STATUS             : 1  STOPPED\n        WIN32_EXITCODE     : 1077  (0x435)\n";
+        assert_eq!(parse_state(de), "1");
+        let pt = "NOME_DO_SERVIÇO: SolinearStream\n        TIPO               : 10  WIN32_OWN_PROCESS\n        ESTADO             : 1  STOPPED\n        CÓDIGO_DE_SAÍDA_DO_WIN32    : 1077  (0x435)\n        AGUARDAR_DICA      : 0x0\n";
+        assert_eq!(parse_state(pt), "1");
+        assert_eq!(parse_state("[SC] EnumQueryServicesStatus:OpenService FAILED 1060:\n\nThe specified service does not exist as an installed service.\n"), "");
+        assert_eq!(parse_state(""), "");
+        // a numbered line that isn't the state ("(0x0)", one word) is skipped; a pending state still counts
+        assert_eq!(parse_state("        WIN32_EXIT_CODE    : 0  (0x0)\n        CHECKPOINT         : 0x0\n        ÉTAT               : 2  START_PENDING\n"), "2");
+    }
+
+    #[test]
     fn owner_devices_get_everything_and_guests_only_their_picks() {
         use crate::guests::{Guest, Perms};
         let g = |login: &str, input: bool, exp: Option<u64>| Guest { login: login.into(), name: login.into(), perms: Perms { input, clipboard: false, files: false }, expires: exp, ask: true };
@@ -657,6 +719,21 @@ mod tests {
         let c = json!({"name": "guest:a@y.com / Pixel", "uuid": "u", "perm": 0x0700_0000u64});
         assert!(perm_body(&c, want_perm("guest:a@y.com / Pixel", &list, 0).unwrap()).is_none());
         assert_eq!(perm_body(&json!({"uuid": "u", "perm": 1}), 0x0700_0000).unwrap()["perm"], 0x0700_0000u64);
+    }
+
+    #[test]
+    fn the_login_is_put_in_the_state_file_as_a_hash() {
+        let h = std::env::temp_dir().join(format!("solinear-login-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&h).unwrap();
+        let state = || serde_json::from_slice::<Value>(&std::fs::read(h.join("state.json")).unwrap()).unwrap();
+        std::fs::write(h.join("state.json"), r#"{"salt":"c","password":"old","root":{"uniqueid":"A","named_devices":[{"perm":7}]}}"#).unwrap();
+        write_login(&h, &("solinear".into(), "ab".into())).unwrap();
+        // SHA-256 of "abc", last byte first: what the server compares with
+        assert_eq!(state(), json!({"username": "solinear", "salt": "c", "password": "AD1500F261FF10B49C7A1796A36103B02322AE5DDE404141EACF018FBF1678BA",
+                                   "root": {"uniqueid": "A", "named_devices": [{"perm": 7}]}}), "the server would refuse our login, or lose its paired devices");
+        std::fs::write(h.join("state.json"), "{}").unwrap();
+        write_login(&h, &("solinear".into(), "ab".into())).unwrap();
+        assert_eq!(state()["salt"].as_str().map(str::len), Some(16), "a new state file gets a salt of its own");
     }
 
     #[test]
@@ -730,6 +807,15 @@ mod tests {
         let c = std::fs::read_to_string(h.join("sunshine.conf")).unwrap();
         assert!(c.contains(r"output_name = \\.\DISPLAY2") && c.contains("keybindings"));
         assert!(!conf_text(&h, &Cfg::new(), false).contains("output_name"));
+        // single display mode: one line, kept with the screen choice, gone again when switched off; never on a Mac
+        assert!(!c.contains("dd_configuration_option"));
+        assert!(set_single_display(&h, &mut cfg, true, false).unwrap());
+        assert!(!set_single_display(&h, &mut cfg, true, false).unwrap());
+        let c = std::fs::read_to_string(h.join("sunshine.conf")).unwrap();
+        assert!(c.contains("dd_configuration_option = ensure_only_display") && c.contains(r"output_name = \\.\DISPLAY2"));
+        assert!(set_single_display(&h, &mut cfg, false, false).unwrap());
+        assert!(!std::fs::read_to_string(h.join("sunshine.conf")).unwrap().contains("dd_configuration_option"));
+        assert!(!set_single_display(&h, &mut Cfg::new(), true, true).unwrap());
         assert!(conf_text(&h, &Cfg::new(), true).contains("hevc_mode = 1")); // Mac hosts: H.264 only
         assert!(conf_text(&h, &Cfg::new(), true).contains(r#"global_prep_cmd = [{"do":"/bin/sh \""#)); // display awake, hot corners back
         assert!(!conf_text(&h, &Cfg::new(), false).contains("global_prep_cmd"));

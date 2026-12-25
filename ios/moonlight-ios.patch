@@ -1,0 +1,416 @@
+diff --git a/Limelight/AppDelegate.m b/Limelight/AppDelegate.m
+index a0fbedb..42104ed 100644
+--- a/Limelight/AppDelegate.m
++++ b/Limelight/AppDelegate.m
+@@ -13,6 +13,10 @@
+ 
+ #include "Limelight.h"
+ 
++#if !TARGET_OS_TV
++#import "SolRoot.h"
++#endif
++
+ @implementation AppDelegate
+ 
+ @synthesize managedObjectContext = _managedObjectContext;
+@@ -380,7 +384,13 @@ static void liLogMessage(const char* format, ...)
+     UIStoryboard* storyboard = [UIStoryboard storyboardWithName:storyboardName bundle:nil];
+ 
+     self.window = [[UIWindow alloc] initWithWindowScene:(UIWindowScene*)scene];
++#if TARGET_OS_TV
+     self.window.rootViewController = [storyboard instantiateInitialViewController];
++#else
++    // Solinear: the device list is the first screen; Moonlight's own PC list stays reachable from it
++    (void)storyboard;
++    self.window.rootViewController = [SolRoot makeRootViewController];
++#endif
+ 
+     // Existing code reaches the window through the app delegate
+     appDelegate.window = self.window;
+diff --git a/Limelight/Input/Moonlight-Bridging-Header.h b/Limelight/Input/Moonlight-Bridging-Header.h
+index 1b2cb5d..f6aeec0 100644
+--- a/Limelight/Input/Moonlight-Bridging-Header.h
++++ b/Limelight/Input/Moonlight-Bridging-Header.h
+@@ -2,3 +2,8 @@
+ //  Use this file to import your target's public headers that you would like to expose to Swift.
+ //
+ 
++
++// Solinear's Swift screens use these
++#import <UIKit/UIKit.h>
++#import "SolNode.h"
++#import "SolStream.h"
+diff --git a/Limelight/Input/OnScreenControls.m b/Limelight/Input/OnScreenControls.m
+index 20d2591..88c4377 100644
+--- a/Limelight/Input/OnScreenControls.m
++++ b/Limelight/Input/OnScreenControls.m
+@@ -191,7 +191,8 @@ static float L3_Y;
+ // fold of iPhone Duo's inner display. Divisions are only active while partially folded.
+ - (NSArray<NSValue*>*) getDivisionFrames {
+     NSMutableArray<NSValue*>* frames = [[NSMutableArray alloc] init];
+-#if !TARGET_OS_TV
++    // left out when the SDK is older than iOS 27.1 (Xcode 26, the newest that runs on an Intel Mac)
++#if defined(__IPHONE_27_1) && !TARGET_OS_TV
+     if (@available(iOS 27.1, *)) {
+         for (UIViewReservedRegion* region in [_view reservedRegionsOfKind:[UIViewReservedRegionKind divisionRegionKind]]) {
+             if (!CGRectIsEmpty(region.frame)) {
+diff --git a/Limelight/Input/StreamView.m b/Limelight/Input/StreamView.m
+index 1efea67..3092f6d 100644
+--- a/Limelight/Input/StreamView.m
++++ b/Limelight/Input/StreamView.m
+@@ -7,6 +7,7 @@
+ //
+ 
+ #import "StreamView.h"
++#import "SolStream.h"
+ #include <Limelight.h>
+ #import <AVFoundation/AVFoundation.h>
+ #import <objc/runtime.h>
+@@ -81,7 +82,11 @@
+     
+     onScreenControls = [[OnScreenControls alloc] initWithView:self controllerSup:controllerSupport streamConfig:streamConfig];
+     OnScreenControlsLevel level = (OnScreenControlsLevel)[settings.onscreenControls integerValue];
+-    if (settings.absoluteTouchMode) {
++    if (SolStreamPending()) {
++        // Solinear's own controls take the fingers on this stream
++        [onScreenControls setLevel:OnScreenControlsLevelOff];
++    }
++    else if (settings.absoluteTouchMode) {
+         Log(LOG_I, @"On-screen controls disabled in absolute touch mode");
+         [onScreenControls setLevel:OnScreenControlsLevelOff];
+     }
+@@ -114,6 +119,8 @@
+     UIHoverGestureRecognizer *stylusHoverRecognizer = [[UIHoverGestureRecognizer alloc] initWithTarget:self action:@selector(sendStylusHoverEvent:)];
+     stylusHoverRecognizer.allowedTouchTypes = @[@(UITouchTypePencil)];
+     [self addGestureRecognizer:stylusHoverRecognizer];
++    // left out when the SDK is older than iOS 27.1 (Xcode 26, the newest that runs on an Intel Mac)
++#if defined(__IPHONE_27_1)
+     if (@available(iOS 27.1, *)) {
+         lastHingeStatus = UIHingeStatusUnknown;
+         __weak typeof(self) weakSelf = self;
+@@ -130,6 +137,7 @@
+         }];
+         [self addInteraction:hingeInteraction];
+     }
++#endif
+ #endif
+     
+     // This is critical to ensure keyboard events are delivered to this
+diff --git a/Limelight/Limelight-Info.plist b/Limelight/Limelight-Info.plist
+index d3b1463..bcfad8d 100644
+--- a/Limelight/Limelight-Info.plist
++++ b/Limelight/Limelight-Info.plist
+@@ -9,7 +9,7 @@
+ 	<key>CFBundleDevelopmentRegion</key>
+ 	<string>en</string>
+ 	<key>CFBundleDisplayName</key>
+-	<string>${PRODUCT_NAME}</string>
++	<string>Solinear</string>
+ 	<key>CFBundleExecutable</key>
+ 	<string>${EXECUTABLE_NAME}</string>
+ 	<key>CFBundleIdentifier</key>
+@@ -53,7 +53,11 @@
+ 		<string>_nvstream._tcp</string>
+ 	</array>
+ 	<key>NSLocalNetworkUsageDescription</key>
+-	<string>Moonlight uses the local network to connect to your gaming PC for streaming.</string>
++	<string>Solinear uses the local network to reach your computers directly when they are on the same network.</string>
++	<key>UIFileSharingEnabled</key>
++	<true/>
++	<key>LSSupportsOpeningDocumentsInPlace</key>
++	<true/>
+ 	<key>UIApplicationSupportsIndirectInputEvents</key>
+ 	<true/>
+ 	<key>UILaunchStoryboardName</key>
+@@ -89,11 +93,13 @@
+ 	<true/>
+ 	<key>UISupportedInterfaceOrientations</key>
+ 	<array>
++		<string>UIInterfaceOrientationPortrait</string>
+ 		<string>UIInterfaceOrientationLandscapeLeft</string>
+ 		<string>UIInterfaceOrientationLandscapeRight</string>
+ 	</array>
+ 	<key>UISupportedInterfaceOrientations~ipad</key>
+ 	<array>
++		<string>UIInterfaceOrientationPortrait</string>
+ 		<string>UIInterfaceOrientationLandscapeLeft</string>
+ 		<string>UIInterfaceOrientationLandscapeRight</string>
+ 	</array>
+diff --git a/Limelight/Stream/Connection.m b/Limelight/Stream/Connection.m
+index cad9938..82a7907 100644
+--- a/Limelight/Stream/Connection.m
++++ b/Limelight/Stream/Connection.m
+@@ -7,6 +7,7 @@
+ //
+ 
+ #import "Connection.h"
++#import "SolStream.h"
+ #import "Utils.h"
+ 
+ #import <VideoToolbox/VideoToolbox.h>
+@@ -264,8 +265,17 @@ int ArInit(int audioConfiguration, POPUS_MULTISTREAM_CONFIGURATION opusConfig, v
+     }
+     
+     // Disable lowering volume of other audio streams (SDL sets AVAudioSessionCategoryOptionDuckOthers by default)
+-    [[AVAudioSession sharedInstance] setCategory:AVAudioSessionCategoryPlayback withOptions:AVAudioSessionCategoryOptionMixWithOthers error:nil];
+-    
++    AVAudioSession* audioSession = [AVAudioSession sharedInstance];
++    [audioSession setCategory:AVAudioSessionCategoryPlayback withOptions:AVAudioSessionCategoryOptionMixWithOthers error:nil];
++
++    // Solinear: the Playback category above is what makes the app eligible for the UIBackgroundModes
++    // "audio" background mode (declared in Limelight-Info.plist by ios/build.sh). Keep the session active
++    // here and never deactivate it on resignActive/background, so host audio keeps flowing and iOS keeps
++    // the app (and therefore the stream) running after it is backgrounded, past the ~30 s plain-app
++    // suspend. iOS only extends background time while audio is actually being played, so a muted or
++    // silent stream can still be suspended.
++    [audioSession setActive:YES error:nil];
++
+     return 0;
+ }
+ 
+@@ -292,6 +302,11 @@ void ArCleanup(void)
+ void ArDecodeAndPlaySample(char* sampleData, int sampleLength)
+ {
+     int decodeLen;
++
++    // Solinear: the stream menu's Sound switch
++    if (SolStreamMuted()) {
++        return;
++    }
+     
+     // Don't queue if there's already more than 30 ms of audio data waiting
+     // in Moonlight's audio queue.
+diff --git a/Limelight/Stream/VideoDecoderRenderer.m b/Limelight/Stream/VideoDecoderRenderer.m
+index dacd4d8..a7bd5ad 100644
+--- a/Limelight/Stream/VideoDecoderRenderer.m
++++ b/Limelight/Stream/VideoDecoderRenderer.m
+@@ -99,6 +99,8 @@ extern int ff_isom_write_av1c(AVIOContext *pb, const uint8_t *buf, int size,
+ 
+ - (CADisplayLink*)createDisplayLink
+ {
++    // left out when the SDK is older than iOS 27 (Xcode 26, the newest that runs on an Intel Mac)
++#if defined(__IPHONE_27_0) || defined(__TVOS_27_0)
+     if (@available(iOS 27.0, tvOS 27.0, *)) {
+         // Prefer a display link from our window scene, which is retargeted if the scene
+         // moves to another display (like when an iPhone Duo is folded or unfolded)
+@@ -110,6 +112,7 @@ extern int ff_isom_write_av1c(AVIOContext *pb, const uint8_t *buf, int size,
+             }
+         }
+     }
++#endif
+     return [CADisplayLink displayLinkWithTarget:self selector:@selector(displayLinkCallback:)];
+ }
+ 
+diff --git a/Limelight/ViewControllers/SWRevealViewController.m b/Limelight/ViewControllers/SWRevealViewController.m
+index d2e16cc..1f100ed 100755
+--- a/Limelight/ViewControllers/SWRevealViewController.m
++++ b/Limelight/ViewControllers/SWRevealViewController.m
+@@ -1398,9 +1398,12 @@ const int FrontViewPositionNone = 0xff;
+     [self setNeedsUpdateOfHomeIndicatorAutoHidden];
+     [self setNeedsUpdateOfScreenEdgesDeferringSystemGestures];
+     [self setNeedsUpdateOfPrefersPointerLocked];
++    // left out when the SDK is older than iOS 27.1 (Xcode 26, the newest that runs on an Intel Mac)
++#if defined(__IPHONE_27_1)
+     if (@available(iOS 27.1, *)) {
+         [self setNeedsUpdateOfVerticalBarConfiguration];
+     }
++#endif
+ }
+ 
+ - (UIViewController*)childViewControllerForHomeIndicatorAutoHidden
+diff --git a/Limelight/ViewControllers/StreamFrameViewController.m b/Limelight/ViewControllers/StreamFrameViewController.m
+index ae3b970..1bdf426 100644
+--- a/Limelight/ViewControllers/StreamFrameViewController.m
++++ b/Limelight/ViewControllers/StreamFrameViewController.m
+@@ -7,6 +7,7 @@
+ //
+ 
+ #import "StreamFrameViewController.h"
++#import "SolStream.h"
+ #import "MainFrameViewController.h"
+ #import "VideoDecoderRenderer.h"
+ #import "StreamManager.h"
+@@ -37,11 +38,22 @@
+ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
+ #endif
+ 
++// Solinear: how long the stream is kept connected after the app is sent to the background (the user
++// switches to another app) before it is torn down. A quick app switch should come back to a live
++// stream instead of a full reconnect. iOS suspends a plain app after about 30 s in the background, so
++// the connection cannot outlive that without an audio/VoIP background mode; this window simply uses as
++// much background time as iOS grants. Override (seconds) in NSUserDefaults under "sol.bgGrace"; 0
++// restores Moonlight's "disconnect immediately" behavior.
++static const NSTimeInterval SOL_BACKGROUND_GRACE_SECONDS = 300;
++
+ @implementation StreamFrameViewController {
++    BOOL _solinear; // Solinear's stream controls are on this screen and own the picture's size and position
+     ControllerSupport *_controllerSupport;
+     StreamManager *_streamMan;
+     TemporarySettings *_settings;
+     NSTimer *_inactivityTimer;
++    NSTimer *_backgroundGraceTimer;             // Solinear: delays teardown while briefly backgrounded
++    UIBackgroundTaskIdentifier _backgroundTask; // Solinear: keeps the app running during that window
+     NSTimer *_statsUpdateTimer;
+     UITapGestureRecognizer *_menuTapGestureRecognizer;
+     UITapGestureRecognizer *_menuDoubleTapGestureRecognizer;
+@@ -169,7 +181,10 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
+                                    connectionCallbacks:self];
+     NSOperationQueue* opQueue = [[NSOperationQueue alloc] init];
+     [opQueue addOperation:_streamMan];
+-    
++
++    // Solinear: no background task is held until the app is actually backgrounded
++    _backgroundTask = UIBackgroundTaskInvalid;
++
+     [[NSNotificationCenter defaultCenter] addObserver:self
+                                              selector:@selector(applicationWillResignActive:)
+                                                  name:UIApplicationWillResignActiveNotification
+@@ -200,7 +215,7 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
+ #endif
+     
+     // Only enable scroll and zoom in absolute touch mode
+-    if (_settings.absoluteTouchMode) {
++    if (_settings.absoluteTouchMode && !SolStreamPending()) {
+         _scrollView = [[UIScrollView alloc] initWithFrame:self.view.frame];
+ #if !TARGET_OS_TV
+         [_scrollView.panGestureRecognizer setMinimumNumberOfTouches:2];
+@@ -222,6 +237,14 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
+     [self.view addSubview:_stageLabel];
+     [self.view addSubview:_spinner];
+     [self.view addSubview:_tipLabel];
++
++#if !TARGET_OS_TV
++    // Solinear: its ring mouse, keyboard bar and menu, for streams started from its device list
++    _solinear = SolStreamAttach(self, _streamView, self.streamConfig.width, self.streamConfig.height);
++    if (_solinear) {
++        _tipLabel.hidden = YES;
++    }
++#endif
+ }
+ 
+ - (void)viewDidLayoutSubviews {
+@@ -239,7 +262,7 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
+             _scrollView.contentSize = bounds.size;
+         }
+     }
+-    else if (!CGRectEqualToRect(_streamView.frame, bounds)) {
++    else if (!_solinear && !CGRectEqualToRect(_streamView.frame, bounds)) {
+         _streamView.frame = bounds;
+     }
+ 
+@@ -265,6 +288,7 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
+             [_inactivityTimer invalidate];
+             _inactivityTimer = nil;
+         }
++        [self cancelBackgroundGrace];
+         [[NSNotificationCenter defaultCenter] removeObserver:self];
+     }
+ }
+@@ -387,18 +411,85 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
+         [_inactivityTimer invalidate];
+         _inactivityTimer = nil;
+     }
++
++    // Solinear: we came back within the grace window after being backgrounded; keep the stream and
++    // release the background task we were holding.
++    if (_backgroundGraceTimer != nil || _backgroundTask != UIBackgroundTaskInvalid) {
++        Log(LOG_I, @"Foregrounded again within the grace window; keeping the stream alive");
++        [self cancelBackgroundGrace];
++    }
+ }
+ 
+-// This fires when the home button is pressed
++// This fires when the home button is pressed, or the user switches to another app.
+ - (void)applicationDidEnterBackground:(UIApplication *)application {
+-    Log(LOG_I, @"Terminating stream immediately for backgrounding");
++    // Solinear: don't tear the stream down the instant we're backgrounded. A brief app switch
++    // (Cmd-Tab on an iPad, Control Center, a glance at another app) should return to a live stream.
++    // We take a background task so iOS keeps running us for as long as it allows, and only disconnect
++    // once we've stayed backgrounded past the grace window or iOS tells us our time is up. iOS
++    // suspends a plain app after about 30 s in the background, so this cannot keep the connection
++    // alive indefinitely without an audio/VoIP background mode; it just uses the time iOS grants.
++    [self cancelBackgroundGrace];
++
++    NSTimeInterval grace = SOL_BACKGROUND_GRACE_SECONDS;
++    NSNumber* override = [[NSUserDefaults standardUserDefaults] objectForKey:@"sol.bgGrace"];
++    if (override != nil) {
++        grace = [override doubleValue];
++    }
+ 
+-    if (_inactivityTimer != nil) {
+-        [_inactivityTimer invalidate];
+-        _inactivityTimer = nil;
++    if (grace > 0) {
++        __weak typeof(self) weakSelf = self;
++        _backgroundTask = [[UIApplication sharedApplication] beginBackgroundTaskWithName:@"SolinearStreamGrace"
++                                                                      expirationHandler:^{
++            // iOS is about to suspend us: give up the stream cleanly before it does
++            Log(LOG_I, @"Background time expired; terminating stream");
++            [weakSelf backgroundGraceEnded];
++        }];
++    }
++
++    if (grace <= 0 || _backgroundTask == UIBackgroundTaskInvalid) {
++        // Grace disabled, or iOS granted no background time: keep Moonlight's old behavior
++        Log(LOG_I, @"Terminating stream immediately for backgrounding");
++        [self backgroundGraceEnded];
++        return;
++    }
++
++    Log(LOG_I, @"Backgrounded; keeping the stream for up to %.0f s", grace);
++    _backgroundGraceTimer = [NSTimer scheduledTimerWithTimeInterval:grace
++                                                            target:self
++                                                          selector:@selector(backgroundGraceTimerExpired:)
++                                                          userInfo:nil
++                                                           repeats:NO];
++}
++
++- (void)backgroundGraceTimerExpired:(NSTimer*)timer {
++    Log(LOG_I, @"Stayed backgrounded past the grace window; terminating stream");
++    [self backgroundGraceEnded];
++}
++
++// Tear the stream down and release the background task. Safe to call more than once and from the
++// background-task expiration handler (which can run on an arbitrary thread).
++- (void)backgroundGraceEnded {
++    if ([NSThread isMainThread]) {
++        [self cancelBackgroundGrace];
++        [self returnToMainFrame];
++    }
++    else {
++        dispatch_async(dispatch_get_main_queue(), ^{
++            [self cancelBackgroundGrace];
++            [self returnToMainFrame];
++        });
++    }
++}
++
++- (void)cancelBackgroundGrace {
++    if (_backgroundGraceTimer != nil) {
++        [_backgroundGraceTimer invalidate];
++        _backgroundGraceTimer = nil;
++    }
++    if (_backgroundTask != UIBackgroundTaskInvalid) {
++        [[UIApplication sharedApplication] endBackgroundTask:_backgroundTask];
++        _backgroundTask = UIBackgroundTaskInvalid;
+     }
+-    
+-    [self returnToMainFrame];
+ }
+ 
+ #if !TARGET_OS_TV
+@@ -752,11 +843,14 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
+     return NO;
+ }
+ 
++// left out when the SDK is older than iOS 27.1 (Xcode 26, the newest that runs on an Intel Mac)
++#if defined(__IPHONE_27_1)
+ - (UIVerticalBarBehavior)preferredVerticalBarBehavior API_AVAILABLE(ios(27.1)) {
+     // The stream is fullscreen video, so keep the vertical bar on
+     // displays like the inner display of iPhone Duo out of the way
+     return UIVerticalBarBehaviorDisabled;
+ }
++#endif
+ 
+ - (BOOL)prefersPointerLocked {
+     // Pointer lock breaks the UIKit mouse APIs, which is a problem because

@@ -79,7 +79,7 @@ impl Inner {
 #[derive(Default)]
 pub struct Approvals(Mutex<Inner>);
 
-fn cap(s: &str, n: usize) -> String {
+pub fn cap(s: &str, n: usize) -> String {
     s.chars().take(n).collect()
 }
 
@@ -125,7 +125,8 @@ impl Approvals {
         if s.reqs.iter().filter(|r| matches!(r.state, State::Waiting)).count() >= MAX_PENDING {
             return Err(());
         }
-        let summary = if command { cap(body["command"].as_str().unwrap_or(""), 600) } else { format!("Use this computer ({op})") };
+        // all of it: what is not shown would run unseen
+        let summary = if command { body["command"].as_str().unwrap_or("").to_string() } else { format!("See the screen, click and type on this computer, until no AI did for 10 minutes ({op})") };
         let r = Req {
             id: uuid::Uuid::new_v4().simple().to_string(),
             nonce: format!("{:032x}", rand::random::<u128>()),
@@ -221,8 +222,10 @@ impl Approvals {
             return Ok(());
         }
         r.state = State::Running;
-        let (op, body, id) = (r.op.clone(), r.body.clone(), r.id.clone());
-        s.last_ai = Some(now);
+        let (op, body, id, session) = (r.op.clone(), r.body.clone(), r.id.clone(), r.kind == "session");
+        if session {
+            s.last_ai = Some(now); // a yes to a command is for that command only
+        }
         drop(s);
         let me = self.clone();
         std::thread::spawn(move || {
@@ -266,6 +269,15 @@ pub fn verify(pubkey: &str, msg: &str, sig: &str) -> bool {
 #[cfg(test)]
 mod click_block {
     use super::*;
+    #[test]
+    fn the_question_shows_the_whole_command() {
+        let a = Approvals::default();
+        a.set_ask(true);
+        let cmd = format!("echo {} & del x", "a".repeat(5000));
+        let (_, shown) = a.gate("run", &json!({"command": cmd}), Instant::now()).unwrap().unwrap();
+        assert_eq!(shown, cmd, "show the whole command: a cut one runs unseen");
+    }
+
     #[test]
     fn no_ai_clicks_while_a_request_waits() {
         let a = Approvals::default();

@@ -2,9 +2,9 @@
 (() => {
   const listeners = {};
   let st = { signed_in: false, account: "you@example.com", device_name: "Laptop", is_host: false, can_host: true, mac: false, missing: [], error: null, start_at_login: false };
-  let settings = { quality: "auto", display_mode: "borderless", reverse_scroll: false, match_keys: true, ai_control: false, ai_shell: false, privacy_blackout: false, privacy_lock: false, notify_connect: true, beta_updates: false, language: localStorage.getItem("lang") || "", theme: localStorage.getItem("theme") || "" };
+  let settings = { single_display: false, single_display_ok: true, quality: "auto", display_mode: "borderless", reverse_scroll: false, match_keys: true, ai_control: false, ai_shell: false, privacy_blackout: false, privacy_lock: false, notify_connect: true, beta_updates: false, language: localStorage.getItem("lang") || "", theme: localStorage.getItem("theme") || "" };
   const hosts = [
-    { name: "Gaming-PC", ip: "100.64.0.2", os: "windows", online: true, direct: true, ms: 12, path: "Direct · 12 ms", sleep: 1, this_device: true, share: 1,
+    { name: "Gaming-PC", ip: "100.64.0.2", os: "windows", online: true, direct: true, ms: 12, path: "Direct · 12 ms", sleep: 1, this_device: true, share: 1, single_display: false,
       screens: [{ id: "\\\\.\\DISPLAY1", name: "Display 1", w: 2560, h: 1440, primary: true }, { id: "\\\\.\\DISPLAY2", name: "Display 2", w: 1920, h: 1080, primary: false }] },
     { name: "Office PC", ip: "100.64.0.4", os: "windows", online: true, direct: false, ms: 180, build: 40, update: 1, path: "Relayed through Hong Kong · 180 ms", screens: [{ id: "1", name: "Display 1", w: 1920, h: 1080, primary: true }] },
     { name: "Studio Mac", ip: "100.64.0.3", os: "mac", online: false, wakeable: true, direct: false, ms: null, screens: [{ id: "1", name: "Built-in", w: 3024, h: 1964, primary: true }] },
@@ -76,12 +76,19 @@
     ai_add_claude: async () => { await wait(600); return { new: true }; },
     open_link: () => ({ ok: true }),
     host_action: () => ({ status: true }),
+    host_single_display: ({ ip, on }) => { const x = hosts.find((v) => v.ip === ip); if (x) x.single_display = on; return { status: true, restarted: true }; },
     settings: () => settings,
+    set_single_display: ({ enabled }) => (settings = { ...settings, single_display: enabled }),
     save_settings: (s) => (settings = s),
     advanced: () => adv,
     save_advanced: ({ adv: a }) => (adv = a),
   choose_inbox: () => (settings = { ...settings, inbox: "C:\\Users\\me\\Downloads\\Solinear" }),
   pick_and_send: () => ({ ok: true, files: 2 }),
+  pick_paths: ({ folder }) => ({ items: folder ? [{ path: "C:\\Users\\me\\Pictures\\Trip", name: "Trip", dir: true, size: 52428800, files: 14 }]
+    : [{ path: "C:\\Users\\me\\notes.txt", name: "notes.txt", dir: false, size: 2048, files: 1 }, { path: "C:\\Users\\me\\video.mp4", name: "video.mp4", dir: false, size: 734003200, files: 1 }] }),
+  remote_list: ({ path }) => ({ path: path || "C:\\Users\\me", parent: path && path !== "C:\\" ? "C:\\" : (path ? null : "C:\\Users"), roots: ["C:\\", "D:\\"], more: false,
+    entries: [{ name: "Documents", dir: true, size: 0, modified: 1765000000 }, { name: "notes.txt", dir: false, size: 2048, modified: 1765000000 }, { name: "video.mp4", dir: false, size: 734003200, modified: 1765000000 }] }),
+  get_files: ({ items }) => ({ ok: true, items: items.length }),
   send_files: () => ({ ok: true, files: 1 }),
   approve_state: () => ({ ask: false, approver: null, enrol: null, pending: [] }),
   set_agent_mode: ({ enabled }) => (settings = { ...settings, agent_mode: enabled, agents: ["Claude"] }),

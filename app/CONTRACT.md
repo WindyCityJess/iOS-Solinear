@@ -14,7 +14,7 @@ app/
     src/store.rs      config.json in %APPDATA%\Solinear (Mac: ~/Library/Application Support/Solinear)
     src/quality.rs    port of quality.py (bitrate_kbps, fit, flags)
     src/keys.rs       KEYMAPS / keymap(client_os, host_is_mac)
-    src/apollo.rs     sunshine.conf text, --creds, state.json repair + uniqueid pin, start/restart, watchdog
+    src/apollo.rs     sunshine.conf text, login, state.json repair + uniqueid pin, start/restart, watchdog
     src/agent.rs      host agent HTTP: /info /pair /cancel /action /keys /screen (validation is pure + tested)
     src/moonlight.rs  pair/list/stream argv building and process control
     src/net.rs        talks to the network helper (see below); trait so it can be faked in tests
@@ -37,7 +37,8 @@ app/
 | `set_ai` | `{control: bool, shell: bool}` | settings (shell is only on with control) |
 | `choose_inbox` | - | settings (`inbox`: where received files go; a folder picker) |
 | `send_files` | `{ip, name, paths: [str]}` | `{ok, files}`; sends in the background (`transfer` events `{ip, done, total}`, toasts) |
-| `pick_and_send` | `{ip, name, folder: bool}` | the OS picker, then send_files (`{ok: false}` if cancelled) |
+| `pick_and_send` | `{ip, name, folder: bool}` | the OS picker, then send_files (`{ok: false}` if cancelled); the stream toolbar's Send |
+| `pick_paths` | `{folder: bool}` | the OS picker only: `{items: [{path, name, dir, size, files}]}` (empty if cancelled). For the device card's "Send files" dialog, which lists what was picked (add more, remove) and then calls send_files |
 | `activity` | - | this PC's last 50 activity entries `[{t, kind, who, detail}]`, newest first |
 | `play` | `{ip, name, screen: str|null}` | `{ok, error: str|null}` |
 
@@ -64,9 +65,22 @@ New: `POST /screen {"id": "\\\\.\\DISPLAY2"}` -> sets `output_name` in sunshine.
 changed -> `{"status": true, "restarted": bool}`. `/info.screens[].id` is the Apollo `output_name`
 (Windows `\\.\DISPLAYn` as printed by `bin/apollo/tools/dxgi-info.exe`; Mac: CGDirectDisplayID).
 
+Single display mode (Windows hosts, owner only): `POST /display {"single": true|false}` writes
+`dd_configuration_option = ensure_only_display` to sunshine.conf (or takes it out) and restarts Apollo if it changed
+-> `{"status": true, "restarted": bool}`. While it is on, Apollo turns the PC's other monitors off when a stream starts
+and puts them back when it ends, so during such a stream `/info.screens` lists one screen. `/info` carries
+`single_display: bool` (absent on a Mac host and on hosts without the call: clients offer the switch only when it is
+there) and `screen`: the `output_name` in use, absent while it is the main screen by default.
+On the host itself: command `set_single_display {enabled}` (This PC page, Windows only; refused while someone is
+streaming) changes the same setting and returns `settings`, which carries `single_display` and `single_display_ok`.
+Desktop UI: command `host_single_display {ip, on}` posts it to an owned PC; the host card shows a "Single display"
+toggle next to the screen picker when `hosts[].single_display` is a boolean (the picker starts on the main screen).
+
 The owner check: the caller's Tailscale login must equal the host's own login (case-insensitive). The agent
 listens on `127.0.0.1:57980` only; the helper's tailnet proxy sets `X-Solinear-Login` and `X-Solinear-Secret`, and
 the login counts only when the secret matches this run's random one. The proxy also sets `X-Solinear-Device` (the caller's device name) and only lets the owner and listed guests through. Loopback alone is never trusted.
+Both first refuse (403) what a web page could have sent: a request with `Origin` or any `Sec-Fetch-*` header, or whose
+`Host` is not an IP address (with or without port). Every caller must ask the IP address.
 
 Older (Python) hosts: `/info` screens have no `id`. The app gives them `#<n>` (main screen first) and switches
 those live with Ctrl+Alt+Shift+F<n+1> once Moonlight's log shows the first video packet.
@@ -91,9 +105,9 @@ UI assumptions: `toolbar_reconnect.size` is `"WxH"` (e.g. `"1920x1080"`) or null
 Embeds Tailscale (tsnet): Solinear gets its own login and tailnet, no adapter, no admin rights, independent of
 any Tailscale the user runs. Go module, one file `main.go` (+ `main_test.go`); build: `go build -ldflags="-s -w" -o solinear-net.exe .`
 
-Flags: `--state <dir>` (required, tsnet state), `--token <secret>` (required), `--hostname <name>`,
+Flags: `--state <dir>` (required, tsnet state), `--hostname <name>`,
 `--control 127.0.0.1:<port>` (local API; `:0` picks one and logs it to stderr), `--login-server <url>` (Headscale),
-`--port 41643` (tsnet UDP port). Logs to stderr. Exits when stdin closes (spawn it with a piped stdin and drop the pipe on exit).
+`--port 41643` (tsnet UDP port). The token comes in `SOLINEAR_NET_TOKEN` (required). Logs to stderr. Exits when stdin closes (spawn it with a piped stdin and drop the pipe on exit).
 
 Service mode, `--service <dir>` (Windows, `docs/plan-always-reachable.md`): state in `<dir>\state`, control port and
 a fresh token in `<dir>\attach\attach.json` (`{control, token}`), hosting remembered across restarts. Two extra
@@ -114,6 +128,8 @@ Every control request needs `Authorization: Bearer <token>`, else 401. Errors: `
 | `POST /guests {guests: [{login, expires, admit}]}` | `{ok: true}`: who from other accounts may reach this host (replaces the list; also kept across `/host`). The agent gate (`policy.allowCall`) lets the owner and these guests reach the agent; any other signed-in account gets 403, except exactly `POST /pair-code` (a pairing-code try, see Guests), which is passed on for the host app to judge. `expires` unix s (0 = never); `admit` unix s until which the guest may reach the streaming ports (0 = not now). A listed, unexpired guest may reach the agent (TCP 57980); the streaming ports (TCP 57984/57989/58010, UDP) only while `admit` is in the future; never TCP 57990 (the server's settings page, owner only). Everyone else from another account is dropped as before (agent port: 403) |
 | `POST /connect {ip}` | `{ok: true, id: num}`: client side. Listens on `[::1]` (IPv6 only, so a local Apollo holding the IPv4 ports does not clash) on the same TCP/UDP ports and forwards over the tailnet to `<ip>:<same port>`. Replaces the previous target. Point Moonlight at `[::1]:57989` |
 | `POST /disconnect {id?}` | `{ok: true}`; with `id` (from `/connect`) only if that is still the current one |
+| `POST /web {ip, port}` | `{ok: true, port: num}`: listens on a fresh `127.0.0.1` TCP port and forwards it over the tailnet to `<ip>:<port>`, for a web page of a tailnet device that the app shows itself (a NAS's admin page). `ip` is a tailnet address. One at a time: another `/web` closes the last one |
+| `POST /web/close` | `{ok: true}`: stops that forwarding (also done by `/logout`) |
 | `POST /netchange {rebind: bool}` | `{ok: true}`: look at the network and for paths again now; `rebind` when the phone moved to another network, not for a new address on the same one |
 | `ANY /peer/<ip>/agent/<path...>` | proxies method, query, body and Content-Type to `http://<ip>:57980/<path>` through tsnet, 75s timeout (a guest's first call waits up to 60 s for the owner) (a host restarting its server takes up to 20s); returns the agent's status and body (502 `{error}` if unreachable) |
 
@@ -166,8 +182,20 @@ move waits until that move's last part is applied. The helper keeps 8 idle conne
 Every host agent also answers its owner's other devices on `POST /clip/get` (`{text}`), `/clip/set` (`{text}`) and
 `/file/put` (one chunk of a file: `{id, path, offset, data (base64, at most 512 KB), last}`; the last chunk of a
 batch adds `from` and `batch_done`). `/info` says `"share": 1`. Files land in the receiver's Settings → Files
-folder, under the sender's relative path, never outside it and never over an existing file (files.rs). While
+folder, under the sender's relative path, never outside it and never over an existing file (files.rs). A Solinear that runs as
+administrator writes them with the signed-in user's normal rights. While
 streaming, the client keeps both clipboards' text the same (commands.rs: clip_loop).
+
+Getting files from a host (owner only, never a guest; only if that computer's Settings → Files → "Let my other
+devices get files from this computer" is on, default off; else `403 {error}`): `POST /file/list` (`{path}`, a full
+path, `""` = the home folder) answers `{path, parent (null at the top), roots (the drives, or "/"), entries:
+[{name, dir, size, modified (unix seconds)}], more}`, folders first, at most 2000 entries; `POST /file/get`
+(`{path, offset}`) answers one piece `{data (base64, at most 512 KB), offset, size, last}`, and the caller asks
+again from where it got to until `last`. A bad path or an unreadable file is `400 {error}`. `/info` says
+`"files_get": true` while the switch is on. The first piece of each file adds a line to the activity log.
+The desktop app's device card has "Get files" (commands.rs remote_list, get_files; files.rs fetch): tick files and
+folders in the other computer's folders and they come into this one's Received files folder, a folder with
+everything in it, never over an existing file.
 
 `POST /open` (`{url}`, owner only, never a guest) is the phone's "Send to my PC" for a link: an http(s) address,
 opened in the default browser only if "Open links sent from my phone" is on (default off). Answers `{opened: bool}`;

@@ -220,6 +220,9 @@ main { overflow-y: auto; position: relative; }
 .play:disabled { background: var(--chip); color: var(--mut); box-shadow: none; cursor: not-allowed; filter: none; }
 .host .go.btn, .host .go.btn-line { min-height: 40px; }
 .host .bottom { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.host .bottom .sd { min-height: 28px; padding: 0 10px; font-size: 12px; }
+.host .bottom .sd[aria-pressed="true"] { background: var(--solid); color: var(--ink); box-shadow: 0 1px 3px #00000033; }
+.host .bottom .sd[aria-pressed="true"]::before { content: "\2713"; }
 .single { font-size: 12px; color: var(--mut); }
 .stage { display: flex; align-items: center; gap: 8px; font: 12px var(--monof); color: var(--mut); }
 .host .files { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-top: 12px; border-top: 1px solid var(--line); }
@@ -312,6 +315,23 @@ label.opt { display: flex; align-items: center; gap: 8px; margin: 6px 0; font-we
 .dlg input[type="text"], .dlg input[type="password"], .dlg textarea, .dlg select { width: 100%; margin-bottom: 8px; }
 .dlg label.fld { display: block; font-size: 12px; color: var(--mut); margin-bottom: 2px; }
 .dlg pre { padding: 10px; border-radius: 9px; background: var(--chip); font-size: 12px; user-select: text; -webkit-user-select: text; }
+
+/* get files: another computer's folders */
+.dlg.gf { width: 560px; max-width: 92vw; }
+.gf-path { margin: 2px 0 8px; word-break: break-all; user-select: text; -webkit-user-select: text; }
+.gf-drives { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+.gf-drives .btn-line { min-height: 28px; padding: 0 9px; font-size: 12px; }
+.gf-list { height: 46vh; overflow: auto; border: 1px solid var(--line); border-radius: 10px; margin-bottom: 8px; }
+.gf-row { display: flex; align-items: center; gap: 10px; padding: 0 10px; min-height: 34px; border-bottom: 1px solid var(--line); }
+.gf-row:last-child { border-bottom: 0; }
+.gf-row input, .gf-tick { width: 16px; flex: none; margin: 0; }
+.gf-name { flex: 1; min-width: 0; min-height: 34px; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gf-name:disabled { color: inherit; cursor: default; }
+.sf-list { height: 34vh; }
+.sf-list .gf-name { line-height: 34px; }
+.sf-x { flex: none; width: 26px; min-height: 26px; border-radius: 8px; color: var(--muted, inherit); }
+.sf-x:hover { color: var(--red); }
+.gf-name:not(:disabled):hover { color: var(--red); }
 
 /* toasts */
 #toasts { position: fixed; top: 20px; right: 20px; z-index: 70; display: grid; gap: 8px; pointer-events: none; }

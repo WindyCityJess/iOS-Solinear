@@ -377,21 +377,33 @@ function hostCard(host) {
         return b;
       }))
     : null;
+  // single display mode, on a Windows PC of yours that reports it: its other screens go dark while connected.
+  // Shown with one screen too while it is on: during such a stream the other screens are off and not listed.
+  const single = !host.shared && host.online && typeof host.single_display === "boolean" && (screens.length > 1 || host.single_display)
+    ? h("button.btn-line.sd", { "aria-pressed": String(host.single_display), title: t("singleDisplayTitle", host.name) }, t("singleDisplay"))
+    : null;
+  if (single) {
+    single.disabled = streaming || !!ui.busy;  // that PC's streaming server restarts for it: not under a stream of ours
+    single.onclick = async () => {
+      single.disabled = true;
+      try { await invoke("host_single_display", { ip: host.ip, on: !host.single_display }); } catch (e) { fail(t("errSingle", e)); }
+      loadHosts(true);
+    };
+  }
   const err = h("div.err", { role: "alert", hidden: !ui.error }, h("span.led.red"), h("span", {}, ui.error || ""), h("a", { href: "#", onclick: (e) => { e.preventDefault(); copyDiag(); } }, " " + t("copyDiag")));
   const stage = h("div.stage", { "aria-live": "polite", hidden: true }, h("span.spin"), h("span", {}, ""));
   // send files: buttons, or drop files/folders on the card (see the drag-drop listener below)
   const xfer = h("div.stage", { "aria-live": "polite", hidden: true }, h("span.spin"), h("span", {}, ""));
-  const send = (folder) => invoke("pick_and_send", { ip: host.ip, name: host.name, folder }).catch((e) => fail(t("errSend", e)));
   const sendRow = host.online && host.share
     ? h("div.files", {},
         h("span.mono.tiny", {}, t("filesCaps")),
-        Object.assign(h("button.btn-line", { title: t("pickFiles", host.name) }, t("sendFiles")), { onclick: () => send(false) }),
-        Object.assign(h("button.btn-line", { title: t("pickFolder", host.name) }, t("sendFolder")), { onclick: () => send(true) }),
+        Object.assign(h("button.btn-line", { title: t("sendTitle", host.name) }, t("sendFiles")), { onclick: () => sendFilesDlg(host) }),
+        !host.shared && Object.assign(h("button.btn-line", { title: t("getFilesTitle", host.name) }, t("getFiles")), { onclick: () => getFilesDlg(host) }),
         h("span.muted.tiny.hint", {}, t("orDrop")))
     : null;
-  ui.transfer = (done, total) => {
+  ui.transfer = (done, total, get) => {
     xfer.hidden = !total;
-    xfer.lastChild.textContent = total ? t("sendingPct", Math.floor((done / total) * 100), mb(total)) : "";
+    xfer.lastChild.textContent = total ? t(get ? "gettingPct" : "sendingPct", Math.floor((done / total) * 100), mb(total)) : "";
   };
   ui.repaint = () => paint();
   const btn = h("button", {});
@@ -449,7 +461,7 @@ function hostCard(host) {
     streaming && h("span.tag.live", {}, live.stage ? t("btnConnecting") : t("tagStreaming")),
     h("span.chip.lbl", {}, icon(host.os === "mac" ? "i-mac" : "i-win"), host.name));
   wallpaper(host, screen);
-  const pickRow = host.shared || screens.length > 1 ? h("div.bottom", {}, pick) : null;
+  const pickRow = host.shared || screens.length > 1 || single ? h("div.bottom", {}, pick, single) : null;
   return h("div.card.host" + (host.online ? "" : ".off"), { "data-ip": host.share && host.online ? host.ip : null, "data-host": host.ip, "data-name": host.name },
     screen,
     h("div.top", {},
@@ -492,7 +504,92 @@ try {
     }
   });
 } catch (e) { /* the browser mock: no drops */ }
-listen("transfer", (e) => hostUi.get(e.payload.ip)?.transfer?.(e.payload.done, e.payload.total));
+listen("transfer", (e) => hostUi.get(e.payload.ip)?.transfer?.(e.payload.done, e.payload.total, e.payload.get));
+
+// "Send files": put files and folders from this computer on a list (the OS picker, as often as you like), then send
+// them all to the device; they land in its Received files folder
+function sendFilesDlg(host) {
+  const close = () => back.remove();
+  const picked = new Map();   // full path here -> {path, name, dir, size, files}
+  const listBox = h("div.gf-list.sf-list", { role: "list" });
+  const note = h("p.muted.tiny", {}, "");
+  const go = Object.assign(h("button.btn", {}, t("sendSel", 0)), { disabled: true });
+  const paint = () => {
+    listBox.replaceChildren(...[...picked.values()].map((it) => h("div.gf-row", { role: "listitem" },
+      h("span.gf-name", { title: it.path }, it.name + (it.dir ? (it.path.includes("\\") ? "\\" : "/") : "")),
+      h("span.muted.tiny", {}, it.dir ? t("sfFolder", it.files, mb(it.size)) : mb(it.size)),
+      Object.assign(h("button.sf-x", { title: t("remove"), "aria-label": `${t("remove")} ${it.name}` }, "✕"), { onclick: () => { picked.delete(it.path); paint(); } }))));
+    let files = 0, size = 0;
+    for (const it of picked.values()) { files += it.files; size += it.size; }
+    note.textContent = picked.size ? t("sfTotal", files, mb(size)) : t("sfEmpty");
+    go.textContent = t("sendSel", picked.size);
+    go.disabled = !files;
+  };
+  const add = async (folder, btn) => {
+    btn.disabled = true;
+    try {
+      const v = await invoke("pick_paths", { folder });
+      for (const it of v.items || []) picked.set(it.path, it);
+    } catch (er) { fail(t("errSend", er)); }
+    btn.disabled = false;
+    paint();
+  };
+  const addFiles = h("button.btn-line", {}, t("addFiles")), addFolder = h("button.btn-line", {}, t("addFolder"));
+  addFiles.onclick = () => add(false, addFiles);
+  addFolder.onclick = () => add(true, addFolder);
+  go.onclick = () => {
+    invoke("send_files", { ip: host.ip, name: host.name, paths: [...picked.keys()] }).catch((er) => fail(t("errSend", er)));
+    close();
+  };
+  const back = h("div.modal", {}, h("div.dlg.gf", { role: "dialog", "aria-label": t("sendTitle", host.name) },
+    h("p", {}, h("b", {}, t("sendTitle", host.name))), h("div.gf-drives", {}, addFiles, addFolder), listBox, note,
+    h("div.row", {}, Object.assign(h("button.btn-line", {}, t("cancel")), { onclick: close }), go)));
+  openDlg(back);
+  paint();
+}
+
+// "Get files": another of your computers' folders; tick files or folders and they come to this one's Received files folder
+function getFilesDlg(host) {
+  const close = () => back.remove();
+  const picked = new Map();   // full path there -> {path, name, dir, size}
+  const where = h("div.mono.tiny.gf-path", {}, "");
+  const drives = h("div.gf-drives", {});
+  const listBox = h("div.gf-list", { role: "list" });
+  const note = h("p.muted.tiny", {}, "");
+  const go = Object.assign(h("button.btn", {}, t("getSel", 0)), { disabled: true });
+  const count = () => { go.textContent = t("getSel", picked.size); go.disabled = !picked.size; };
+  const join = (dir, name) => { const sep = dir.includes("\\") && !dir.startsWith("/") ? "\\" : "/"; return dir.endsWith(sep) ? dir + name : dir + sep + name; };
+  const row = (label, sub, onOpen, tick) => h("div.gf-row", { role: "listitem" }, tick || h("span.gf-tick"),
+    Object.assign(h("button.gf-name", { title: label }, label), { onclick: onOpen, disabled: !onOpen }), h("span.muted.tiny", {}, sub || ""));
+  const load = async (path) => {
+    note.textContent = t("working");
+    try {
+      const v = await invoke("remote_list", { ip: host.ip, path });
+      where.textContent = v.path;
+      drives.replaceChildren(...((v.roots || []).length > 1 ? v.roots.map((r) => Object.assign(h("button.btn-line", {}, r.replace(/\\$/, "")), { onclick: () => load(r) })) : []));
+      const rows = [];
+      if (v.parent) rows.push(row("..", "", () => load(v.parent)));
+      for (const e of v.entries) {
+        const full = join(v.path, e.name);
+        const tick = h("input", { type: "checkbox", "aria-label": e.name });
+        tick.checked = picked.has(full);
+        tick.onchange = () => { tick.checked ? picked.set(full, { path: full, name: e.name, dir: e.dir, size: e.size }) : picked.delete(full); count(); };
+        rows.push(row(e.name + (e.dir ? (v.path.includes("\\") && !v.path.startsWith("/") ? "\\" : "/") : ""), e.dir ? "" : mb(e.size), e.dir ? () => load(full) : null, tick));
+      }
+      listBox.replaceChildren(...rows);
+      note.textContent = v.more ? t("gfMore") : v.entries.length ? "" : t("gfEmpty");
+    } catch (er) { note.textContent = String(er); }
+  };
+  go.onclick = () => {
+    invoke("get_files", { ip: host.ip, name: host.name, items: [...picked.values()] }).catch((er) => fail(t("errGet", er)));
+    close();
+  };
+  const back = h("div.modal", {}, h("div.dlg.gf", { role: "dialog", "aria-label": t("getFilesTitle", host.name) },
+    h("p", {}, h("b", {}, t("getFilesTitle", host.name))), where, drives, listBox, note,
+    h("div.row", {}, Object.assign(h("button.btn-line", {}, t("cancel")), { onclick: close }), go)));
+  openDlg(back);
+  load("");
+}
 
 // ---------- settings ----------
 let settings = {};
@@ -507,7 +604,16 @@ function paintSettings() {
   $("agentsFound").textContent = (settings.agents || []).length ? t("foundHere", settings.agents.join(", ")) : t("noAgent");
   $("inbox").value = settings.inbox || "";
   $("open_links").setAttribute("aria-checked", String(!!settings.open_links));
+  $("files_get").setAttribute("aria-checked", String(!!settings.files_get));
+  $("singleCard").hidden = !settings.single_display_ok;   // Windows computers only
+  $("single_display").setAttribute("aria-checked", String(!!settings.single_display));
 }
+$("single_display").onclick = async () => {
+  try { settings = await invoke("set_single_display", { enabled: !settings.single_display }); paintSettings(); } catch (e) { toast(t("errSave", e)); }
+};
+$("files_get").onclick = async () => {
+  try { settings = await invoke("set_files_get", { enabled: !settings.files_get }); paintSettings(); } catch (e) { toast(t("errSave", e)); }
+};
 $("open_links").onclick = async () => {
   try { settings = await invoke("set_open_links", { enabled: !settings.open_links }); paintSettings(); } catch (e) { toast(t("errSave", e)); }
 };

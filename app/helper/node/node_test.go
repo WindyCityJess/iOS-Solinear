@@ -10,12 +10,14 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"runtime"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"tailscale.com/client/tailscale/apitype"
 	"tailscale.com/tailcfg"
+	"tailscale.com/tsnet"
 )
 
 func TestRequireToken(t *testing.T) {
@@ -218,6 +220,12 @@ func TestGuestPolicy(t *testing.T) {
 	if q.allowAgent("", now) || q.isOwner("") {
 		t.Error("empty owner matched")
 	}
+	// a tagged host: its login is every tagged device's
+	q.set("tagged-devices", nil)
+	if q.isOwner("tagged-devices") || q.allowAgent("Tagged-Devices", now) || q.allowStream("tagged-devices", now) ||
+		q.allowCall("tagged-devices", "GET", "/info", now) || q.allowCall("tagged-devices", "GET", "/wallpaper", now) {
+		t.Error("a tagged device passed as the owner")
+	}
 }
 
 func TestPairCodeIsTheOnlyPathOpenToOtherAccounts(t *testing.T) {
@@ -358,7 +366,7 @@ func TestWallpaperIsOwnerOnly(t *testing.T) {
 	gate := a.agentGate(agentProxy(target, "s", func(r *http.Request) (string, string) { return a.whoOf(r.RemoteAddr) }))
 	get := func(from, path string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest("GET", path, nil)
-		r.RemoteAddr = from + ":5"
+		r.RemoteAddr, r.Host = from+":5", "100.1.1.9:57980"
 		w := httptest.NewRecorder()
 		gate.ServeHTTP(w, r)
 		return w
@@ -390,5 +398,189 @@ func TestWallpaperIsOwnerOnly(t *testing.T) {
 	a.routes().ServeHTTP(w, httptest.NewRequest("GET", "/peer/100.1.1.9/agent/wallpaper", nil))
 	if w.Code != 200 || w.Header().Get("Content-Type") != "image/jpeg" || w.Header().Get("X-Wallpaper-Id") != "0123abcd" || !bytes.Equal(w.Body.Bytes(), jpeg) {
 		t.Fatalf("relay: %d %v", w.Code, w.Header())
+	}
+}
+
+func TestWebOpen(t *testing.T) {
+	back, _ := net.Listen("tcp", "127.0.0.1:0")
+	defer back.Close()
+	go func() {
+		for {
+			c, err := back.Accept()
+			if err != nil {
+				return
+			}
+			go func() { io.Copy(c, c); c.Close() }()
+		}
+	}()
+	a := &app{}
+	backPort := back.Addr().(*net.TCPAddr).Port
+	echo := func(port int) error {
+		c, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", itoa(port)), time.Second)
+		if err != nil {
+			return err
+		}
+		defer c.Close()
+		c.SetDeadline(time.Now().Add(time.Second))
+		c.Write([]byte("hi"))
+		b := make([]byte, 2)
+		if _, err := io.ReadFull(c, b); err != nil {
+			return err
+		}
+		if string(b) != "hi" {
+			return errors.New("wrong echo")
+		}
+		return nil
+	}
+	first, err := a.webOpenWith(plainDial, "127.0.0.1", backPort)
+	if err != nil || first == 0 {
+		t.Fatal("open:", first, err)
+	}
+	if err := echo(first); err != nil {
+		t.Fatal("first forward:", err)
+	}
+	second, err := a.webOpenWith(plainDial, "127.0.0.1", backPort)
+	if err != nil {
+		t.Fatal("second open:", err)
+	}
+	if err := echo(second); err != nil {
+		t.Fatal("second forward:", err)
+	}
+	if echo(first) == nil {
+		t.Fatal("the first port still forwards after another page was opened")
+	}
+	a.webClose()
+	if echo(second) == nil {
+		t.Fatal("the port still forwards after webClose")
+	}
+	if _, err := a.webOpenWith(plainDial, "nas.local", 5001); err == nil {
+		t.Fatal("a name was taken for an address")
+	}
+	if _, err := a.webOpenWith(plainDial, "127.0.0.1", 0); err == nil {
+		t.Fatal("port 0 was accepted")
+	}
+}
+
+func itoa(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	var b []byte
+	for ; n > 0; n /= 10 {
+		b = append([]byte{byte('0' + n%10)}, b...)
+	}
+	return string(b)
+}
+
+func TestAWebPageNeverPassesAsTheOwner(t *testing.T) {
+	a := &app{whoisCache: map[string]whoisEntry{"100.1.1.1": {login: "owner@x.com", at: time.Now()}}}
+	a.pol.set("owner@x.com", nil)
+	gate := a.agentGate(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) }))
+	for _, c := range []struct {
+		host, header string
+		want         int
+	}{
+		{"100.1.1.9:57980", "", 200}, {"100.1.1.9", "", 200}, {"[fd7a:115c::9]:57980", "", 200}, {"[fd7a:115c::9]", "", 200},
+		{"100.1.1.9:57980", "Origin", 403}, {"100.1.1.9:57980", "Sec-Fetch-Site", 403}, {"100.1.1.9:57980", "sec-fetch-mode", 403},
+		{"100.1.1.9:57980", "User-Agent", 403},
+		{"pc.example.com:57980", "", 403}, {"localhost:57980", "", 403}, {"", "", 403},
+	} {
+		r := httptest.NewRequest("POST", "/action", nil)
+		r.RemoteAddr, r.Host = "100.1.1.1:5", c.host
+		if c.header != "" {
+			r.Header.Set(c.header, "Mozilla/5.0")
+		}
+		w := httptest.NewRecorder()
+		gate.ServeHTTP(w, r)
+		if w.Code != c.want {
+			t.Errorf("Host %q with %q: %d, want %d: a web page must not count as the owner, Solinear's own apps must get through", c.host, c.header, w.Code, c.want)
+		}
+	}
+}
+
+func TestARedirectIsNeverFollowed(t *testing.T) {
+	asked := 0
+	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { asked++ }))
+	defer other.Close()
+	a := &app{srv: &tsnet.Server{}}
+	for _, code := range []int{302, 307} { // 307 would carry the body along
+		shared := httptest.NewServer(http.RedirectHandler(other.URL, code))
+		defer shared.Close()
+		a.peers = nil
+		a.peerClient("100.1.1.9").Transport = &http.Transport{DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			if strings.HasPrefix(addr, "100.1.1.9:") {
+				addr = strings.TrimPrefix(shared.URL, "http://")
+			}
+			return plainDial(ctx, network, addr)
+		}}
+		w := httptest.NewRecorder()
+		a.routes().ServeHTTP(w, httptest.NewRequest("POST", "/peer/100.1.1.9/agent/action", strings.NewReader("{}")))
+		if w.Code != 502 || !strings.Contains(w.Body.String(), "never follows") {
+			t.Errorf("%d: got %d %s, want 502 and the reason", code, w.Code, w.Body.String())
+		}
+	}
+	if asked != 0 {
+		t.Errorf("the other computer was asked %d times: a shared PC must not steer our requests", asked)
+	}
+}
+
+func TestOneDeviceCannotUseUpTheAgent(t *testing.T) {
+	hs := agentServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "hi") }))
+	if hs.ReadHeaderTimeout <= 0 || hs.ReadTimeout < 75*time.Second || hs.IdleTimeout <= 0 {
+		t.Errorf("a request that never ends must time out, one of 75 s must not: %v %v %v", hs.ReadHeaderTimeout, hs.ReadTimeout, hs.IdleTimeout)
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go hs.Serve(ln)
+	defer hs.Close()
+	ask := func() (net.Conn, bool) { // a connection that stays open, and whether it was answered
+		c, err := net.Dial("tcp", ln.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.SetDeadline(time.Now().Add(5 * time.Second))
+		io.WriteString(c, "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+		n, _ := c.Read(make([]byte, 1))
+		return c, n == 1
+	}
+	var held []net.Conn
+	for i := 0; i < 64; i++ {
+		c, ok := ask()
+		defer c.Close()
+		if !ok {
+			t.Fatalf("connection %d refused: a device may have 64", i+1)
+		}
+		held = append(held, c)
+	}
+	if c, ok := ask(); ok {
+		c.Close()
+		t.Error("connection 65 was answered: one device must not hold any number")
+	}
+	held[0].Close()
+	for i := 0; i < 100; i++ { // the server notices a moment later
+		c, ok := ask()
+		c.Close()
+		if ok {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Error("a closed connection still counts: the device is locked out for good")
+}
+
+func TestAHugeBodyNeverReachesTheApp(t *testing.T) {
+	a := &app{whoisCache: map[string]whoisEntry{"100.1.1.3": {login: "stranger@z.com", at: time.Now()}}}
+	a.pol.set("owner@x.com", nil)
+	gate := a.agentGate(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) }))
+	for size, want := range map[int64]int{1 << 20: 200, 1<<20 + 1: 413, 1 << 50: 413} {
+		r := httptest.NewRequest("POST", "/pair-code", nil)
+		r.RemoteAddr, r.Host, r.ContentLength = "100.1.1.3:5", "100.1.1.9:57980", size
+		w := httptest.NewRecorder()
+		gate.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Errorf("%d bytes announced: %d, want %d: the app would set aside that much memory", size, w.Code, want)
+		}
 	}
 }

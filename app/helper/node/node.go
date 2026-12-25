@@ -246,10 +246,12 @@ func (p *policy) guestList() []Guest {
 	return append([]Guest(nil), p.guests...)
 }
 
+// isOwner: Tailscale gives every tagged device the one login "tagged-devices", which is nobody's account. On a tagged
+// host it would be the owner's too, and let them all in.
 func (p *policy) isOwner(login string) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return login != "" && strings.EqualFold(login, p.owner)
+	return login != "" && !strings.EqualFold(login, "tagged-devices") && strings.EqualFold(login, p.owner)
 }
 
 // guest is the live entry for login (listed, not expired), or nil.
@@ -299,10 +301,11 @@ type app struct {
 	peersMu sync.Mutex
 	peers   map[string]*http.Client // by peer IP, so dropping a dead peer's kept connections leaves the others' alone
 
-	mu       sync.Mutex // guards host, client
+	mu       sync.Mutex // guards host, client, web
 	host     *group
 	client   *group
 	clientID int
+	web      *group
 
 	whoisMu    sync.Mutex
 	whoisCache map[string]whoisEntry
@@ -459,16 +462,76 @@ func (a *app) lookup(ip string) (string, string) {
 	return res.UserProfile.LoginName, device
 }
 
-// agentGate lets only the owner and listed guests reach the agent (and anyone signed in try a pairing code); the
-// agent then decides by role.
+// fromWebPage: a page open in a browser can send requests here too, and they would count as its device's owner's. The browser
+// says so in Origin or Sec-Fetch-*; a page that poses as this host by a name has that name in Host. Solinear's own programs
+// send neither header and always ask an IP address.
+func fromWebPage(r *http.Request) bool {
+	for k := range r.Header {
+		if k == "Origin" || strings.HasPrefix(k, "Sec-Fetch-") {
+			return true
+		}
+	}
+	if strings.HasPrefix(r.UserAgent(), "Mozilla/") { // over plain http an image or a link carries neither header
+		return true
+	}
+	if _, err := netip.ParseAddrPort(r.Host); err == nil {
+		return false
+	}
+	_, err := netip.ParseAddr(strings.Trim(r.Host, "[]"))
+	return err != nil
+}
+
+// agentGate lets only the owner and listed guests reach the agent (and anyone signed in try a pairing code), and never a
+// web page; the agent then decides by role.
 func (a *app) agentGate(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if fromWebPage(r) {
+			writeJSON(w, 403, map[string]any{"error": "Refused: only Solinear's own apps may ask this computer, not a web page."})
+			return
+		}
 		if !a.pol.allowCall(a.loginOf(r.RemoteAddr), r.Method, r.URL.Path, time.Now()) {
 			writeJSON(w, 403, map[string]any{"error": "This device is signed in to a different account."})
 			return
 		}
+		if r.ContentLength > 1<<20 { // the app's web server sets aside as much memory as a request says it has; /peer sends no more than this
+			writeJSON(w, 413, map[string]any{"error": "too large"})
+			return
+		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// agentServer: whoever reaches the port, known or not, can't hold it with requests that never end or with ever more
+// connections. No request takes longer than the 75 s of /peer. A dead phone's idle connections go too, or they would use up its own share.
+func agentServer(h http.Handler) *http.Server {
+	return &http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 2 * time.Minute, IdleTimeout: 2 * time.Minute, ConnState: capPeers(64)}
+}
+
+// capPeers closes a device's connections past max; it has 8 kept ones for each of our clients on it (keepAliveTransport).
+func capPeers(max int) func(net.Conn, http.ConnState) {
+	var mu sync.Mutex
+	open, from := map[string]int{}, map[net.Conn]string{} // a closed connection no longer knows its address
+	return func(c net.Conn, s http.ConnState) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch s {
+		case http.StateNew:
+			ip := ""
+			if ra := c.RemoteAddr(); ra != nil {
+				ip = ipOf(ra.String())
+			}
+			from[c] = ip
+			if open[ip]++; open[ip] > max {
+				c.Close()
+			}
+		case http.StateClosed, http.StateHijacked:
+			ip := from[c]
+			delete(from, c)
+			if open[ip]--; open[ip] <= 0 {
+				delete(open, ip)
+			}
+		}
+	}
 }
 
 func plainDial(ctx context.Context, network, addr string) (net.Conn, error) {
@@ -555,7 +618,7 @@ func (a *app) listen(owner string) error {
 	if err != nil {
 		return fail(err)
 	}
-	hs := &http.Server{Handler: a.agentGate(http.HandlerFunc(a.serveAgent))}
+	hs := agentServer(a.agentGate(http.HandlerFunc(a.serveAgent)))
 	g.add(hs) // closes ln too
 	go hs.Serve(ln)
 	a.host, a.hostOwner = g, owner
@@ -625,6 +688,44 @@ func (a *app) disconnectID(id int) {
 	}
 }
 
+// webOpen forwards a fresh 127.0.0.1 TCP port over the tailnet to <ip>:<port>, for a web page of a tailnet device
+// that the app shows itself (a NAS's admin page). One at a time: opening another closes the last one.
+func (a *app) webOpen(ip string, port int) (int, error) {
+	return a.webOpenWith(a.srv.Dial, ip, port)
+}
+
+func (a *app) webOpenWith(dial dialFunc, ip string, port int) (int, error) {
+	if _, err := netip.ParseAddr(ip); err != nil {
+		return 0, err
+	}
+	if port < 1 || port > 65535 {
+		return 0, errors.New("bad port")
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return 0, err
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.web != nil {
+		a.web.close()
+	}
+	g := &group{}
+	g.add(ln)
+	a.web = g
+	go forwardTCP(ln, dial, net.JoinHostPort(ip, strconv.Itoa(port)), nil, a.clientEvents(ip, port))
+	return ln.Addr().(*net.TCPAddr).Port, nil
+}
+
+func (a *app) webClose() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.web != nil {
+		a.web.close()
+		a.web = nil
+	}
+}
+
 func (a *app) peerClient(ip string) *http.Client {
 	a.peersMu.Lock()
 	defer a.peersMu.Unlock()
@@ -632,6 +733,10 @@ func (a *app) peerClient(ip string) *http.Client {
 	if c == nil {
 		c = a.srv.HTTPClient()
 		c.Transport.(*http.Transport).MaxIdleConnsPerHost = 8 // see keepAliveTransport
+		// a PC shared with us could send our request on to one of ours
+		c.CheckRedirect = func(*http.Request, []*http.Request) error {
+			return errors.New("the other computer sent the request elsewhere, which Solinear never follows")
+		}
 		if a.peers == nil {
 			a.peers = map[string]*http.Client{}
 		}
@@ -782,6 +887,7 @@ func (a *app) routes() http.Handler {
 	mux.HandleFunc("POST /logout", func(w http.ResponseWriter, r *http.Request) {
 		a.setHost(false, "", "", "")
 		a.disconnect()
+		a.webClose()
 		reply(w, map[string]any{"ok": true}, a.lc.Logout(r.Context()))
 	})
 	mux.HandleFunc("GET /whois", func(w http.ResponseWriter, r *http.Request) {
@@ -855,6 +961,21 @@ func (a *app) routes() http.Handler {
 		var b struct{ ID int } // optional: only if that connect is still the current one
 		json.NewDecoder(r.Body).Decode(&b)
 		a.disconnectID(b.ID)
+		writeJSON(w, 200, map[string]any{"ok": true})
+	})
+	// a tailnet device's web page, shown by the app: a local port that forwards to it
+	mux.HandleFunc("POST /web", func(w http.ResponseWriter, r *http.Request) {
+		var b struct {
+			IP   string
+			Port int
+		}
+		if decode(w, r, &b) {
+			port, err := a.webOpen(b.IP, b.Port)
+			reply(w, map[string]any{"ok": true, "port": port}, err)
+		}
+	})
+	mux.HandleFunc("POST /web/close", func(w http.ResponseWriter, r *http.Request) {
+		a.webClose()
 		writeJSON(w, 200, map[string]any{"ok": true})
 	})
 	mux.HandleFunc("POST /netchange", func(w http.ResponseWriter, r *http.Request) {
@@ -1006,5 +1127,6 @@ func (n *Node) Close() {
 	n.a.closeHost() // not setHost(false): a stopping service must host again next boot
 	n.a.mu.Unlock()
 	n.a.disconnect()
+	n.a.webClose()
 	n.a.srv.Close()
 }

@@ -147,7 +147,7 @@ pub fn is_paired(addr: &str) -> bool {
 /// The host's streaming server takes a few seconds to (re)start; don't hand Moonlight a closed port.
 /// An HTTP answer, not a TCP connect: the local forwarder accepts connections even while the host is down.
 pub fn wait_for_server(addr: &str, timeout: Duration) -> bool {
-    let a: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).timeout_global(Some(Duration::from_secs(3))).build().into();
+    let a: ureq::Agent = ureq::Agent::config_builder().max_redirects(0).http_status_as_error(false).timeout_global(Some(Duration::from_secs(3))).build().into();
     let url = format!("http://{}/serverinfo", self::addr(addr));
     let end = Instant::now() + timeout;
     while Instant::now() < end {
