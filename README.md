@@ -46,9 +46,9 @@ This repository is a fork of [v7ren/solinear](https://github.com/v7ren/solinear)
 >
 > For Windows, Mac and Android, download from [upstream's latest release](https://github.com/v7ren/solinear/releases/latest).
 
-## What Solinear is
+## Platform
 
-**Moonlight**, **Sunshine/Apollo** and **Tailscale** are a great way to reach your own computers: game-streaming latency, full frame rate, your own private network. But that is three apps to install and configure, with ports, pairing PINs, settings files and permissions on every machine.
+**Moonlight**, **Sunshine/Apollo** and **Tailscale** are a great way to reach your own computers: game-streaming latency, full frame rate, your own private network. But that is three apps to install and configure, with ports, pairing PINs, settings files and permissions on every machine. Please refer to diagram below.
 
 Solinear puts the three together in one app. Install it, sign in once, and every computer on your account shows up with a **Play** button. No port forwarding, no PINs, no config files, and no subscription.
 
