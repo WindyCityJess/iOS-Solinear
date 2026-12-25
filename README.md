@@ -249,7 +249,7 @@ Download `Solinear-unsigned.ipa` from the [Releases page](../../releases), then 
 A Solinear Waker joins your tailnet and sends Wake-on-LAN to sleeping PCs on its home network, so **Wake** works from anywhere. Two kinds:
 
 - **Hardware:** an always-on [ESP32-S3](waker/) (built and tested on a LilyGO T-Dongle-S3). Its screen shows each step — who asked, which PC, packets sent. See [`waker/`](waker/) to build and flash it.
-- **Software, on a NAS:** if you already run an always-on Synology NAS with Tailscale, [`waker/synology/`](waker/synology/) installs the same waker there as a small `systemd` service — no extra hardware. It then joins your tailnet as `solinear-waker-…`, ready for **Wake**. See its [README](waker/synology/README.md).
+- **Software, on a NAS:** if you already run an always-on Synology NAS with Tailscale ([how to install Tailscale on Synology](https://tailscale.com/docs/integrations/synology)), [`waker/synology/`](waker/synology/) installs the same waker there as a small `systemd` service — no extra hardware. It then joins your tailnet as `solinear-waker-…`, ready for **Wake**. See its [README](waker/synology/README.md).
 
 The PC to wake needs a wired network connection, Wake-on-LAN switched on in its BIOS and network-card settings, and Fast Startup turned off if you want to wake it from shutdown.
 
