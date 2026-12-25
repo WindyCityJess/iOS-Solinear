@@ -107,7 +107,7 @@ What the client does (the core is all exercised on a device; the extras noted af
 - **Wake.** One of your computers that is asleep shows as Asleep, with a Wake button when a Solinear Waker is online at home.
 - **Connect with a code.** Join a friend's PC with its 9-digit code and password, or paste their invite. It then shows under Shared with you.
 - **Phone as a controller.** With no stream: a trackpad, a numpad, the macro pad and the controller. The controller sends keys and the mouse (tilt to aim), because the computer has no virtual game controller on this path.
-- **Do it for me.** Give a task in plain words to an AI agent on one of your computers (Agent mode switched on there), follow what it does, allow or deny what it asks, and tap Watch to see the screen.
+- **Do it for me.** Hand a task in plain words to an AI agent on one of your computers (Agent mode switched on there) and approve what it does from the phone. See [Do it for me](#do-it-for-me-an-ai-agent-on-your-pc-driven-from-the-phone) below.
 - **Peek and Activity.** One still picture of a computer's screen without starting a stream, and its activity log.
 - **Screenshot.** A tile in the stream menu saves a picture of the computer's screen to Photos (the computer takes it, up to 1280 px wide; your own computers only).
 - **A newer build.** The app says when a newer build is on the Releases page and opens it. It is signed and installed by hand, so it cannot install the build itself.
@@ -162,6 +162,18 @@ The device list's **Connect with a code** (a friend's shared PC) looks like this
 <p>
   <img src="ios/screenshots/ipad-connect-code.png" alt="Connect with a code: type the 9-digit code and password, or paste an invite" height="300">
 </p>
+
+### Do it for me: an AI agent on your PC, driven from the phone
+
+**Do it for me** (a computer's ⋮ menu, shown when that computer has **AI control / Agent mode** switched on) hands a task to an AI agent running *on that computer* — not on the phone. The phone is the remote control and the approval screen.
+
+- **Type the task in plain words** — "clean up my Downloads folder", "find and summarize the error in app.log" — and it goes to the AI agent (such as Claude Code) on that PC.
+- **A chat shows what it's doing** in real time: the steps, its output, and any questions.
+- **Approve or deny** each sensitive action it asks for (**Allow / Deny**), so when the host is set to ask, it can't run commands without your OK.
+- **Watch** opens the live stream so you can see the screen while it works.
+- Under the hood it uses the host's `/agent/start`, `/agent/events` (long-poll), `reply`, `permission` and `cancel` calls over the tailnet.
+
+Approving those permission prompts from the phone is built but has had less on-device testing so far.
 
 ### Build it
 
