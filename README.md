@@ -14,8 +14,20 @@
 
 ---
 
-## Solinear Features
-Upstream Solinear on Windows, Mac and Android provides these features. The iOS client already has many of them — see [The iOS client](#the-ios-client) below for exactly what works today.
+## What this fork adds
+
+[v7ren/solinear](https://github.com/v7ren/solinear) bundles **Moonlight + Apollo/Sunshine + Tailscale** into one app for streaming your own computers. This fork adds:
+
+- **An iPhone and iPad client** — the focus of this repo. [Jump to The iOS client ↓](#the-ios-client)
+- **Two-way file sharing** and **single display mode** in the Windows and Mac host app.
+
+Everything else here (the rest of the desktop app, the Android client, the Waker) is upstream's work, kept in step with upstream.
+
+> [!NOTE]
+> **iOS client status.** It builds (GitHub Actions, and from the command line with Xcode 27.2) and runs on real devices — an iPhone 15 Pro Max and an iPad Pro 12.9-inch, both on iOS/iPadOS 27.4 (sideloaded). Streaming, the quality/resolution settings, multi-display selection, web pages and phone↔PC file transfer are all exercised on-device; a few extras are lightly tested (see the [status table](#what-works-today)). **Install:** grab the unsigned `.ipa` from the [Releases page](../../releases) and [sideload it](#install-it-on-an-iphone-or-ipad). You also need a **host** on the PC you stream from — upstream's Windows/Mac build streams fine; use *this fork's* host build for two-way file transfer or single-display mode. For Windows, Mac and Android, download from [upstream's latest release](https://github.com/v7ren/solinear/releases/latest).
+
+<details>
+<summary><b>Upstream Solinear features</b> — Windows, Mac and Android (the iOS client already has many of these; see <a href="#the-ios-client">The iOS client</a> for exactly what works)</summary>
 
 - **Game-streaming quality.** Hardware encoding and decoding, high frame rates (capped at the host screen's refresh rate, e.g. 120 Hz on a MacBook Pro) and low latency. It's the same technology people use to stream games from their PC to their TV.
 - **One-click connect.** Your devices find each other through your Tailscale account. Pairing happens automatically, and only devices signed in to *your* account can connect.
@@ -23,9 +35,6 @@ Upstream Solinear on Windows, Mac and Android provides these features. The iOS c
 - **Zero servers of Solinear's.** No relay, no account database, no telemetry. The only outside service is Tailscale's coordination, under your own account.
 - **Your PCs, at a glance.** Each device card shows that PC's own wallpaper (only to you), how it's connected and the delay. Light and dark themes, or follow the system.
 - **An in-stream toolbar** for fullscreen, gaming mode (captured mouse for 3D games), switching between the host's screens, quality and resolution, and lock / restart / shut down / Task Manager on the host.
-
-  <img src="docs/images/toolbar.png" width="244" alt="The in-stream toolbar: screen 1/2, fullscreen, game mode, more">
-
 - **Mac and Windows, both ways.** Stream a Mac from a PC or a PC from a Mac. Keyboard shortcuts carry across, so on a Mac streaming a Windows PC, Cmd+C copies.
 - **Touch and controller input** (Android and iOS). A ring mouse, a keyboard bar, and a **game pad you can edit**: move and resize controls, add buttons for any key or mouse button, hold or toggle, an 8-way stick or a mouse stick, and look around in gaming mode.
 - **Clipboard and file sending** between your devices.
@@ -40,15 +49,11 @@ Upstream Solinear on Windows, Mac and Android provides these features. The iOS c
   <img src="docs/images/settings.png" width="49%" alt="The desktop app Settings: theme, language and help">
 </p>
 
-This repository is a fork of [v7ren/solinear](https://github.com/v7ren/solinear) that adds an iOS client, and two-way file sharing and single display mode in the Windows and Mac app. Everything else here (the rest of the Windows and Mac app, the Android client, the Waker) is upstream's work, kept in step with upstream.
-
-> **Status of the iOS client:** it builds (GitHub Actions, and from the command line with Xcode 27.2) and runs on real devices — an iPhone 15 Pro Max and an iPad Pro 12.9-inch, both on iOS/iPadOS 27.4 (sideloaded). It signs in to Tailscale, lists each PC as a glass card, pairs, streams (direct, single-digit-millisecond latency on a LAN), and takes keyboard, touch, mouse and on-screen-controller input. Streaming, the quality/resolution settings, multi-display selection, web pages, and file transfer between the phone and a PC have all been exercised on-device. A preview build is on the [Releases page](../../releases); the client's file-by-file notes are in [`ios/README.md`](ios/README.md), and the work list is in [TODO.md](TODO.md).
->
-> For Windows, Mac and Android, download from [upstream's latest release](https://github.com/v7ren/solinear/releases/latest).
+</details>
 
 ## Platform and Privacy Features Built In
 
-**Moonlight**, **Sunshine/Apollo** and **Tailscale** are a great way to reach your own computers: game-streaming latency, full frame rate, your own private network. But that is three apps to install and configure, with ports, pairing PINs, settings files and permissions on every machine. Please refer to diagram below.
+**Moonlight**, **Sunshine/Apollo** and **Tailscale** are a great way to reach your own computers: game-streaming latency, full frame rate, your own private network. But that is three apps to install and configure, with ports, pairing PINs, settings files and permissions on every machine. (See the [architecture diagram](#how-it-works) further down.)
 
 Solinear puts the three together in one app. Install it, sign in once, and every computer on your account shows up with a **Play** button. No port forwarding, no PINs, no config files, and no subscription.
 
@@ -56,16 +61,17 @@ Solinear puts the three together in one app. Install it, sign in once, and every
 - Your devices connect over your own Tailscale tailnet. Tailscale's coordination service sees which of your devices exist (as with any Tailscale setup); the stream itself is end-to-end encrypted by WireGuard and goes directly between devices whenever possible.
 - Hosts only pair with devices signed in to the same account, or with a guest you invited (your share link, the PC's code, and your Allow or password).
 
-## iOS client
+## The iOS client
 
-This is a new client for iOS: it streams your PCs and Macs to be viewed on you phone or tablet.  It doesn't work the other way, you cannot stream from your phone to Windows, Mac or Android. It is upstream [moonlight-ios](https://github.com/moonlight-stream/moonlight-ios) with a small patch, Solinear's own screens, the Solinear network helper built into the app (no Tailscale app and no VPN slot needed), and [SwiftTerm](https://github.com/GalaxNet-Ltd/SwiftTerm) for the Terminal screen.
+This is a new client for iOS: it streams your PCs and Macs to be viewed on your phone or tablet. It doesn't work the other way — you cannot stream from your phone to Windows, Mac or Android. It is upstream [moonlight-ios](https://github.com/moonlight-stream/moonlight-ios) with a small patch, Solinear's own screens, the Solinear network helper built into the app (no Tailscale app and no VPN slot needed), and [SwiftTerm](https://github.com/GalaxNet-Ltd/SwiftTerm) for the Terminal screen.
 
+> [!NOTE]
 > **Can iOS stream *to* a PC?** No — an iPhone or iPad can only be a client, and that's an iOS limitation, not a missing feature. Solinear's host (Apollo/Sunshine) captures the whole desktop and injects mouse and keyboard; iOS lets a sideloaded app do neither. A sandboxed app can capture only its own view or a user-started system broadcast (ReplayKit), never other apps or the home screen in the background, and Apple provides no way to inject input into iOS from another device — so a PC cannot drive an iPhone. If you only need to *view* an iOS screen on a PC, use built-in AirPlay mirroring to a third-party AirPlay receiver on Windows, or QuickTime over USB on a Mac — view-only, and outside Solinear.
 
 **On a real iPhone** (iPhone 15 Pro Max, iOS 27.4):
 
 <p>
-  <img src="ios/screenshots/iphone-signin.png" alt="Solinear on an iPhone: the Devices screen before sign-in" height="380">
+  <img src="ios/screenshots/iphone-signin.png" alt="Solinear on an iPhone: the Devices screen before sign-in" height="430">
   &nbsp;
   <img src="ios/screenshots/iphone-devices.png" alt="iPhone device list: a PC as a glass card with its wallpaper, connection and a Play button" height="430">
   &nbsp;
@@ -84,7 +90,7 @@ This is a new client for iOS: it streams your PCs and Macs to be viewed on you p
 **On a real iPad** (iPad Pro 12.9-inch, iPadOS 27.4):
 
 <p>
-  <img src="ios/screenshots/ipad-signin.png" alt="Solinear on an iPad: the Devices screen before sign-in" height="380">
+  <img src="ios/screenshots/ipad-signin.png" alt="Solinear on an iPad: the Devices screen before sign-in" height="300">
   &nbsp;
   <img src="ios/screenshots/ipad-devices.png" alt="iPad device list: each PC as a glass card with its wallpaper, connection and a Play button" height="300">
   &nbsp;
@@ -98,7 +104,19 @@ This is a new client for iOS: it streams your PCs and Macs to be viewed on you p
   <img src="ios/screenshots/ipad-about.png" alt="iPad About: build and version" height="260">
 </p>
 
-What the client does (the core is all exercised on a device; the extras noted after the list have had less on-device testing):
+### What works today
+
+| Area | Status | Notes |
+|---|---|---|
+| Streaming · multi-display · touch / gamepad / keyboard input | ✅ Exercised on-device | Direct LAN, single-digit-ms latency |
+| Quality / resolution / frame-rate settings | ✅ Exercised on-device | |
+| Web pages (a tailnet device's admin page) | ✅ Exercised on-device | NAS, router, etc. over the tailnet |
+| File transfer, phone ↔ PC | ✅ Exercised on-device | Getting files needs this fork's host build |
+| Controller screen · Do it for me · Peek · Activity · Screenshot · update notice | 🧪 Lightly tested | Builds and runs; less on-device use |
+| Single display mode (Windows host) | 🧪 Unit-tested | Picking a screen works; not yet verified in a live stream |
+| Two-way clipboard · app language switch · approving AI commands or guests from the phone · home-screen shortcuts · drag-speed & bitrate sliders | 🚧 Not in iOS yet | Available on desktop / Android |
+
+What the client does, feature by feature (the table above has the quick status):
 
 - **Sign in and device list.** A card for each of your online computers, with its wallpaper, how it is connected, and Play.
 - **One-tap connect.** Pairing happens by itself; an Apple keyboard maps the way the Mac client does (Cmd+C copies on a Windows host).
@@ -118,11 +136,8 @@ What the client does (the core is all exercised on a device; the extras noted af
 - **Terminal.** Runs one command at a time on one of your own computers (the host needs AI control with running commands switched on).
 - **Settings.** Theme, the two privacy switches, Moonlight's own settings under Advanced.
 
-Less tested on a device: the controller screen, Do it for me, Peek, Activity, the Screenshot tile and the update notice build and work, but have had less on-device use than the core streaming, settings, multi-display, web-page and file-transfer paths. The current build is on the [Releases page](../../releases).
-
-Features of the other Solinear clients that the iOS app does not have yet: approving an AI's commands or a guest from the phone, the clipboard both ways, the app language switch, home screen shortcuts, and the drag speed and bitrate sliders in Solinear's own Settings.
-
-Known issue: after signing in to Tailscale in the browser, the app sometimes does not see that the sign-in went through. Close the app and open it again.
+> [!WARNING]
+> **Known issue:** after signing in to Tailscale in the browser, the app sometimes does not see that the sign-in went through. Close the app and open it again.
 
 ### On the stream: the toolbar
 
