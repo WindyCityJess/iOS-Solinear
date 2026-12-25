@@ -46,11 +46,15 @@ This repository is a fork of [v7ren/solinear](https://github.com/v7ren/solinear)
 >
 > For Windows, Mac and Android, download from [upstream's latest release](https://github.com/v7ren/solinear/releases/latest).
 
-## Platform
+## Platform and Privacy Features Built In
 
 **Moonlight**, **Sunshine/Apollo** and **Tailscale** are a great way to reach your own computers: game-streaming latency, full frame rate, your own private network. But that is three apps to install and configure, with ports, pairing PINs, settings files and permissions on every machine. Please refer to diagram below.
 
 Solinear puts the three together in one app. Install it, sign in once, and every computer on your account shows up with a **Play** button. No port forwarding, no PINs, no config files, and no subscription.
+
+- Solinear runs **no servers**. Nothing about your devices or sessions is sent to the project.
+- Your devices connect over your own Tailscale tailnet. Tailscale's coordination service sees which of your devices exist (as with any Tailscale setup); the stream itself is end-to-end encrypted by WireGuard and goes directly between devices whenever possible.
+- Hosts only pair with devices signed in to the same account, or with a guest you invited (your share link, the PC's code, and your Allow or password).
 
 ## iOS client
 
@@ -292,12 +296,6 @@ claude mcp add --scope user solinear -- "C:\Program Files\Solinear\solinear.exe"
 | Waker | [`waker/`](waker/) | ESP-IDF 5.3 firmware using [MicroLink](https://github.com/CamM2325/microlink) (an unofficial Tailscale client for ESP32). |
 
 The design notes are in [app/CONTRACT.md](app/CONTRACT.md).
-
-## Privacy
-
-- Solinear runs **no servers**. Nothing about your devices or sessions is sent to the project.
-- Your devices connect over your own Tailscale tailnet. Tailscale's coordination service sees which of your devices exist (as with any Tailscale setup); the stream itself is end-to-end encrypted by WireGuard and goes directly between devices whenever possible.
-- Hosts only pair with devices signed in to the same account, or with a guest you invited (your share link, the PC's code, and your Allow or password).
 
 ## Status
 
