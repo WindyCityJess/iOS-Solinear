@@ -176,6 +176,17 @@ A small glass toolbar floats at the bottom center of the stream. It hides while 
 
 The details, file by file, are in [`ios/README.md`](ios/README.md).
 
+### Choosing resolution
+
+There is no single "auto" resolution switch on iOS — the native-resolution options are built into the resolution picker instead. Open **Settings → Advanced** (Moonlight's own settings) and the **Resolution** selector at the top offers:
+
+> **360p · 720p · 1080p · 4K · Safe Area · Full · Custom**
+
+**Safe Area** and **Full** are the auto/native choices: both are measured live from the screen you're actually on (and re-measured if you move the app to another display, like an external monitor), so they're the iOS equivalent of the *Native* option on the Android and desktop clients. **Full** is your device's full native resolution; **Safe Area** trims the rounded-corner / notch inset. Pick one of those to match your iPhone or iPad.
+
+> [!NOTE]
+> Resolution is a saved setting applied to the **next** stream, not a prompt that appears while you connect. **4K** is disabled on older devices, and the host (Apollo/Sunshine) still has to accept the requested mode — if a stream from **Full** on a high-DPI iPad looks wrong, fall back to **1080p**. Changing resolution mid-stream from the toolbar restarts the stream.
+
 ### Web pages: a device's admin page inside the app
 
 Besides streaming a PC, Solinear can open the **web page of a tailnet device that has no screen to stream** — a NAS's admin panel, a router, a Pi — inside the app, in its own tab, tunneled over your tailnet. Tap **Web pages** under the device cards, pick the device, and give its address and port; for a Synology NAS's DSM desktop that is `https://<nas>:5001`. The device needs only Tailscale, not Solinear, and the pages you add stay on that iPhone or iPad.
