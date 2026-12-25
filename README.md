@@ -52,9 +52,9 @@ This repository is a fork of [v7ren/solinear](https://github.com/v7ren/solinear)
 
 Solinear puts the three together in one app. Install it, sign in once, and every computer on your account shows up with a **Play** button. No port forwarding, no PINs, no config files, and no subscription.
 
-## The iOS client
+## iOS client
 
-iOS is a client: it streams your PCs and Macs, it can't be streamed. It is upstream [moonlight-ios](https://github.com/moonlight-stream/moonlight-ios) with a small patch, Solinear's own screens, the Solinear network helper built into the app (no Tailscale app and no VPN slot needed), and [SwiftTerm](https://github.com/GalaxNet-Ltd/SwiftTerm) for the Terminal screen.
+This is a new client for iOS: it streams your PCs and Macs to be viewed on you phone or tablet.  It doesn't work the other way, you cannot stream from your phone to Windows, Mac or Android. It is upstream [moonlight-ios](https://github.com/moonlight-stream/moonlight-ios) with a small patch, Solinear's own screens, the Solinear network helper built into the app (no Tailscale app and no VPN slot needed), and [SwiftTerm](https://github.com/GalaxNet-Ltd/SwiftTerm) for the Terminal screen.
 
 > **Can iOS stream *to* a PC?** No — an iPhone or iPad can only be a client, and that's an iOS limitation, not a missing feature. Solinear's host (Apollo/Sunshine) captures the whole desktop and injects mouse and keyboard; iOS lets a sideloaded app do neither. A sandboxed app can capture only its own view or a user-started system broadcast (ReplayKit), never other apps or the home screen in the background, and Apple provides no way to inject input into iOS from another device — so a PC cannot drive an iPhone. If you only need to *view* an iOS screen on a PC, use built-in AirPlay mirroring to a third-party AirPlay receiver on Windows, or QuickTime over USB on a Mac — view-only, and outside Solinear.
 
