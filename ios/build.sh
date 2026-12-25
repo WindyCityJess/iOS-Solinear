@@ -38,6 +38,10 @@ git submodule update -q --init --recursive
 git apply "$here/moonlight-ios.patch"
 # Screenshot in the stream menu saves to Photos (add only, never read)
 /usr/libexec/PlistBuddy -c "Add :NSPhotoLibraryAddUsageDescription string 'Solinear saves the screenshots you take of a stream to your photos.'" Limelight/Limelight-Info.plist
+# Background audio mode: keep the stream's host audio (and so the connection) alive while the app is
+# backgrounded, beyond iOS's ~30 s suspend. Pairs with the Playback audio session kept active in
+# Connection.m. Note: UIBackgroundModes=audio is reviewed by the App Store and costs battery.
+/usr/libexec/PlistBuddy -c "Add :UIBackgroundModes array" -c "Add :UIBackgroundModes:0 string audio" Limelight/Limelight-Info.plist
 mkdir -p Solinear
 cp -R "$here"/Solinear/* Solinear/
 # Solinear's app icon in place of Moonlight's

@@ -137,7 +137,7 @@ index d3b1463..bcfad8d 100644
  		<string>UIInterfaceOrientationLandscapeRight</string>
  	</array>
 diff --git a/Limelight/Stream/Connection.m b/Limelight/Stream/Connection.m
-index cad9938..4a38a48 100644
+index cad9938..82a7907 100644
 --- a/Limelight/Stream/Connection.m
 +++ b/Limelight/Stream/Connection.m
 @@ -7,6 +7,7 @@
@@ -148,7 +148,27 @@ index cad9938..4a38a48 100644
  #import "Utils.h"
  
  #import <VideoToolbox/VideoToolbox.h>
-@@ -292,6 +293,11 @@ void ArCleanup(void)
+@@ -264,8 +265,17 @@ int ArInit(int audioConfiguration, POPUS_MULTISTREAM_CONFIGURATION opusConfig, v
+     }
+     
+     // Disable lowering volume of other audio streams (SDL sets AVAudioSessionCategoryOptionDuckOthers by default)
+-    [[AVAudioSession sharedInstance] setCategory:AVAudioSessionCategoryPlayback withOptions:AVAudioSessionCategoryOptionMixWithOthers error:nil];
+-    
++    AVAudioSession* audioSession = [AVAudioSession sharedInstance];
++    [audioSession setCategory:AVAudioSessionCategoryPlayback withOptions:AVAudioSessionCategoryOptionMixWithOthers error:nil];
++
++    // Solinear: the Playback category above is what makes the app eligible for the UIBackgroundModes
++    // "audio" background mode (declared in Limelight-Info.plist by ios/build.sh). Keep the session active
++    // here and never deactivate it on resignActive/background, so host audio keeps flowing and iOS keeps
++    // the app (and therefore the stream) running after it is backgrounded, past the ~30 s plain-app
++    // suspend. iOS only extends background time while audio is actually being played, so a muted or
++    // silent stream can still be suspended.
++    [audioSession setActive:YES error:nil];
++
+     return 0;
+ }
+ 
+@@ -292,6 +302,11 @@ void ArCleanup(void)
  void ArDecodeAndPlaySample(char* sampleData, int sampleLength)
  {
      int decodeLen;
@@ -199,7 +219,7 @@ index d2e16cc..1f100ed 100755
  
  - (UIViewController*)childViewControllerForHomeIndicatorAutoHidden
 diff --git a/Limelight/ViewControllers/StreamFrameViewController.m b/Limelight/ViewControllers/StreamFrameViewController.m
-index ae3b970..2c5d7bf 100644
+index ae3b970..1bdf426 100644
 --- a/Limelight/ViewControllers/StreamFrameViewController.m
 +++ b/Limelight/ViewControllers/StreamFrameViewController.m
 @@ -7,6 +7,7 @@
@@ -210,15 +230,42 @@ index ae3b970..2c5d7bf 100644
  #import "MainFrameViewController.h"
  #import "VideoDecoderRenderer.h"
  #import "StreamManager.h"
-@@ -38,6 +39,7 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
+@@ -37,11 +38,22 @@
+ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
  #endif
  
++// Solinear: how long the stream is kept connected after the app is sent to the background (the user
++// switches to another app) before it is torn down. A quick app switch should come back to a live
++// stream instead of a full reconnect. iOS suspends a plain app after about 30 s in the background, so
++// the connection cannot outlive that without an audio/VoIP background mode; this window simply uses as
++// much background time as iOS grants. Override (seconds) in NSUserDefaults under "sol.bgGrace"; 0
++// restores Moonlight's "disconnect immediately" behavior.
++static const NSTimeInterval SOL_BACKGROUND_GRACE_SECONDS = 300;
++
  @implementation StreamFrameViewController {
 +    BOOL _solinear; // Solinear's stream controls are on this screen and own the picture's size and position
      ControllerSupport *_controllerSupport;
      StreamManager *_streamMan;
      TemporarySettings *_settings;
-@@ -200,7 +202,7 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
+     NSTimer *_inactivityTimer;
++    NSTimer *_backgroundGraceTimer;             // Solinear: delays teardown while briefly backgrounded
++    UIBackgroundTaskIdentifier _backgroundTask; // Solinear: keeps the app running during that window
+     NSTimer *_statsUpdateTimer;
+     UITapGestureRecognizer *_menuTapGestureRecognizer;
+     UITapGestureRecognizer *_menuDoubleTapGestureRecognizer;
+@@ -169,7 +181,10 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
+                                    connectionCallbacks:self];
+     NSOperationQueue* opQueue = [[NSOperationQueue alloc] init];
+     [opQueue addOperation:_streamMan];
+-    
++
++    // Solinear: no background task is held until the app is actually backgrounded
++    _backgroundTask = UIBackgroundTaskInvalid;
++
+     [[NSNotificationCenter defaultCenter] addObserver:self
+                                              selector:@selector(applicationWillResignActive:)
+                                                  name:UIApplicationWillResignActiveNotification
+@@ -200,7 +215,7 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
  #endif
      
      // Only enable scroll and zoom in absolute touch mode
@@ -227,7 +274,7 @@ index ae3b970..2c5d7bf 100644
          _scrollView = [[UIScrollView alloc] initWithFrame:self.view.frame];
  #if !TARGET_OS_TV
          [_scrollView.panGestureRecognizer setMinimumNumberOfTouches:2];
-@@ -222,6 +224,14 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
+@@ -222,6 +237,14 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
      [self.view addSubview:_stageLabel];
      [self.view addSubview:_spinner];
      [self.view addSubview:_tipLabel];
@@ -242,7 +289,7 @@ index ae3b970..2c5d7bf 100644
  }
  
  - (void)viewDidLayoutSubviews {
-@@ -239,7 +249,7 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
+@@ -239,7 +262,7 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
              _scrollView.contentSize = bounds.size;
          }
      }
@@ -251,7 +298,108 @@ index ae3b970..2c5d7bf 100644
          _streamView.frame = bounds;
      }
  
-@@ -752,11 +762,14 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
+@@ -265,6 +288,7 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
+             [_inactivityTimer invalidate];
+             _inactivityTimer = nil;
+         }
++        [self cancelBackgroundGrace];
+         [[NSNotificationCenter defaultCenter] removeObserver:self];
+     }
+ }
+@@ -387,18 +411,85 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
+         [_inactivityTimer invalidate];
+         _inactivityTimer = nil;
+     }
++
++    // Solinear: we came back within the grace window after being backgrounded; keep the stream and
++    // release the background task we were holding.
++    if (_backgroundGraceTimer != nil || _backgroundTask != UIBackgroundTaskInvalid) {
++        Log(LOG_I, @"Foregrounded again within the grace window; keeping the stream alive");
++        [self cancelBackgroundGrace];
++    }
+ }
+ 
+-// This fires when the home button is pressed
++// This fires when the home button is pressed, or the user switches to another app.
+ - (void)applicationDidEnterBackground:(UIApplication *)application {
+-    Log(LOG_I, @"Terminating stream immediately for backgrounding");
++    // Solinear: don't tear the stream down the instant we're backgrounded. A brief app switch
++    // (Cmd-Tab on an iPad, Control Center, a glance at another app) should return to a live stream.
++    // We take a background task so iOS keeps running us for as long as it allows, and only disconnect
++    // once we've stayed backgrounded past the grace window or iOS tells us our time is up. iOS
++    // suspends a plain app after about 30 s in the background, so this cannot keep the connection
++    // alive indefinitely without an audio/VoIP background mode; it just uses the time iOS grants.
++    [self cancelBackgroundGrace];
++
++    NSTimeInterval grace = SOL_BACKGROUND_GRACE_SECONDS;
++    NSNumber* override = [[NSUserDefaults standardUserDefaults] objectForKey:@"sol.bgGrace"];
++    if (override != nil) {
++        grace = [override doubleValue];
++    }
+ 
+-    if (_inactivityTimer != nil) {
+-        [_inactivityTimer invalidate];
+-        _inactivityTimer = nil;
++    if (grace > 0) {
++        __weak typeof(self) weakSelf = self;
++        _backgroundTask = [[UIApplication sharedApplication] beginBackgroundTaskWithName:@"SolinearStreamGrace"
++                                                                      expirationHandler:^{
++            // iOS is about to suspend us: give up the stream cleanly before it does
++            Log(LOG_I, @"Background time expired; terminating stream");
++            [weakSelf backgroundGraceEnded];
++        }];
++    }
++
++    if (grace <= 0 || _backgroundTask == UIBackgroundTaskInvalid) {
++        // Grace disabled, or iOS granted no background time: keep Moonlight's old behavior
++        Log(LOG_I, @"Terminating stream immediately for backgrounding");
++        [self backgroundGraceEnded];
++        return;
++    }
++
++    Log(LOG_I, @"Backgrounded; keeping the stream for up to %.0f s", grace);
++    _backgroundGraceTimer = [NSTimer scheduledTimerWithTimeInterval:grace
++                                                            target:self
++                                                          selector:@selector(backgroundGraceTimerExpired:)
++                                                          userInfo:nil
++                                                           repeats:NO];
++}
++
++- (void)backgroundGraceTimerExpired:(NSTimer*)timer {
++    Log(LOG_I, @"Stayed backgrounded past the grace window; terminating stream");
++    [self backgroundGraceEnded];
++}
++
++// Tear the stream down and release the background task. Safe to call more than once and from the
++// background-task expiration handler (which can run on an arbitrary thread).
++- (void)backgroundGraceEnded {
++    if ([NSThread isMainThread]) {
++        [self cancelBackgroundGrace];
++        [self returnToMainFrame];
++    }
++    else {
++        dispatch_async(dispatch_get_main_queue(), ^{
++            [self cancelBackgroundGrace];
++            [self returnToMainFrame];
++        });
++    }
++}
++
++- (void)cancelBackgroundGrace {
++    if (_backgroundGraceTimer != nil) {
++        [_backgroundGraceTimer invalidate];
++        _backgroundGraceTimer = nil;
++    }
++    if (_backgroundTask != UIBackgroundTaskInvalid) {
++        [[UIApplication sharedApplication] endBackgroundTask:_backgroundTask];
++        _backgroundTask = UIBackgroundTaskInvalid;
+     }
+-    
+-    [self returnToMainFrame];
+ }
+ 
+ #if !TARGET_OS_TV
+@@ -752,11 +843,14 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
      return NO;
  }
  

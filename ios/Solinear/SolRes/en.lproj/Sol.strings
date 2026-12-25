@@ -213,6 +213,9 @@
 "sol_sc_sending_pct" = "Sending… %1$d%%";
 "sol_sc_sent" = "Sent to %1$@'s Files folder";
 "sol_sc_send_failed" = "Send failed: %1$@";
+"sol_send_photos" = "Photos";
+"sol_send_docs" = "Files";
+"sol_sc_preparing" = "Preparing…";
 "sol_sc_close_menu" = "Close the menu";
 "sol_sc_close" = "✕ CLOSE";
 "sol_sc_checking" = "Checking the connection…";
@@ -246,6 +249,7 @@
 "sol_sc_gaming_hint" = "mouse captured for 3D games; drag = look around (no click), tap = click";
 "sol_sc_lock_view" = "Lock zoom and position";
 "sol_sc_lock_view_hint" = "no accidental pinch or pan";
+"sol_sc_showcursor" = "Show cursor";
 "sol_sc_keyboard" = "Keyboard";
 "sol_sc_custom" = "Custom";
 "sol_sc_game_pad" = "Game pad";
@@ -256,7 +260,7 @@
 "sol_sc_smooth" = "Smooth";
 "sol_sc_auto" = "Auto";
 "sol_sc_sharp" = "Sharp";
-"sol_sc_phone" = "Phone";
+"sol_sc_phone" = "This screen";
 "sol_sc_stats" = "Show stream stats";
 "sol_sc_connected" = "Connected";
 "sol_sc_conn_unknown" = "Connection unknown";

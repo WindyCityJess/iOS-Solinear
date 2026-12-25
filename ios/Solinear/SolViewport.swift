@@ -69,6 +69,7 @@ final class SolViewport: NSObject, SolVirtualMouseListener, UIGestureRecognizerD
     private let hw: CGFloat, hh: CGFloat // the picture in host pixels
     private let mouse = SolVirtualMouse()
     private let dot = SolMouseDot()
+    private let cursor = SolCursor()
     private let hint = UILabel()
     private let hintBox = UIView()
     private let prefs = UserDefaults.standard
@@ -76,6 +77,7 @@ final class SolViewport: NSObject, SolVirtualMouseListener, UIGestureRecognizerD
     private var cx: CGFloat, cy: CGFloat   // the host pointer, host pixels
     private var zoom: CGFloat = 1, ox: CGFloat = 0, oy: CGFloat = 0
     private var enabled: Bool, shrunk = false, touch = false, gaming = false, viewLocked = false
+    private var showCursor: Bool
     private var rw: CGFloat = 0, rh: CGFloat = 0
 
     // finger gestures on the picture
@@ -105,6 +107,7 @@ final class SolViewport: NSObject, SolVirtualMouseListener, UIGestureRecognizerD
         cx = hw / 2
         cy = hh / 2
         enabled = prefs.object(forKey: "sol.vmouse_on") as? Bool ?? true
+        showCursor = prefs.object(forKey: "sol.showcursor") as? Bool ?? true
         super.init()
 
         mouse.listener = self
@@ -132,6 +135,7 @@ final class SolViewport: NSObject, SolVirtualMouseListener, UIGestureRecognizerD
         ])
         overlay.addSubview(mouse)
         overlay.addSubview(dot)
+        overlay.insertSubview(cursor, at: 0) // over the picture, under the controls: it marks the pointer, never takes a touch
 
         let fingers = SolFingerRecognizer()
         fingers.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
@@ -171,6 +175,14 @@ final class SolViewport: NSObject, SolVirtualMouseListener, UIGestureRecognizerD
     func setGaming(_ g: Bool) {
         gaming = g
         lookTouch = nil
+        refresh()
+    }
+
+    /// The arrow that marks where Solinear is steering the host pointer (default on): the host doesn't always
+    /// composite its own cursor into cursor-only motion, so Solinear draws one.
+    func setShowCursor(_ on: Bool) {
+        showCursor = on
+        prefs.set(on, forKey: "sol.showcursor")
         refresh()
     }
 
@@ -237,6 +249,7 @@ final class SolViewport: NSObject, SolVirtualMouseListener, UIGestureRecognizerD
 
     private func place() {
         mouse.frame.origin = CGPoint(x: sx - SolViewport.tipX - SolVirtualMouse.padPx, y: sy - SolViewport.tipY - SolVirtualMouse.padPx)
+        cursor.frame.origin = CGPoint(x: sx - SolCursor.tip.x, y: sy - SolCursor.tip.y)
     }
 
     private func follow() {
@@ -302,6 +315,9 @@ final class SolViewport: NSObject, SolVirtualMouseListener, UIGestureRecognizerD
     }
 
     private var ringShown: Bool { return enabled && !shrunk && !touch && !gaming }
+    // The arrow is a Touch-mode aid only: in Cursor mode the ring mouse already shows where the pointer is, and
+    // gaming uses relative capture with no meaningful on-screen pointer. So the overlay shows only in Touch mode.
+    private var cursorShown: Bool { return showCursor && touch && !gaming }
 
     private func refresh() {
         stopTicks()
@@ -310,6 +326,7 @@ final class SolViewport: NSObject, SolVirtualMouseListener, UIGestureRecognizerD
             mouse.releaseAll()
         }
         mouse.isHidden = !ringShown
+        cursor.isHidden = !cursorShown
         let d = enabled && shrunk && !touch && !gaming
         dot.isHidden = !d
         if d {
@@ -595,6 +612,7 @@ final class SolViewport: NSObject, SolVirtualMouseListener, UIGestureRecognizerD
         let s = scale
         cx = min(max((c.x - ox) / s, 0), hw - 1)
         cy = min(max((c.y - oy) / s, 0), hh - 1)
+        place() // keep the arrow on the pointer in Touch mode (Cursor mode goes through moveBy)
         sendPos()
     }
 
@@ -615,5 +633,48 @@ final class SolViewport: NSObject, SolVirtualMouseListener, UIGestureRecognizerD
             return 0
         }
         return hypot(pts[0].at.x - pts[1].at.x, pts[0].at.y - pts[1].at.y)
+    }
+}
+
+/// A plain arrow pointer drawn over the picture at the spot Solinear is steering the host pointer to. On a
+/// Windows host the real cursor isn't always composited into cursor-only motion, so this stands in for it: a
+/// generic arrow, not the host's actual shape, and in relative modes it can drift slightly from the true cursor
+/// (host mouse acceleration). Non-interactive — it never takes a touch. Its hotspot (the arrow's tip) sits at the
+/// view's `tip` point, so SolViewport places the view at (pointer − tip).
+final class SolCursor: UIView {
+    static let tip = CGPoint(x: 2, y: 2) // padding that keeps the outline off the view edge; also the arrow's tip
+    private static let scale: CGFloat = 1.5
+    // a classic pointer, tip at (0, 0), points in order; multiplied by `scale` when drawn
+    private static let shape: [CGPoint] = [
+        CGPoint(x: 0, y: 0), CGPoint(x: 0, y: 14), CGPoint(x: 3.5, y: 10.8),
+        CGPoint(x: 6, y: 16.6), CGPoint(x: 8.3, y: 15.6), CGPoint(x: 5.8, y: 9.9),
+        CGPoint(x: 10, y: 9.9),
+    ]
+
+    init() {
+        let s = SolCursor.scale
+        super.init(frame: CGRect(x: 0, y: 0, width: 10 * s + SolCursor.tip.x * 2, height: 16.6 * s + SolCursor.tip.y * 2))
+        backgroundColor = .clear
+        isOpaque = false
+        isUserInteractionEnabled = false // the picture and the controls keep every touch
+        contentMode = .redraw
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override func draw(_ rect: CGRect) {
+        let s = SolCursor.scale
+        let p = UIBezierPath()
+        for (i, pt) in SolCursor.shape.enumerated() {
+            let q = CGPoint(x: SolCursor.tip.x + pt.x * s, y: SolCursor.tip.y + pt.y * s)
+            if i == 0 { p.move(to: q) } else { p.addLine(to: q) }
+        }
+        p.close()
+        p.lineJoinStyle = .round
+        UIColor.white.setFill()
+        p.fill()
+        p.lineWidth = 1.2
+        UIColor(hex: 0x8C000000).setStroke() // a soft dark outline: it stands out on light and dark alike
+        p.stroke()
     }
 }

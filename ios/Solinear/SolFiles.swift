@@ -17,6 +17,7 @@
 
 import UIKit
 import UniformTypeIdentifiers
+import PhotosUI
 
 enum SolFiles {
     private static let chunk = 512 << 10
@@ -360,7 +361,7 @@ enum SolFiles {
 }
 
 /// Picks files on the phone and sends them to a computer, saying how it goes through `status`.
-final class SolFileSender: NSObject, UIDocumentPickerDelegate {
+final class SolFileSender: NSObject, UIDocumentPickerDelegate, PHPickerViewControllerDelegate {
     private let host: SolHost
     private let status: (_ text: String, _ finished: Bool, _ failed: Bool) -> Void
     private static var live: SolFileSender? // the picker does not keep its delegate
@@ -370,9 +371,37 @@ final class SolFileSender: NSObject, UIDocumentPickerDelegate {
         self.status = status
     }
 
+    /// Ask what to send: Photos (screenshots and the camera roll) or Files (documents). The document picker on its
+    /// own cannot see Photos, so sending a screenshot needs the Photos picker.
     func pick(from controller: UIViewController) {
+        let sheet = UIAlertController(title: Sol.s("sol_sc_send_files"), message: nil, preferredStyle: .actionSheet)
+        sheet.addAction(UIAlertAction(title: Sol.s("sol_send_photos"), style: .default) { [weak self, weak controller] _ in
+            if let c = controller { self?.pickPhotos(from: c) }
+        })
+        sheet.addAction(UIAlertAction(title: Sol.s("sol_send_docs"), style: .default) { [weak self, weak controller] _ in
+            if let c = controller { self?.pickDocuments(from: c) }
+        })
+        sheet.addAction(UIAlertAction(title: Sol.s("sol_cancel"), style: .cancel))
+        if let pop = sheet.popoverPresentationController { // iPad: anchor the sheet so it has somewhere to point
+            pop.sourceView = controller.view
+            pop.sourceRect = CGRect(x: controller.view.bounds.midX, y: controller.view.bounds.maxY - 1, width: 1, height: 1)
+            pop.permittedArrowDirections = []
+        }
+        controller.present(sheet, animated: true)
+    }
+
+    private func pickDocuments(from controller: UIViewController) {
         let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: true)
         picker.allowsMultipleSelection = true
+        picker.delegate = self
+        SolFileSender.live = self
+        controller.present(picker, animated: true)
+    }
+
+    private func pickPhotos(from controller: UIViewController) {
+        var config = PHPickerConfiguration() // no library permission needed: PHPicker runs out of process
+        config.selectionLimit = 0            // 0 = no limit, so several screenshots at once
+        let picker = PHPickerViewController(configuration: config)
         picker.delegate = self
         SolFileSender.live = self
         controller.present(picker, animated: true)
@@ -384,6 +413,52 @@ final class SolFileSender: NSObject, UIDocumentPickerDelegate {
 
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
         SolFileSender.live = nil
+        send(urls)
+    }
+
+    func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+        picker.dismiss(animated: true)
+        if results.isEmpty {
+            SolFileSender.live = nil
+            return
+        }
+        status(Sol.s("sol_sc_preparing"), false, false)
+        // PHPicker hands back item providers, not files: copy each to a temp file we keep until it is sent.
+        let group = DispatchGroup()
+        let lock = NSLock()
+        var urls: [URL] = []
+        for r in results {
+            let p = r.itemProvider
+            let typeId = p.registeredTypeIdentifiers.first { UTType($0)?.conforms(to: .image) == true }
+                ?? p.registeredTypeIdentifiers.first { UTType($0)?.conforms(to: .movie) == true }
+                ?? p.registeredTypeIdentifiers.first
+            guard let id = typeId else { continue }
+            group.enter()
+            p.loadFileRepresentation(forTypeIdentifier: id) { src, _ in
+                defer { group.leave() }
+                guard let src = src else { return }
+                // the handed-back file is deleted when this returns, so copy it somewhere that lasts until sent
+                let dst = FileManager.default.temporaryDirectory
+                    .appendingPathComponent(UUID().uuidString + "-" + src.lastPathComponent)
+                try? FileManager.default.removeItem(at: dst)
+                do {
+                    try FileManager.default.copyItem(at: src, to: dst)
+                    lock.lock(); urls.append(dst); lock.unlock()
+                } catch {}
+            }
+        }
+        group.notify(queue: .main) { [weak self] in
+            SolFileSender.live = nil
+            guard let self = self else { return }
+            if urls.isEmpty {
+                self.status(Sol.s("sol_sc_send_failed", "—"), true, true)
+            } else {
+                self.send(urls)
+            }
+        }
+    }
+
+    private func send(_ urls: [URL]) {
         if urls.isEmpty {
             return
         }

@@ -81,6 +81,10 @@ typedef NS_ENUM(NSInteger, SolPairState) {
 + (NSDictionary<NSString*, NSNumber*>*)videoSettings;
 /// Saves them (every other Moonlight setting stays). They apply to the next stream.
 + (void)setVideoWidth:(int)width height:(int)height match:(BOOL)match fps:(int)fps bitrate:(int)kbps;
+/// YES (the default) when Solinear sizes the stream to this device's own screen, so the stream's aspect
+/// matches the device: an iPad streams 4:3 at its native pixels instead of a letterboxed 16:9. The Picture
+/// size control turns it off when the user forces a fixed resolution. Backed by the "sol.autores" default.
++ (BOOL)autoMatchResolution;
 /// Moonlight's default bitrate (kbps) for a picture size and frame rate.
 + (int)defaultBitrateForWidth:(int)width height:(int)height fps:(int)fps;
 

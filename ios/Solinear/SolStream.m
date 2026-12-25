@@ -113,14 +113,26 @@ BOOL SolStreamAttach(UIViewController* controller, UIView* streamView, int width
     return solStreamMuted;
 }
 
+// Solinear sizes the stream to the connecting device's own screen by default, so the aspect matches it (an
+// iPad gets 4:3 at native pixels, not a letterboxed 16:9). This is the source of truth for "match": it holds
+// even on a fresh install, where Moonlight's own resolutionMode is still the FIXED 16:9 default.
+static NSString* const SolAutoResKey = @"sol.autores";
+
++ (BOOL)autoMatchResolution {
+    NSUserDefaults* d = [NSUserDefaults standardUserDefaults];
+    return [d objectForKey:SolAutoResKey] == nil ? YES : [d boolForKey:SolAutoResKey];
+}
+
 + (NSDictionary<NSString*, NSNumber*>*)videoSettings {
     TemporarySettings* s = [[[DataManager alloc] init] getSettings];
     return @{@"width": s.width ?: @1920, @"height": s.height ?: @1080,
-             @"match": @(s.resolutionMode != RESOLUTION_MODE_FIXED),
+             @"match": @([self autoMatchResolution]),
              @"fps": s.framerate ?: @60, @"bitrate": s.bitrate ?: @10000};
 }
 
 + (void)setVideoWidth:(int)width height:(int)height match:(BOOL)match fps:(int)fps bitrate:(int)kbps {
+    // Remember the user's choice: match this device's screen (the default) or a fixed resolution (the override).
+    [[NSUserDefaults standardUserDefaults] setBool:match forKey:SolAutoResKey];
     DataManager* dataMan = [[DataManager alloc] init];
     TemporarySettings* s = [dataMan getSettings];
     // matching the screen keeps the kind of matching Moonlight's own settings chose (whole screen or safe area)
@@ -366,9 +378,13 @@ BOOL SolStreamAttach(UIViewController* controller, UIView* streamView, int width
         streamConfig.frameRate = (int)screen.maximumFramesPerSecond;
     }
 
-    if (streamSettings.resolutionMode == RESOLUTION_MODE_FULL ||
+    if ([SolInput autoMatchResolution] ||
+        streamSettings.resolutionMode == RESOLUTION_MODE_FULL ||
         streamSettings.resolutionMode == RESOLUTION_MODE_SAFE_AREA) {
-        // Match the display we're about to stream on
+        // Match the display we're about to stream on. getDisplayResolutionForWindow reports native pixels, so an
+        // iPad Pro 12.9" in full screen asks for 2732x2048 (4:3): the host's dd_resolution_option = auto then
+        // switches its desktop to 4:3 and the picture fills the iPad instead of being letterboxed. We honour
+        // autoMatchResolution even in the FIXED default so a fresh install already matches this device.
         CGSize displayResolution = [Utils getDisplayResolutionForWindow:window
                                                                safeArea:streamSettings.resolutionMode == RESOLUTION_MODE_SAFE_AREA];
         streamConfig.width = displayResolution.width;

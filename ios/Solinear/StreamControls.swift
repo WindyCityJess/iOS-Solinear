@@ -563,6 +563,9 @@ final class StreamControls: NSObject, SolViewportListener, SolKeyBarListener, So
         panel.addArrangedSubview(toggle(Sol.s("sol_sc_lock_view"), Sol.s("sol_sc_lock_view_hint"), false) { [weak self] on in
             self?.viewport.setViewLocked(on)
         })
+        panel.addArrangedSubview(toggle(Sol.s("sol_sc_showcursor"), nil, prefs.object(forKey: "sol.showcursor") as? Bool ?? true) { [weak self] on in
+            self?.viewport.setShowCursor(on)
+        })
 
         section(Sol.s("sol_sc_keyboard"))
         panel.addArrangedSubview(grid([
@@ -584,7 +587,7 @@ final class StreamControls: NSObject, SolViewportListener, SolKeyBarListener, So
 
     // MARK: - Picture: quality, resolution, frame rate (each restarts the stream)
 
-    private static let sizes: [(Int, Int)] = [(0, 0), (1920, 1080), (2560, 1440), (3840, 2160)] // (0, 0) = this phone's screen
+    private static let sizes: [(Int, Int)] = [(0, 0), (1920, 1080), (2560, 1440), (3840, 2160)] // (0, 0) = match this device's screen (its aspect and native pixels; the default)
     private static let rates = [30, 60, 120]
 
     private func buildPicture() {
