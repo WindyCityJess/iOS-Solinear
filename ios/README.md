@@ -6,11 +6,12 @@ network helper built into the app as a Go library (`app/helper/mobile`, via gomo
 [SwiftTerm](https://github.com/GalaxNet-Ltd/SwiftTerm) (MIT) for the Terminal screen. iOS is a client: it streams
 your PCs and Macs, it can't be streamed.
 
-**Status: it builds (GitHub Actions, `.github/workflows/ios.yml`) and has had its first run on an iPhone
-(2026-12-20, sideloaded): it starts, signs in to Tailscale, shows the PC as a card, pairs (the first time only after
-restarting the app), streams, and typing on the keyboard reaches the PC. The same day it also connected and worked
-on an iPad Pro (5th generation, iPadOS 27.4). Getting files and the mouse and touch modes have not been tried on a
-device yet.** Expect things to fix as they are.
+**Status: it builds (GitHub Actions `.github/workflows/ios.yml`, and from the command line with Xcode 27.2) and
+runs on real devices — an iPhone 15 Pro Max and an iPad Pro 12.9-inch, both on iOS/iPadOS 27.4 (sideloaded). It
+starts, signs in to Tailscale, lists each PC as a glass card, pairs, streams (direct, single-digit-millisecond
+latency on a LAN), and takes keyboard, touch, mouse and on-screen-controller input. Streaming, the
+quality/resolution settings, multi-display selection, web pages, and file transfer have all been exercised
+on-device.** Expect things to keep improving.
 
 ## What it does
 
@@ -20,7 +21,36 @@ device yet.** Expect things to fix as they are.
   <img src="screenshots/ipad-signin.png" alt="Solinear on an iPad: the Devices screen before sign-in" height="420">
 </p>
 
-*The first screen on an iPhone and an iPad. These two pictures come from the iOS Simulator, which is not on anyone's network, so they stop at sign-in; pictures of the device list and a stream from real devices are still to come.*
+*The first screen on an iPhone and an iPad, from the iOS Simulator (not on a network, so they stop at sign-in).*
+
+On real devices (iPad Pro 12.9-inch, iPadOS 27.4):
+
+<p>
+  <img src="screenshots/ipad-devices.png" alt="Device list: each PC as a glass card with its wallpaper, connection and a Play button" height="300">
+  &nbsp;
+  <img src="screenshots/ipad-stream-gamepad.png" alt="Streaming a PC with the on-screen controller overlay and a latency badge" height="300">
+</p>
+<p>
+  <img src="screenshots/ipad-stream-settings.png" alt="In-stream settings: resolution, frame rate, bitrate, codec, HDR" height="260">
+  &nbsp;
+  <img src="screenshots/ipad-settings.png" alt="Settings: theme and the privacy switches" height="260">
+  &nbsp;
+  <img src="screenshots/ipad-about.png" alt="About: build and version" height="260">
+</p>
+
+*(The signed-in email and the tailnet IP are redacted in these.)*
+
+### Recent client improvements
+
+- **Match-the-device resolution** on connect (4:3 iPads fill correctly); the host follows automatically, with a
+  "This screen / 1080p / 1440p / 4K" override.
+- **Stays connected across quick app switches**: a short grace window plus a background-audio mode keep a stream
+  alive when you tab away briefly, instead of dropping immediately.
+- **On-screen cursor** in Touch mode, so you can see where the pointer is on the streamed desktop.
+- **Send Photos**: file transfer to the host now offers a Photos picker as well as Files, so screenshots and
+  photos send straight from the camera roll.
+- **Wake-on-LAN from anywhere** via a Solinear Waker — including a software one you can run on an always-on
+  Synology NAS (see [`waker/synology/`](../waker/synology/)).
 
 1. Starts the network node in the app (`SolNode`: `MobileStart(stateDir, hostname)` → `"<port> <token>"`, the
    control API in `app/CONTRACT.md` "Network helper"). No Tailscale app and no VPN slot.
