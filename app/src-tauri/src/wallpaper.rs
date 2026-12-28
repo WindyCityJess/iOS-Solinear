@@ -91,10 +91,16 @@ fn source() -> Option<PathBuf> {
 
 #[cfg(target_os = "macos")]
 fn source() -> Option<PathBuf> {
-    // shortcut: the first desktop's picture only, and a dynamic or folder wallpaper may answer its folder (then
-    // there is none to show); upgrade if people ask
-    let out = run_for(std::process::Command::new("osascript").args(["-e", "tell application \"System Events\" to get picture of current desktop"]), Duration::from_secs(5))?;
-    Some(PathBuf::from(String::from_utf8_lossy(&out).trim())).filter(|p| p.is_file())
+    // The card shows the desktop itself, as a screenshot of the main display — not the wallpaper file. A Mac's
+    // desktop may be a plain colour (no wallpaper picture to read), and reading the wallpaper would need System
+    // Events (osascript). screencapture needs only the Screen Recording permission Solinear already uses for Peek:
+    // no GPU, no System Events. A fresh capture each look (removed first, so its mtime/len tell current() it
+    // changed) lets the card follow the live desktop, at most once every CHECK_EVERY.
+    let out = std::env::temp_dir().join(format!("solinear-deskcard-{}.png", std::process::id()));
+    let _ = std::fs::remove_file(&out);
+    let ok = std::process::Command::new("screencapture").args(["-x", "-t", "png"]).arg(&out)
+        .status().map(|s| s.success()).unwrap_or(false);
+    (ok && out.is_file()).then_some(out)
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
