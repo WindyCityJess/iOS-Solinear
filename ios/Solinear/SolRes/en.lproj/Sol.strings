@@ -244,6 +244,7 @@
 "sol_sc_mouse" = "Mouse";
 "sol_sc_cursor" = "Cursor";
 "sol_sc_touch" = "Touch";
+"sol_sc_trackpad" = "Trackpad";
 "sol_sc_vmouse" = "Virtual mouse";
 "sol_sc_gaming" = "Gaming mode";
 "sol_sc_gaming_hint" = "mouse captured for 3D games; drag = look around (no click), tap = click";
@@ -260,7 +261,7 @@
 "sol_sc_smooth" = "Smooth";
 "sol_sc_auto" = "Auto";
 "sol_sc_sharp" = "Sharp";
-"sol_sc_phone" = "This screen";
+"sol_sc_phone" = "Auto";
 "sol_sc_stats" = "Show stream stats";
 "sol_sc_connected" = "Connected";
 "sol_sc_conn_unknown" = "Connection unknown";

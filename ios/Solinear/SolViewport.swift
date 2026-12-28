@@ -10,6 +10,29 @@
 import UIKit
 import UIKit.UIGestureRecognizerSubclass
 
+/// How a finger on the picture drives the host pointer.
+/// - cursor: the ring mouse (the ring's tip is the pointer; a finger pans/pinches the picture).
+/// - touch: tap the picture to click there (absolute); a one-finger drag pans, a drag after a rest drags with the button.
+/// - trackpad: drag anywhere to move the pointer (relative, like a laptop trackpad); the drawn arrow follows.
+enum SolPointerMode: Equatable {
+    case cursor, touch, trackpad
+
+    init(pref: String?) {
+        switch pref {
+        case "touch": self = .touch
+        case "trackpad": self = .trackpad
+        default: self = .cursor
+        }
+    }
+    var pref: String {
+        switch self {
+        case .cursor: return "cursor"
+        case .touch: return "touch"
+        case .trackpad: return "trackpad"
+        }
+    }
+}
+
 /// Takes every finger that lands on the picture (not a mouse, pencil or trackpad: those stay Moonlight's) and hands
 /// the raw touches on, so Moonlight's own touch handling never sees them.
 final class SolFingerRecognizer: UIGestureRecognizer {
@@ -76,7 +99,9 @@ final class SolViewport: NSObject, SolVirtualMouseListener, UIGestureRecognizerD
 
     private var cx: CGFloat, cy: CGFloat   // the host pointer, host pixels
     private var zoom: CGFloat = 1, ox: CGFloat = 0, oy: CGFloat = 0
-    private var enabled: Bool, shrunk = false, touch = false, gaming = false, viewLocked = false
+    private var enabled: Bool, shrunk = false, gaming = false, viewLocked = false
+    private var pm: SolPointerMode = .cursor
+    private var touch: Bool { pm != .cursor }   // "touch-style" input (not the ring): Touch or Trackpad
     private var showCursor: Bool
     private var rw: CGFloat = 0, rh: CGFloat = 0
 
@@ -85,6 +110,7 @@ final class SolViewport: NSObject, SolVirtualMouseListener, UIGestureRecognizerD
     private var maxPts = 0
     private var downTime: TimeInterval = 0
     private var moved: CGFloat = 0, d0: CGFloat = 0, z0: CGFloat = 1, lastC = CGPoint.zero, scrollAcc: CGFloat = 0
+    private var wheelLast: CGFloat = 0 // running indirect-scroll (mouse wheel) translation, to send deltas
     private var mode = 0 // 0 undecided, 1 pinch, 2 scroll
     private var pinching = false
     private enum One { case none, view, cursor }
@@ -144,6 +170,16 @@ final class SolViewport: NSObject, SolVirtualMouseListener, UIGestureRecognizerD
         fingers.delegate = self
         fingers.onTouches = { [weak self] phase, touches in self?.onTouch(phase, touches) }
         root.addGestureRecognizer(fingers)
+
+        // A hardware mouse's wheel (and a trackpad's two-finger scroll) arrive as an INDIRECT scroll, not a touch.
+        // maximumNumberOfTouches = 0 makes this recognizer fire only for those, never for fingers, so it leaves the
+        // finger gestures above untouched. SolViewport exists only for Solinear streams, where Moonlight's own
+        // scroll view is turned off, so nothing else is handling the wheel (and nothing doubles it).
+        let scrollWheel = UIPanGestureRecognizer(target: self, action: #selector(indirectScroll(_:)))
+        scrollWheel.allowedScrollTypesMask = .all
+        scrollWheel.maximumNumberOfTouches = 0
+        scrollWheel.delegate = self
+        root.addGestureRecognizer(scrollWheel)
         refresh()
     }
 
@@ -165,9 +201,9 @@ final class SolViewport: NSObject, SolVirtualMouseListener, UIGestureRecognizerD
         refresh()
     }
 
-    /// true = Touch (tap the picture to click there); false = Cursor (the ring mouse).
-    func setTouchMode(_ t: Bool) {
-        touch = t
+    /// Cursor (ring mouse), Touch (tap to place), or Trackpad (drag to move). See SolPointerMode.
+    func setPointerMode(_ m: SolPointerMode) {
+        pm = m
         refresh()
     }
 
@@ -315,9 +351,10 @@ final class SolViewport: NSObject, SolVirtualMouseListener, UIGestureRecognizerD
     }
 
     private var ringShown: Bool { return enabled && !shrunk && !touch && !gaming }
-    // The arrow is a Touch-mode aid only: in Cursor mode the ring mouse already shows where the pointer is, and
-    // gaming uses relative capture with no meaningful on-screen pointer. So the overlay shows only in Touch mode.
-    private var cursorShown: Bool { return showCursor && touch && !gaming }
+    // The arrow marks the host pointer whenever the ring mouse isn't the pointer: Touch mode, or Cursor mode with the
+    // ring off or shrunk (input is touch-style then, so without this the pointer would be invisible). When the ring is
+    // up it already shows the pointer, and gaming uses relative capture with no meaningful on-screen pointer.
+    private var cursorShown: Bool { return showCursor && !ringShown && !gaming }
 
     private func refresh() {
         stopTicks()
@@ -451,6 +488,8 @@ final class SolViewport: NSObject, SolVirtualMouseListener, UIGestureRecognizerD
             if a == .move && n == 2 && !viewLocked && d0 > 0 {
                 zoomAt(z0 * spread() / d0, c)
             }
+        } else if pm == .trackpad {
+            trackpad(a, c, dx, dy, n, heldMs)
         } else {
             // Touch mode (or no ring mouse). One finger: a drag slides the picture (scrolls when it can't slide), a drag
             // after cursorMs of rest drags what is under the finger with the left button; a still finger clicks there
@@ -566,7 +605,86 @@ final class SolViewport: NSObject, SolVirtualMouseListener, UIGestureRecognizerD
         }
     }
 
+    /// A hardware mouse's wheel or a trackpad's two-finger scroll (an indirect scroll, no touches). Routed to the
+    /// same wheel() the on-picture two-finger scroll uses, so the direction matches. If a physical wheel feels
+    /// inverted, negate (y - wheelLast).
+    @objc private func indirectScroll(_ g: UIPanGestureRecognizer) {
+        if gaming {
+            return
+        }
+        switch g.state {
+        case .began:
+            wheelLast = 0
+            scrollAcc = 0
+        case .changed:
+            let y = g.translation(in: root).y
+            wheel(y - wheelLast)
+            wheelLast = y
+        default:
+            break
+        }
+    }
+
     /// Gaming mode: relative mouse moves only, never a held button; a quick still tap is a left click.
+    /// Trackpad mode. A one-finger drag moves the host pointer relatively (like a laptop trackpad) through the same
+    /// moveBy() the ring mouse uses, so the drawn arrow follows it exactly. A quick tap left-clicks where the pointer
+    /// already is (it does not jump the pointer to the finger); a still long press right-clicks. A drag that starts
+    /// after a short rest holds the left button, so you can drag-select or move a window. Two fingers scroll or pinch,
+    /// a two-finger tap right-clicks, three fingers open the menu. endDrag() (in handle) releases any held button.
+    private func trackpad(_ a: Action, _ c: CGPoint, _ dx: CGFloat, _ dy: CGFloat, _ n: Int, _ heldMs: Double) {
+        if a == .down {
+            one = .none
+            downAt = c
+            let right = DispatchWorkItem { [weak self] in self?.rightReady() }
+            tickRight = right
+            DispatchQueue.main.asyncAfter(deadline: .now() + SolViewport.rightMs / 1000, execute: right)
+        }
+        if a == .pointerDown {
+            moved = 0 // what one finger did doesn't count for two
+        }
+        if n == 1 && maxPts == 1 && a == .move {
+            if one == .none {
+                if hypot(c.x - downAt.x, c.y - downAt.y) > 8 {
+                    one = heldMs >= SolViewport.cursorMs ? .cursor : .view
+                    stopTicks()
+                    if one == .cursor { // rested first: hold the left button so the drag selects or moves
+                        show(Sol.s("sol_sc_hint_drag"))
+                        held = true
+                        SolInput.mouseButton(1, down: true)
+                    }
+                } // the crossing event is the slop: don't apply it as a jump
+            } else {
+                moveBy(dx, dy)
+            }
+        }
+        if n == 2 && a == .move {
+            let dd = spread()
+            if mode != 1 {
+                mode = abs(dd - d0) > 30 && !viewLocked ? 1 : (mode == 0 && moved > 12 ? 2 : mode)
+            }
+            if mode == 1 {
+                pinching = true
+                if d0 > 0 { zoomAt(z0 * dd / d0, c) }
+            } else if mode == 2 {
+                wheel(dy)
+            }
+        }
+        if a == .up || a == .pointerUp {
+            let quick = heldMs < 350 && moved < 14
+            if a == .up && maxPts == 1 && one == .none {
+                // a tap in place: click where the pointer already is (no jump). A long still press is a right click.
+                let b: Int32 = heldMs >= SolViewport.rightMs ? 3 : 1
+                SolInput.mouseButton(b, down: true)
+                SolInput.mouseButton(b, down: false)
+            } else if a == .up && quick && maxPts == 2 {
+                SolInput.mouseButton(3, down: true)
+                SolInput.mouseButton(3, down: false)
+            } else if a == .up && quick && maxPts == 3 {
+                listener?.viewportThreeFingerTap()
+            }
+        }
+    }
+
     private func look(_ a: Action, _ t: UITouch) {
         let p = t.location(in: root)
         switch a {

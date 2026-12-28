@@ -414,3 +414,16 @@ index ae3b970..1bdf426 100644
  
  - (BOOL)prefersPointerLocked {
      // Pointer lock breaks the UIKit mouse APIs, which is a problem because
+diff --git a/Limelight/ViewControllers/SettingsViewController.m b/Limelight/ViewControllers/SettingsViewController.m
+index 208760c..d12f48e 100644
+--- a/Limelight/ViewControllers/SettingsViewController.m
++++ b/Limelight/ViewControllers/SettingsViewController.m
+@@ -340,6 +340,8 @@ - (void)viewDidLoad {
+     NSInteger onscreenControls = [currentSettings.onscreenControls integerValue];
+     _lastSelectedResolutionIndex = resolution;
+     [self.resolutionSelector setSelectedSegmentIndex:resolution];
++    // Solinear: show the full-native resolution as "Auto" to match the desktop and Android clients.
++    [self.resolutionSelector setTitle:@"Auto" forSegmentAtIndex:RESOLUTION_TABLE_FULL_INDEX];
+     [self.resolutionSelector addTarget:self action:@selector(newResolutionChosen) forControlEvents:UIControlEventValueChanged];
+     [self.framerateSelector setSelectedSegmentIndex:framerate];
+     [self.framerateSelector addTarget:self action:@selector(updateBitrate) forControlEvents:UIControlEventValueChanged];

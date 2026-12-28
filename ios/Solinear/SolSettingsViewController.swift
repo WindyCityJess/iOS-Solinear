@@ -164,7 +164,40 @@ final class SolSettingsViewController: UIViewController {
             return
         }
         moonlight.modalPresentationStyle = .fullScreen
-        present(moonlight, animated: true)
+        present(moonlight, animated: true) { [weak self, weak moonlight] in
+            if let moonlight = moonlight { self?.addMoonlightBack(to: moonlight) }
+        }
+    }
+
+    /// iOS has no hardware Back button and Moonlight's screen is presented full screen, so without this the user
+    /// is stranded in it. Moonlight's screen is an SWRevealViewController (a slide-out drawer holds its settings),
+    /// so the control lives on the reveal controller's own view: it stays above both the front screen and the
+    /// drawer, pinned to the bottom-leading corner, clear of Moonlight's top nav bar, hamburger and + button.
+    private func addMoonlightBack(to moonlight: UIViewController) {
+        guard let host = moonlight.viewIfLoaded, host.viewWithTag(9931) == nil else { return }
+        let back = UIButton(type: .system)
+        back.tag = 9931
+        var cfg = UIButton.Configuration.filled()
+        cfg.title = Sol.s("sol_back")
+        cfg.image = UIImage(systemName: "chevron.backward")
+        cfg.imagePadding = 5
+        cfg.baseBackgroundColor = UIColor(hex: 0xE61A1A1C)
+        cfg.baseForegroundColor = .white
+        cfg.cornerStyle = .capsule
+        cfg.contentInsets = NSDirectionalEdgeInsets(top: 11, leading: 15, bottom: 11, trailing: 17)
+        back.configuration = cfg
+        back.accessibilityLabel = Sol.s("sol_back")
+        back.layer.borderWidth = 1
+        back.layer.borderColor = UIColor(hex: 0x40FFFFFF).cgColor
+        back.layer.masksToBounds = true
+        back.addAction(UIAction { [weak self] _ in self?.dismiss(animated: true) }, for: .touchUpInside)
+        back.translatesAutoresizingMaskIntoConstraints = false
+        host.addSubview(back)
+        host.bringSubviewToFront(back)
+        NSLayoutConstraint.activate([
+            back.leadingAnchor.constraint(equalTo: host.safeAreaLayoutGuide.leadingAnchor, constant: 16),
+            back.bottomAnchor.constraint(equalTo: host.safeAreaLayoutGuide.bottomAnchor, constant: -16),
+        ])
     }
 
     private func kicker(_ s: String) {

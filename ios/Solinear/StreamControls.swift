@@ -100,7 +100,7 @@ final class StreamControls: NSObject, SolViewportListener, SolKeyBarListener, So
         root.addSubview(overlay)
 
         viewport = SolViewport(root: root, overlay: overlay, streamView: streamView, width: width, height: height, listener: self)
-        viewport.setTouchMode((prefs.string(forKey: "sol.touch_mode") ?? "cursor") != "cursor")
+        viewport.setPointerMode(SolPointerMode(pref: prefs.string(forKey: "sol.touch_mode")))
 
         for p in [pad, ctl] {
             p.listener = self
@@ -549,10 +549,12 @@ final class StreamControls: NSObject, SolViewportListener, SolKeyBarListener, So
         panel.addArrangedSubview(grid(acts))
 
         section(Sol.s("sol_sc_mouse"))
-        panel.addArrangedSubview(segmented([Sol.s("sol_sc_cursor"), Sol.s("sol_sc_touch")],
-                                           (prefs.string(forKey: "sol.touch_mode") ?? "cursor") == "cursor" ? 0 : 1) { [weak self] i in
-            self?.prefs.set(i == 0 ? "cursor" : "touch", forKey: "sol.touch_mode")
-            self?.viewport.setTouchMode(i == 1)
+        let modes: [SolPointerMode] = [.cursor, .touch, .trackpad]
+        let curMode = SolPointerMode(pref: prefs.string(forKey: "sol.touch_mode"))
+        panel.addArrangedSubview(segmented([Sol.s("sol_sc_cursor"), Sol.s("sol_sc_touch"), Sol.s("sol_sc_trackpad")],
+                                           modes.firstIndex(of: curMode) ?? 0) { [weak self] i in
+            self?.prefs.set(modes[i].pref, forKey: "sol.touch_mode")
+            self?.viewport.setPointerMode(modes[i])
         })
         panel.addArrangedSubview(toggle(Sol.s("sol_sc_vmouse"), nil, prefs.object(forKey: "sol.vmouse_on") as? Bool ?? true) { [weak self] on in
             self?.viewport.setMouseEnabled(on)
@@ -609,6 +611,9 @@ final class StreamControls: NSObject, SolViewportListener, SolKeyBarListener, So
         panel.addArrangedSubview(segmented(["30 fps", "60 fps", "120 fps"], StreamControls.rates.firstIndex(of: fps) ?? -1) { [weak self] i in
             self?.applyStream(quality: nil, size: nil, fps: StreamControls.rates[i])
         })
+        // Moonlight's full advanced settings (bitrate, video scaling, codec, HDR, frame pacing, …), a tap below Quality.
+        panel.setCustomSpacing(10, after: panel.arrangedSubviews.last!)
+        panel.addArrangedSubview(link(Sol.s("sol_advanced"), closing { [weak self] in self?.openAdvanced() }))
     }
 
     /// The screen's real size, sideways, even numbers.
@@ -639,6 +644,58 @@ final class StreamControls: NSObject, SolViewportListener, SolKeyBarListener, So
         SolStreamSession.restartText = Sol.s("sol_stream_restarting")
         SolStreamSession.restart = { nil }
         quit()
+    }
+
+    // MARK: - Advanced settings
+
+    /// Moonlight's full advanced settings screen (resolution, bitrate, video scaling, codec, HDR, frame pacing, …),
+    /// as upstream shows it — the same route as the Settings tab's "Advanced" row. Presented over the running stream
+    /// with a Back button; changes apply the next time the stream connects.
+    private func openAdvanced() {
+        guard let controller = controller else {
+            return
+        }
+        let name = Bundle.main.object(forInfoDictionaryKey: "UIMainStoryboardFile") as? String ?? "iPhone"
+        guard let moonlight = UIStoryboard(name: name, bundle: nil).instantiateInitialViewController() else {
+            return
+        }
+        moonlight.modalPresentationStyle = .fullScreen
+        controller.present(moonlight, animated: true) { [weak moonlight] in
+            if let moonlight = moonlight {
+                StreamControls.addMoonlightBack(to: moonlight)
+            }
+        }
+    }
+
+    /// Moonlight's screen is full screen with no Back button, so add one (bottom-leading, clear of its nav bar),
+    /// matching SolSettingsViewController's Advanced route.
+    private static func addMoonlightBack(to moonlight: UIViewController) {
+        guard let host = moonlight.viewIfLoaded, host.viewWithTag(9931) == nil else {
+            return
+        }
+        let back = UIButton(type: .system)
+        back.tag = 9931
+        var cfg = UIButton.Configuration.filled()
+        cfg.title = Sol.s("sol_back")
+        cfg.image = UIImage(systemName: "chevron.backward")
+        cfg.imagePadding = 5
+        cfg.baseBackgroundColor = UIColor(hex: 0xE61A1A1C)
+        cfg.baseForegroundColor = .white
+        cfg.cornerStyle = .capsule
+        cfg.contentInsets = NSDirectionalEdgeInsets(top: 11, leading: 15, bottom: 11, trailing: 17)
+        back.configuration = cfg
+        back.accessibilityLabel = Sol.s("sol_back")
+        back.layer.borderWidth = 1
+        back.layer.borderColor = UIColor(hex: 0x40FFFFFF).cgColor
+        back.layer.masksToBounds = true
+        back.addAction(UIAction { [weak moonlight] _ in moonlight?.dismiss(animated: true) }, for: .touchUpInside)
+        back.translatesAutoresizingMaskIntoConstraints = false
+        host.addSubview(back)
+        host.bringSubviewToFront(back)
+        NSLayoutConstraint.activate([
+            back.leadingAnchor.constraint(equalTo: host.safeAreaLayoutGuide.leadingAnchor, constant: 16),
+            back.bottomAnchor.constraint(equalTo: host.safeAreaLayoutGuide.bottomAnchor, constant: -16),
+        ])
     }
 
     // MARK: - Files
