@@ -6,3 +6,8 @@ dist/
 bin/
 *.log
 app/helper/*.exe
+
+# local scratch / notes / build artifacts kept in the working copy, not the repo
+*.apk
+todo.txt
+iOS Solinear.txt
