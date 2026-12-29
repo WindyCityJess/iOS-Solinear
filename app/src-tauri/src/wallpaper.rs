@@ -74,19 +74,79 @@ pub fn current() -> Option<Option<Pic>> {
     c.looked.map(|_| c.pic.clone())
 }
 
-/// Where the wallpaper picture is, None for a plain colour.
+/// A screenshot of this computer's desktop, saved to a temp file for `jpeg_of` to scale down. The card shows the
+/// live desktop (open windows and all), matching the Mac host. Older builds showed the wallpaper *file*; a capture
+/// also works when the desktop is a plain colour and follows what is actually on screen.
 #[cfg(windows)]
 fn source() -> Option<PathBuf> {
-    use windows::Win32::UI::WindowsAndMessaging::{SystemParametersInfoW, SPI_GETDESKWALLPAPER, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS};
-    let mut buf = [0u16; 520];
-    unsafe { SystemParametersInfoW(SPI_GETDESKWALLPAPER, buf.len() as u32, Some(buf.as_mut_ptr().cast()), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)).ok()? };
-    let path = String::from_utf16_lossy(&buf[..buf.iter().position(|c| *c == 0).unwrap_or(0)]);
-    if path.is_empty() {
-        return None;
+    // A fresh capture each look (removed first, so its mtime/len tell current() it changed), at most every
+    // CHECK_EVERY. Same GDI grab Peek uses (control.rs); WIC in jpeg_of does the downscale. No GPU needed.
+    let out = std::env::temp_dir().join(format!("solinear-deskcard-{}.bmp", std::process::id()));
+    let _ = std::fs::remove_file(&out);
+    capture_desktop_bmp(&out).ok()?;
+    out.is_file().then_some(out)
+}
+
+/// Capture the primary display to a 32-bpp top-down BMP (a format WIC reads). Alpha is forced opaque afterwards:
+/// BitBlt leaves the top byte undefined, and WIC would otherwise read it as transparency and render the card black.
+#[cfg(windows)]
+fn capture_desktop_bmp(out: &Path) -> Result<(), String> {
+    use windows::Win32::Graphics::Gdi::*;
+    use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN};
+    let (w, h) = unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) };
+    if w <= 0 || h <= 0 {
+        return Err("no screen".into());
     }
-    // the picked file may be gone (a removed drive): Windows keeps its own copy of what is on screen
-    Some(PathBuf::from(&path)).filter(|p| p.exists())
-        .or_else(|| Some(PathBuf::from(std::env::var("APPDATA").ok()?).join("Microsoft/Windows/Themes/TranscodedWallpaper")).filter(|p| p.exists()))
+    let mut px = vec![0u8; (w as usize) * (h as usize) * 4];
+    unsafe {
+        let screen = GetDC(None);
+        let mem = CreateCompatibleDC(Some(screen));
+        let bmp = CreateCompatibleBitmap(screen, w, h);
+        let old = SelectObject(mem, bmp.into());
+        let copied = BitBlt(mem, 0, 0, w, h, Some(screen), 0, 0, SRCCOPY | CAPTUREBLT);
+        let mut bi = BITMAPINFO::default();
+        bi.bmiHeader = BITMAPINFOHEADER {
+            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -h, // negative: top row first
+            biPlanes: 1, biBitCount: 32, biCompression: BI_RGB.0, ..Default::default()
+        };
+        let rows = GetDIBits(mem, bmp, 0, h as u32, Some(px.as_mut_ptr().cast()), &mut bi, DIB_RGB_COLORS);
+        SelectObject(mem, old);
+        let _ = DeleteObject(bmp.into());
+        let _ = DeleteDC(mem);
+        ReleaseDC(None, screen);
+        copied.map_err(|e| format!("couldn't capture the screen: {e}"))?;
+        if rows == 0 {
+            return Err("couldn't read the screen".into());
+        }
+    }
+    for p in px.chunks_exact_mut(4) {
+        p[3] = 0xFF;
+    }
+    write_bmp32(out, w as u32, h as u32, &px).map_err(|e| e.to_string())
+}
+
+/// A 32-bpp top-down BMP file from BGRA pixels: BITMAPFILEHEADER + BITMAPINFOHEADER, no row padding at 32 bpp.
+#[cfg(windows)]
+fn write_bmp32(out: &Path, w: u32, h: u32, bgra: &[u8]) -> std::io::Result<()> {
+    let filesize = 54 + bgra.len();
+    let mut f = Vec::with_capacity(filesize);
+    f.extend_from_slice(b"BM");
+    f.extend_from_slice(&(filesize as u32).to_le_bytes());
+    f.extend_from_slice(&0u32.to_le_bytes()); // reserved
+    f.extend_from_slice(&54u32.to_le_bytes()); // pixel-data offset
+    f.extend_from_slice(&40u32.to_le_bytes()); // BITMAPINFOHEADER size
+    f.extend_from_slice(&(w as i32).to_le_bytes());
+    f.extend_from_slice(&(-(h as i32)).to_le_bytes()); // top-down
+    f.extend_from_slice(&1u16.to_le_bytes()); // planes
+    f.extend_from_slice(&32u16.to_le_bytes()); // bpp
+    f.extend_from_slice(&0u32.to_le_bytes()); // BI_RGB
+    f.extend_from_slice(&(bgra.len() as u32).to_le_bytes());
+    f.extend_from_slice(&0i32.to_le_bytes()); // x ppm
+    f.extend_from_slice(&0i32.to_le_bytes()); // y ppm
+    f.extend_from_slice(&0u32.to_le_bytes()); // colours used
+    f.extend_from_slice(&0u32.to_le_bytes()); // colours important
+    f.extend_from_slice(bgra);
+    std::fs::write(out, &f)
 }
 
 #[cfg(target_os = "macos")]
