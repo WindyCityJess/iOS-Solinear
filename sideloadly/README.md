@@ -106,6 +106,9 @@ Nothing here contains real device, account, or network identifiers — you suppl
 The work/data folder (logs, `state.json`, downloaded `.ipa`s, DB backups) defaults to
 `%LOCALAPPDATA%\SolinearSideloadSync`; override with env var `SOLINEAR_SYNC_DIR`.
 
+Unsigned sample builds ship under `sideloadly/ipa/`, so you can try the install side without the Mac pipeline;
+Sideloadly signs them with your own free team on install.
+
 ## Install
 
 **Windows**
@@ -137,5 +140,7 @@ Set `SOLINEAR_BUNDLE_ID` / `SOLINEAR_TEAM_ID` in the LaunchAgent's environment (
 - A **locked, sleeping** device may answer on its Wi-Fi port yet never appear in Apple Mobile Device Service's
   list even after a restart; the script backs off in that case. Wireless installs need the device awake.
 - The Sideloadly silent CLI behavior is undocumented and may break with Sideloadly updates.
-- This repo contains **no** Sideloadly binary, no `.ipa`s, no pairing records, no device UDIDs/serials, no Apple
-  ID, and no logs or local state — those are produced or supplied locally on your own machines.
+- This repo includes **unsigned** sample `.ipa` builds under `sideloadly/ipa/` (no provisioning profile, code
+  signature, developer cert, team id, or device UDIDs — Sideloadly signs them with your own free team on
+  install). It contains **no** Sideloadly binary, no pairing records, no device UDIDs/serials, no Apple ID, and
+  no logs or local state — those are produced or supplied locally on your own machines.
